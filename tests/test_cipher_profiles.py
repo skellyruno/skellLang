@@ -15,6 +15,7 @@ class NewCipherProfiles(unittest.TestCase):
     def test_authorized_profiles(self):
         key=bytes(range(32)) # public synthetic test key only
         for path,compiler,plain in [("Codex.skell",compile_encrypted_codex,compile_codex),
+                                    ("CodexSoul.skell",compile_encrypted_codex,compile_codex),
                                     ("Nocturne.controls.skell",compile_encrypted_talk,compile_talk)]:
             source=(ROOT/path).read_text(encoding="utf-8")
             with tempfile.TemporaryDirectory() as d:

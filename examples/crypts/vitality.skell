@@ -1,0 +1,14 @@
+skelly crypt 1 vitality
+
+sigil mortal
+    pulse damage receives amount as number
+seal
+
+skeleton entity bears mortal
+    bone energy : number = 100
+    pulse damage receives amount as number
+        carve energy by -amount
+    seal
+seal
+
+seal crypt

@@ -51,3 +51,16 @@ class SoulTests(unittest.TestCase):
                             "skell attempt\n    skell let temp = 1\n    mend fracture\n    skell print temp\n    seal"):
             with self.assertRaises(SkellLangError):
                 compile_codex(SOURCE.replace("bury revenant",replacement))
+
+    def test_plain_skeleton_and_name_collisions(self):
+        program="skelly codex 2\nskeleton item\nbone value : number = 3\nseal\nsoul demo permits console\nvessel a from item\nskell print a.value\nbury a\nawaken\n"
+        self.assertIn("sk_a->sk_value",compile_codex(program))
+        self.assertIn("sk_a.sk_value",compile_codex(program,"web"))
+        for bad in (program.replace("bone value","bone item"),
+                    program.replace("seal\nsoul","pulse item receives nothing\nseal\nseal\nsoul"),
+                    program.replace("bury a","bury a\nbury a")):
+            with self.assertRaises(SkellLangError): compile_codex(bad)
+
+    def test_sealed_native_does_not_log_fracture(self):
+        code=compile_codex('skelly codex 2\nsoul hidden permits sealed\nfracture "secret"\nawaken\n')
+        self.assertNotIn("std::cerr",code)

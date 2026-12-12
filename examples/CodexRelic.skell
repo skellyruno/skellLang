@@ -1,0 +1,9 @@
+skelly codex 2
+relic vitality seal 40edbfbceabc3fe45d18c83e6819412795b560ea44b1da96e01dfd26266f4d56
+
+soul nocturne permits console
+    vessel hero from entity
+    invoke hero.damage with 25
+    skell print hero.energy
+    bury hero
+awaken

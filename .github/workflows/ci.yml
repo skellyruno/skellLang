@@ -74,3 +74,5 @@ jobs:
           node tests/native/check_web.mjs codex-game.mjs
           python -m skelllang.codex examples/CodexSoul.skell codex-soul.mjs --target web
           node tests/native/check_soul_web.mjs codex-soul.mjs
+          python -m skelllang.codex examples/CodexRelic.skell codex-relic.mjs --target web --relic-root examples/crypts
+          node tests/native/check_relic_web.mjs codex-relic.mjs

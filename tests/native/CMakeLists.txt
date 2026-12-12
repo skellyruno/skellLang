@@ -44,3 +44,14 @@ add_custom_command(OUTPUT "${soul}"
 add_executable(CodexSoul "${soul}")
 target_compile_features(CodexSoul PRIVATE cxx_std_17)
 add_test(NAME CodexSoul COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_soul.py" $<TARGET_FILE:CodexSoul>)
+
+set(relic "${CMAKE_CURRENT_BINARY_DIR}/CodexRelic.cpp")
+add_custom_command(OUTPUT "${relic}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${relic}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/CodexRelic.skell" "${relic}" --relic-root "${root}/examples/crypts"
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/soul.py" "${root}/skelllang/relic.py"
+    "${root}/examples/CodexRelic.skell" "${root}/examples/crypts/vitality.skell" VERBATIM)
+add_executable(CodexRelic "${relic}")
+target_compile_features(CodexRelic PRIVATE cxx_std_17)
+add_test(NAME CodexRelic COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_relic.py" $<TARGET_FILE:CodexRelic>)

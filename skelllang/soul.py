@@ -128,6 +128,7 @@ class SoulCompiler(Compiler):
                       *["    "+x for x in p.body],"  }"]
         lines.append("}" if self.web else "};")
         self.declarations.append("\n".join(lines))
+        self.records[r.name]={k:t for k,(_,t) in r.bones.items()}
         self.ir.skeletons[r.name]=r
         self.record=None
 
@@ -188,7 +189,7 @@ class SoulCompiler(Compiler):
                 return
             if line.startswith("pulse "):
                 name,sig=self.pulse_header(line)
-                if name in self.record.pulses or name in self.record.bones:
+                if name==self.record.name or name in self.record.pulses or name in self.record.bones:
                     self.fail("duplicate pulse or bone")
                 self.records[self.record.name]={k:t for k,(_,t) in self.record.bones.items()}
                 self.pulse=Pulse(name,sig)
@@ -198,7 +199,7 @@ class SoulCompiler(Compiler):
             if not m: self.fail("bone NAME : TYPE = VALUE")
             key,t,expr=m.groups()
             symbol(key)
-            if key in self.record.bones or len(self.record.bones)>=32: self.fail("duplicate or too many bones")
+            if key==self.record.name or key in self.record.bones or len(self.record.bones)>=32: self.fail("duplicate or too many bones")
             v,actual=self.expression(expr if expr is not None else {"number":"0","truth":"false","text":'""'}[t],{},False)
             if t!=actual: self.fail("bone initial value type mismatch")
             self.record.bones[key]=(v,t)
@@ -359,7 +360,9 @@ class SoulCompiler(Compiler):
             line="skell end"
         super().feed(line)
 
-def compile_soul(rows,target):
+def compile_soul(rows,target,relics=None):
+    from .relic import link
+    rows, linked = link(rows,relics)
     if len(rows)>256:
         from . import SkellLangError
         raise SkellLangError("Codex supports at most 256 sentences")
@@ -369,4 +372,4 @@ def compile_soul(rows,target):
     if not c.ended or c.flow or c.attempts or c.record or c.pulse or c.block or c.signature_block:
         c.fail("close all declarations and awaken the soul")
     c.declarations.insert(0,"class CodexFracture extends Error {}" if c.web else "struct CodexFracture : std::runtime_error { using std::runtime_error::runtime_error; };")
-    return render(c,2)
+    return render(c,2,quiet=c.ir.permission=="sealed",relics=linked)
