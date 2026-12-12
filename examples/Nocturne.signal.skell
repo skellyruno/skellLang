@@ -1,0 +1,8 @@
+summon "Skell Nocturne"
+listen stereo
+through gain with lift
+through soften with velvet
+through lowpass with shade
+through blend with mix
+send stereo
+awaken

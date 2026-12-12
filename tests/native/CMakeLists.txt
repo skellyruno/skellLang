@@ -12,3 +12,15 @@ add_custom_command(OUTPUT "${generated}"
 add_executable(CodexSmoke "${generated}")
 target_compile_features(CodexSmoke PRIVATE cxx_std_17)
 add_test(NAME CodexSmoke COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_codex.py" $<TARGET_FILE:CodexSmoke>)
+
+set(signal "${CMAKE_CURRENT_BINARY_DIR}/Signal.inc")
+add_custom_command(OUTPUT "${signal}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${signal}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.signal "${root}/examples/Nocturne.signal.skell" "${root}/examples/Nocturne.controls.skell" "${signal}"
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/signal.py" "${root}/skelllang/talk.py" "${root}/skelllang/native_controls.py"
+    "${root}/examples/Nocturne.signal.skell" "${root}/examples/Nocturne.controls.skell" VERBATIM)
+add_executable(SignalSmoke signal_smoke.cpp "${signal}")
+target_include_directories(SignalSmoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_features(SignalSmoke PRIVATE cxx_std_17)
+add_test(NAME SignalSmoke COMMAND SignalSmoke)

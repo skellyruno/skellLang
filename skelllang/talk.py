@@ -198,10 +198,14 @@ def compatibility_errors(previous: str, current: str) -> list[str]:
     for key, interval in old_steps.items():
         if key not in p.physical_steps or Decimal(p.physical_steps[key]) != Decimal(interval):
             errors.append(f"{key}: changed physical snap interval")
-    if previous.lstrip().startswith("skelly talk"):
+    if previous.lstrip().startswith("skelly talk") and p.target == "native":
+        existing = {c.key for c in native.parse_controls(old_source)[1]}
         for key in p.physical_steps.keys() - old_steps.keys():
-            if key in {c.key for c in native.parse_controls(old_source)[1]}:
+            if key in existing:
                 errors.append(f"{key}: added physical snap interval")
+        for key in p.choices.keys() - old_choices.keys():
+            if key in existing:
+                errors.append(f"{key}: added choice labels to existing control")
     return errors
 
 

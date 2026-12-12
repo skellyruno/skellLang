@@ -180,6 +180,33 @@ def compile_encrypted_native(blob: bytes, key_resolver: Callable[[str], bytes]) 
         raise CipherError("Authenticated native source failed validation; diagnostics withheld") from None
 
 
+def compile_encrypted_codex(blob: bytes, key_resolver: Callable[[str], bytes]) -> str:
+    """Authenticate before parsing; return generated C++ only to authorized caller."""
+    raw = decrypt_source(blob, key_resolver)
+    from .codex import compile_codex
+    try:
+        return compile_codex(raw.decode("utf-8-sig"))
+    except Exception:
+        raise CipherError("Authenticated Codex source failed validation; diagnostics withheld") from None
+
+
+def compile_encrypted_talk(blob: bytes, key_resolver: Callable[[str], bytes]) -> str:
+    raw = decrypt_source(blob, key_resolver)
+    from .talk import compile_talk
+    try:
+        return compile_talk(raw.decode("utf-8-sig"))
+    except Exception:
+        raise CipherError("Authenticated Talk source failed validation; diagnostics withheld") from None
+
+
+def compile_encrypted_codex_file(path: Path, key_resolver: Callable[[str], bytes]) -> str:
+    return compile_encrypted_codex(_read(path, ".skellenc", MAX_ENVELOPE), key_resolver)
+
+
+def compile_encrypted_talk_file(path: Path, key_resolver: Callable[[str], bytes]) -> str:
+    return compile_encrypted_talk(_read(path, ".skellenc", MAX_ENVELOPE), key_resolver)
+
+
 def compile_encrypted_native_file(path: Path, key_resolver: Callable[[str], bytes]) -> str:
     return compile_encrypted_native(_read(path, ".skellenc", MAX_ENVELOPE), key_resolver)
 
@@ -228,6 +255,12 @@ def encrypt_file(source_path: Path, destination: Path, key_id: str,
                       if line.strip() and not line.lstrip().startswith("#")), "")
         if first.split()[:1] == ["skell-native"]:
             parse_controls(source)
+        elif first == "skelly codex 1":
+            from .codex import compile_codex
+            compile_codex(source)
+        elif first.split()[:2] == ["skelly", "talk"]:
+            from .talk import compile_talk
+            compile_talk(source)
         else:
             compile_source(source)
     except Exception:

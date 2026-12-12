@@ -37,7 +37,10 @@ def main(argv: list[str] | None = None) -> int:
     encrypt.add_argument("--key-id", required=True)
     verify = subs.add_parser("cipher-check", help="Authorized in-memory compile")
     verify.add_argument("source", type=Path)
-    verify.add_argument("--native", action="store_true", help="Check authenticated native control source")
+    profile = verify.add_mutually_exclusive_group()
+    profile.add_argument("--native", action="store_true", help="Check authenticated native control source")
+    profile.add_argument("--codex", action="store_true", help="Check authenticated Codex source")
+    profile.add_argument("--talk", action="store_true", help="Check authenticated Talk source")
     rotate = subs.add_parser("cipher-rotate", help="Rotate encrypted source")
     rotate.add_argument("source", type=Path)
     rotate.add_argument("destination", type=Path)
@@ -77,6 +80,12 @@ def main(argv: list[str] | None = None) -> int:
                 if args.native:
                     from .cipher import compile_encrypted_native_file
                     compile_encrypted_native_file(args.source, vault.resolve)
+                elif args.codex:
+                    from .cipher import compile_encrypted_codex_file
+                    compile_encrypted_codex_file(args.source, vault.resolve)
+                elif args.talk:
+                    from .cipher import compile_encrypted_talk_file
+                    compile_encrypted_talk_file(args.source, vault.resolve)
                 else:
                     compile_encrypted_file(args.source, vault.resolve)
                 print("SkellCipher: authorized in-memory compilation passed")
