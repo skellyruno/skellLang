@@ -13,7 +13,7 @@ skell otherwise
 skell end
 ```
 
-`skell set` updates an existing primitive with the same type. Local declarations are scoped to a block. Repeats are bounded by a literal count, cannot nest, and may not declare new functions or skeletons. Functions remain typed leaves. Unicode printable string literals are supported; identifiers remain ASCII. C++ emits exact UTF-8 bytes, JavaScript emits escaped text. Numeric formatting across targets is not standardized yet.
+`skell set` updates an existing primitive with the same type. Local declarations are scoped to a block. Repeats are bounded by a literal count, cannot nest, and may not declare new functions or skeletons. Functions remain typed leaves. Unicode scalar string literals are supported under a fixed validation policy that rejects controls, surrogates, noncharacters and listed invisible directional/format controls; identifiers remain ASCII. The policy is independent of the Python Unicode database version. C++ emits exact UTF-8 bytes, JavaScript emits escaped text. Numeric formatting across targets is not standardized yet.
 
 `python -m skelllang.codex examples/CodexGame.skell game.cpp` emits native C++.
 

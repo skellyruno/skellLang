@@ -41,3 +41,11 @@ class CodexTests(unittest.TestCase):
                     source.replace("skell print hero.health","skell print hidden")):
             with self.subTest(bad=bad[:40]),self.assertRaises(SkellLangError):
                 compile_codex(bad)
+
+    def test_stable_unicode(self):
+        source='skelly codex 1\nskell print "🩻"\nawaken\n'
+        self.assertIn(r"\xf0\x9f\xa9\xbb",compile_codex(source))
+        self.assertIn(r"\ud83e\ude7b",compile_codex(source,"web"))
+        for escaped in (r"\u202e",r"\u200b",r"\u0000",r"\ud800",r"\uffff",r"\u2028"):
+            with self.subTest(escaped=escaped),self.assertRaises(SkellLangError):
+                compile_codex(source.replace("🩻",escaped))

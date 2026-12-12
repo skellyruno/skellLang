@@ -11,6 +11,20 @@ from .native_controls import read_source
 NAME = re.compile(r"[a-z][a-zA-Z0-9_]{0,31}")
 NUMBER = re.compile(r"(?:[0-9]{1,9}(?:\.[0-9]{1,9})?|\.[0-9]{1,9})")
 TYPES = {"number": "double", "truth": "bool", "text": "std::string"}
+# Stable scalar policy, independent of the interpreter's Unicode database age.
+# Forward-compatible code points are allowed; reject controls, surrogates,
+# noncharacters, invisible direction/format controls and line separators.
+def allowed_text_char(char):
+    n = ord(char)
+    return not (
+        n < 0x20 or 0x7f <= n <= 0x9f or 0xd800 <= n <= 0xdfff
+        or 0xfdd0 <= n <= 0xfdef or (n & 0xffff) in (0xfffe, 0xffff)
+        or n in (0x00ad, 0x061c, 0x180e, 0x2028, 0x2029, 0xfeff)
+        or 0x200b <= n <= 0x200f or 0x202a <= n <= 0x202e
+        or 0x2060 <= n <= 0x206f or 0xfff9 <= n <= 0xfffb
+        or 0xe0000 <= n <= 0xe007f
+    )
+
 def symbol(name):
     if not NAME.fullmatch(name) or "__" in name:
         raise SkellLangError("names must start with a lowercase letter; use up to 32 letters, digits or underscores")
@@ -53,8 +67,8 @@ class Compiler:
                         self.fail("use a decimal number with up to nine digits per part")
                     return (token if "." in token else token+".0"), "number"
                 if isinstance(n.value,str):
-                    if len(n.value)>200 or any(not c.isprintable() for c in n.value):
-                        self.fail("text must contain up to 200 printable characters")
+                    if len(n.value)>200 or any(not allowed_text_char(c) for c in n.value):
+                        self.fail("text must contain up to 200 permitted Unicode scalar values")
                     if self.web:
                         return json.dumps(n.value), "text"
                     # ASCII-only generated C++, with exact UTF-8 bytes on every compiler.
