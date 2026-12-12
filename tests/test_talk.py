@@ -71,6 +71,19 @@ class TalkTests(unittest.TestCase):
                         MINI.replace("bend 0.4", "bend 0.5"), MINI.replace("seal 2100 bend", "seal 2100 unit ms bend")):
             self.assertTrue(compatibility_errors(MINI, changed))
 
+    def test_physical_snap_with_bend(self):
+        source = 'skelly talk 1 native\ndial retune as "Retune" from 0 to 500 wake 25 seal 22 bend 0.4 snap 0.1 unit ms\nswitch note as "Note C#" wake on seal 23\n'
+        self.assertIn("snap_retune = 0.1f", compile_talk(source))
+        self.assertIn('u"Note C#"', compile_talk(source))
+        self.assertEqual(read_talk(source).physical_steps["retune"], "0.1")
+        self.assertTrue(compatibility_errors(source, source.replace("snap 0.1", "snap 0.2")))
+        self.assertTrue(compatibility_errors(source, source.replace(" snap 0.1", "")))
+        self.assertTrue(compatibility_errors(source.replace(" snap 0.1", ""), source))
+        for bad in (source.replace("snap 0.1", "snap 0"), source.replace("snap 0.1", "snap 0.3"),
+                    source.replace("snap 0.1", "snap 0.1 steps 100")):
+            with self.assertRaises(SkellLangError):
+                read_talk(bad)
+
     def test_cli_never_overwrites(self):
         with tempfile.TemporaryDirectory() as temp:
             source = Path(temp) / "mini.skell"

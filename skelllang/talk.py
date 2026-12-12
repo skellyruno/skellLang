@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 import re
 import shlex
@@ -19,6 +20,7 @@ class Program:
     target: str
     lowered: str
     choices: dict[str, tuple[str, ...]]
+    physical_steps: dict[str, str]
 
 
 def read_talk(source: str) -> Program:
@@ -42,6 +44,7 @@ def read_talk(source: str) -> Program:
         raise SkellLangError("expected 1 to 128 controls")
     rows = ["skell-native 2" if target == "native" else "skell-legacy-controls 1"]
     choices: dict[str, tuple[str, ...]] = {}
+    physical_steps: dict[str, str] = {}
     used = set()
     for n, tokens in lines[1:]:
         def fail(msg: str):
@@ -104,6 +107,8 @@ def read_talk(source: str) -> Program:
         allowed = {"unit"} if kind == "choose" else {"unit", "host"} if kind == "switch" else {"unit"}
         if kind in ("dial", "meter") and target == "native":
             allowed |= {"bend", "steps"}
+        if kind == "dial" and target == "native":
+            allowed |= {"snap"}
         if kind == "dial" and target == "legacy":
             allowed |= {"snap", "center"}
         if set(clauses) - allowed - {"options"}:
@@ -126,6 +131,14 @@ def read_talk(source: str) -> Program:
             steps = clauses.get("steps", steps)
             if kind == "meter" and steps != "0":
                 fail("meter must be continuous")
+            if "snap" in clauses:
+                interval = clauses["snap"]
+                if steps != "0" or not all(native.NUMBER.fullmatch(x) for x in (low, high, initial, interval)):
+                    fail("snap is a physical interval and cannot be combined with host steps")
+                lo, hi, start, delta = map(Decimal, (low, high, initial, interval))
+                if delta <= 0 or hi <= lo or (hi-lo) % delta or (start-lo) % delta:
+                    fail("snap requires positive interval and an on-grid range and default")
+                physical_steps[key] = format(delta, "f")
             row = ["parameter", key, ident, title, low, high, initial, skew, steps, unit, flags]
         else:
             if kind == "dial":
@@ -145,7 +158,7 @@ def read_talk(source: str) -> Program:
         rows.append(encoded)
     lowered = "\n".join(rows) + "\n"
     (native.parse_controls if target == "native" else legacy.parse_legacy)(lowered)
-    return Program(target, lowered, choices)
+    return Program(target, lowered, choices, physical_steps)
 
 
 def compile_talk(source: str) -> str:
@@ -156,6 +169,9 @@ def compile_talk(source: str) -> str:
     for key, labels in p.choices.items():
         items = ", ".join('u"' + label + '"' for label in labels)
         result += f"inline constexpr const char16_t* choices_{key}[]{{{items}}};\n"
+    for key, interval in p.physical_steps.items():
+        literal = interval if "." in interval else interval + ".0"
+        result += f"inline constexpr float snap_{key} = {literal}f;\n"
     return result
 
 
@@ -165,9 +181,9 @@ def compatibility_errors(previous: str, current: str) -> list[str]:
         old = read_talk(previous)
         if old.target != p.target:
             return ["changed compiler target"]
-        old_source, old_choices = old.lowered, old.choices
+        old_source, old_choices, old_steps = old.lowered, old.choices, old.physical_steps
     else:
-        old_source, old_choices = previous, {}
+        old_source, old_choices, old_steps = previous, {}, {}
     check = native.compatibility_errors if p.target == "native" else legacy.compatibility_errors
     errors = check(old_source, p.lowered)
     if p.target == "native":
@@ -179,6 +195,13 @@ def compatibility_errors(previous: str, current: str) -> list[str]:
     for key, labels in old_choices.items():
         if p.choices.get(key) != labels:
             errors.append(f"{key}: changed choice labels or order")
+    for key, interval in old_steps.items():
+        if key not in p.physical_steps or Decimal(p.physical_steps[key]) != Decimal(interval):
+            errors.append(f"{key}: changed physical snap interval")
+    if previous.lstrip().startswith("skelly talk"):
+        for key in p.physical_steps.keys() - old_steps.keys():
+            if key in {c.key for c in native.parse_controls(old_source)[1]}:
+                errors.append(f"{key}: added physical snap interval")
     return errors
 
 
@@ -197,6 +220,8 @@ def main() -> None:
             errors = compatibility_errors(native.read_source(args.against), source)
             if errors:
                 raise SkellLangError("; ".join(errors))
+        if args.lower and (program.choices or program.physical_steps):
+            raise SkellLangError("lowering would discard choices or physical snap intervals; use full C++ export")
         result = program.lowered if args.lower else compile_talk(source)
         if not args.check:
             if args.output is None:

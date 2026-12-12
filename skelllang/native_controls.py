@@ -14,7 +14,7 @@ from . import SkellLangError
 
 KEY = re.compile(r"[a-z][a-zA-Z0-9_]{0,31}")
 NUMBER = re.compile(r"-?[0-9]{1,6}(?:\.[0-9]{1,6})?")
-TITLE = re.compile(r"[A-Za-z0-9 %/().-]{1,40}")
+TITLE = re.compile(r"[A-Za-z0-9 #%/().-]{1,40}")
 
 
 @dataclass(frozen=True)
