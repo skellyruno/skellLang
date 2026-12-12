@@ -37,6 +37,7 @@ class SoulIR:
     skeletons: dict[str, Skeleton] = field(default_factory=dict)
     name: str = ""
     permission: str = ""
+    parallel: bool = False
 
 class SoulCompiler(Compiler):
     def __init__(self,target):
@@ -51,9 +52,11 @@ class SoulCompiler(Compiler):
         self.constants=set()
         self.attempts=[]
         self.soul_open=False
+        self.phantoms={}
+        self.phantom_count=0
 
     def fresh(self,key,scope):
-        if key in self.retired or key in self.ir.sigils or key in self.ir.echoes or key==self.ir.name or key=="self":
+        if key in self.phantoms or key in self.retired or key in self.ir.sigils or key in self.ir.echoes or key==self.ir.name or key=="self":
             self.fail("name is reserved, retired or already declared")
         return super().fresh(key,scope)
 
@@ -244,11 +247,13 @@ class SoulCompiler(Compiler):
             if line.startswith("skell function "):
                 super().feed(line)
                 return
-            m=re.fullmatch(r"soul (\w+) permits (console|sealed)",line)
+            m=re.fullmatch(r"soul (\w+) permits (console|sealed)( and parallel)?",line)
             if m:
-                name,permission=m.groups()
+                name,permission,parallel=m.groups()
+                if parallel and self.web: self.fail("parallel Soul capability currently requires native target")
                 self.fresh(name,self.names)
                 self.ir.name,self.ir.permission=name,permission
+                self.ir.parallel=bool(parallel)
                 self.soul_open=True
                 return
             self.fail("declare sigils, echoes, skeletons and functions, then open a soul")
@@ -258,6 +263,7 @@ class SoulCompiler(Compiler):
             if line=="awaken native" and self.web or line=="awaken web" and not self.web:
                 self.fail("awaken target does not match compiler target")
             if self.attempts: self.fail("close attempt/mend before awaken")
+            if self.phantoms: self.fail("rejoin every phantom before awaken")
             super().feed("awaken")
             return
         if line.startswith("skell print ") and self.ir.permission!="console":
@@ -296,6 +302,36 @@ class SoulCompiler(Compiler):
             self.constants.add(key)
             self.main.append(("const " if self.web else "const "+TYPES[t]+" ")+name+" = "+v+";")
             return
+        if line.startswith(("phantom ","rejoin ")):
+            if self.flow or self.attempts: self.fail("Phantom lifecycle must be at soul scope")
+            if not self.ir.parallel: self.fail("Phantoms require explicit parallel Soul permission")
+            m=re.fullmatch(r"phantom (\w+) invokes (\w+)(?: with (.+))?",line)
+            if m:
+                key,fn,args=m.groups()
+                name=self.fresh(key,self.names)
+                if fn not in self.functions: self.fail("phantom requires a declared pure skell function")
+                if len(self.phantoms)>=8 or self.phantom_count>=16:
+                    self.fail("phantom budget exceeded: 8 live and 16 total")
+                inputs,result=self.functions[fn]
+                sig=Signature(tuple(("input"+str(i),kind) for i,kind in enumerate(inputs)))
+                values=self.arguments(args,self.names,sig)
+                self.phantoms[key]=result
+                self.phantom_count+=1
+                # std::async decays/copies primitive arguments before launching.
+                # No references to a Vessel or ambient mutable state cross threads.
+                self.main.append("auto "+name+" = std::async(std::launch::async, "+symbol(fn)+
+                                 (", "+values if values else "")+");")
+                return
+            m=re.fullmatch(r"rejoin (\w+) as (\w+)",line)
+            if m:
+                key,result=m.groups()
+                name=self.fresh(result,self.names)
+                if key not in self.phantoms: self.fail("rejoin requires a live phantom")
+                self.names[result]=self.phantoms.pop(key)
+                self.retired.add(key)
+                self.main.append("auto "+name+" = "+symbol(key)+".get();")
+                return
+            self.fail("phantom NAME invokes FUNCTION with INPUTS; rejoin NAME as RESULT")
         if line.startswith("skell set "):
             key=line[len("skell set "):].split("=",1)[0].strip()
             if key in self.constants: self.fail("cannot change a sealed value")
@@ -360,16 +396,43 @@ class SoulCompiler(Compiler):
             line="skell end"
         super().feed(line)
 
-def compile_soul(rows,target,relics=None):
+def analyze_soul(rows,target,relics=None):
     from .relic import link
     rows, linked = link(rows,relics)
     if len(rows)>256:
         from . import SkellLangError
         raise SkellLangError("Codex supports at most 256 sentences")
     c=SoulCompiler(target)
-    for c.line,line in rows[1:]:
+    previous_unit=None
+    for line_number,line in rows[1:]:
+        unit=line_number.split(":",1)[0] if isinstance(line_number,str) else None
+        if previous_unit is not None and unit!=previous_unit and (c.record or c.pulse or c.block or c.signature_block):
+            c.fail("Crypt declaration crosses a file boundary; close it inside its own Crypt")
+        previous_unit=unit
+        c.line=line_number
         c.feed(line)
-    if not c.ended or c.flow or c.attempts or c.record or c.pulse or c.block or c.signature_block:
+    if not c.ended or c.flow or c.attempts or c.record or c.pulse or c.block or c.signature_block or c.phantoms:
         c.fail("close all declarations and awaken the soul")
+    return c,linked
+
+def compile_soul(rows,target,relics=None):
+    c,linked=analyze_soul(rows,target,relics)
     c.declarations.insert(0,"class CodexFracture extends Error {}" if c.web else "struct CodexFracture : std::runtime_error { using std::runtime_error::runtime_error; };")
-    return render(c,2,quiet=c.ir.permission=="sealed",relics=linked)
+    return render(c,2,quiet=c.ir.permission=="sealed",relics=linked,parallel=c.ir.parallel)
+
+def manifest_soul(rows,target,relics=None):
+    c,linked=analyze_soul(rows,target,relics)
+    ir=c.ir
+    def signatures(items):
+        return {name:[{"name":a,"type":kind} for a,kind in sig.args] for name,sig in items.items()}
+    return {"schema":"skelly-codex-soul-2","target":target,
+            "soul":{"name":ir.name,"permission":ir.permission,"parallel":ir.parallel},
+            "sigils":{name:signatures(sigs) for name,sigs in ir.sigils.items()},
+            "echoes":signatures(ir.echoes),
+            "skeletons":{name:{"bears":list(r.contracts),"bones":{k:t for k,(_,t) in r.bones.items()},
+                            "pulses":signatures({k:p.signature for k,p in r.pulses.items()})}
+                         for name,r in ir.skeletons.items()},
+            "functions":{name:{"inputs":list(inputs),"result":result} for name,(inputs,result) in c.functions.items()},
+            "relics":[{"name":name,"sha256":digest} for name,digest in linked],
+            "phantoms":c.phantom_count}
+

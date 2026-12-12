@@ -64,3 +64,27 @@ class SoulTests(unittest.TestCase):
     def test_sealed_native_does_not_log_fracture(self):
         code=compile_codex('skelly codex 2\nsoul hidden permits sealed\nfracture "secret"\nawaken\n')
         self.assertNotIn("std::cerr",code)
+
+    def test_structured_phantoms(self):
+        source=Path(__file__).resolve().parents[1].joinpath("examples/CodexPhantom.skell").read_text(encoding="utf-8")
+        cpp=compile_codex(source)
+        self.assertIn("std::async(std::launch::async, sk_amplify",cpp)
+        self.assertIn("sk_beta.get()",cpp)
+        for bad in (source.replace(" and parallel",""),
+                    source.replace("rejoin beta as remaining",""),
+                    source.replace("rejoin beta as remaining","rejoin beta as remaining\nrejoin beta as again"),
+                    source.replace("amplify with strength, 4","amplify with strength, true"),
+                    source.replace("skell print remaining","skell print alpha"),
+                    source.replace("phantom beta","phantom alpha")):
+            with self.assertRaises(SkellLangError): compile_codex(bad)
+        with self.assertRaises(SkellLangError): compile_codex(source,"web")
+
+    def test_manifest(self):
+        from skelllang.soul import manifest_soul
+        rows=[(i,l.strip()) for i,l in enumerate(SOURCE.splitlines(),1) if l.strip()]
+        native=manifest_soul(rows,"cpp")
+        web=manifest_soul(rows,"web")
+        self.assertEqual(native["skeletons"],web["skeletons"])
+        self.assertEqual(native["skeletons"]["entity"]["bones"]["alive"],"truth")
+        self.assertEqual(native["skeletons"]["entity"]["pulses"]["damage"][0]["type"],"number")
+        self.assertNotIn("SIGNAL LOST",str(native))

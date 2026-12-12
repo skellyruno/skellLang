@@ -278,7 +278,7 @@ def compile_codex(source, target="cpp", relics=None):
     if c.block or c.flow or not c.ended: c.fail("close every block with skell end, then awaken")
     return render(c)
 
-def render(c,version=1,quiet=False,relics=()):
+def render(c,version=1,quiet=False,relics=(),parallel=False):
     provenance = ["// Relic " + name + " SHA-256 " + digest for name,digest in relics]
     if c.web:
         return "\n".join([f"// Generated Skelly Codex {version} — JavaScript module", *provenance,
@@ -288,7 +288,7 @@ def render(c,version=1,quiet=False,relics=()):
             "  join(a,b) { const s=a+b; if (new TextEncoder().encode(s).length>4096) throw new Error('text limit'); return s; }",
             "});", *c.declarations, "export function awaken(print=console.log) {",
             *["    "+x for x in c.main], "}", ""])
-    return "\n".join([f"// Generated Skelly Codex {version}", *provenance, "#include <cmath>", "#include <iostream>", "#include <memory>", "#include <utility>",
+    return "\n".join([f"// Generated Skelly Codex {version}", *provenance, "#include <cmath>", "#include <iostream>", "#include <memory>", "#include <utility>", *(["#include <future>"] if parallel else []),
         "#include <stdexcept>", "#include <string>", "namespace rt {",
         "inline double finite(double x) { if (!std::isfinite(x)) throw std::runtime_error(\"numeric overflow\"); return x; }",
         "inline double divide(double a,double b) { if(b==0.0) throw std::runtime_error(\"division by zero\"); return finite(a/b); }",
@@ -305,11 +305,20 @@ def main():
     p.add_argument("--check",action="store_true")
     p.add_argument("--target",choices=("cpp","web"),default="cpp")
     p.add_argument("--relic-root",type=Path,help="Explicit trusted directory containing pinned Crypt source")
+    p.add_argument("--manifest",action="store_true",help="Emit Codex 2 typed contract manifest instead of code")
     a=p.parse_args()
     try:
         from .relic import directory_resolver
         resolver = directory_resolver(a.relic_root) if a.relic_root is not None else None
-        result=compile_codex(read_source(a.source),a.target,resolver)
+        source=read_source(a.source)
+        if a.manifest:
+            if len(source.encode("utf-8"))>32768: raise SkellLangError("Codex source exceeds 32 KiB")
+            rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
+            if not rows or rows[0][1]!="skelly codex 2": raise SkellLangError("manifest requires Codex 2")
+            from .soul import manifest_soul
+            result=json.dumps(manifest_soul(rows,a.target,resolver),indent=2,sort_keys=True)+"\n"
+        else:
+            result=compile_codex(source,a.target,resolver)
         if not a.check:
             if a.output is None: raise SkellLangError("output required unless --check")
             with a.output.open("x",encoding="utf-8",newline="\n") as f: f.write(result)

@@ -50,3 +50,9 @@ class RelicTests(unittest.TestCase):
             with self.assertRaises(SkellLangError): resolver("absent")
             (root/"vitality.skell").write_bytes(VITALITY)
             self.assertEqual(resolver("vitality"),VITALITY)
+
+    def test_cannot_cross_module_boundary(self):
+        raw=b"skelly crypt 1 broken\nskeleton thing\nbone value : number\nseal crypt\n"
+        src="skelly codex 2\nrelic broken seal "+hashlib.sha256(raw).hexdigest()+"\nseal\nsoul demo permits sealed\nawaken\n"
+        with self.assertRaisesRegex(SkellLangError,"crosses a file boundary"):
+            link(src,{"broken":raw})

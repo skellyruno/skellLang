@@ -1,0 +1,21 @@
+skelly codex 2
+
+skell function amplify with value, gain
+    skell return value * gain
+skell end
+
+skell function calculate with health, damage
+    skell return health - damage
+skell end
+
+soul nocturne permits console and parallel
+    seal strength = 25
+    phantom alpha invokes amplify with strength, 4
+    phantom beta invokes calculate with 100, strength
+
+    rejoin beta as remaining
+    rejoin alpha as level
+
+    skell print remaining
+    skell print level
+awaken native
