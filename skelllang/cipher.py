@@ -255,7 +255,7 @@ def encrypt_file(source_path: Path, destination: Path, key_id: str,
                       if line.strip() and not line.lstrip().startswith("#")), "")
         if first.split()[:1] == ["skell-native"]:
             parse_controls(source)
-        elif first == "skelly codex 1":
+        elif first in ("skelly codex 1", "skelly codex 2"):
             from .codex import compile_codex
             compile_codex(source)
         elif first.split()[:2] == ["skelly", "talk"]:

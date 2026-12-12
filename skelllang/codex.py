@@ -50,6 +50,9 @@ class Compiler:
             self.fail(f"'{key}' is already declared or reserved")
         return out
 
+    def member(self, name, field):
+        return symbol(name)+"."+symbol(field)
+
     def expression(self, source, scope, calls=True):
         if len(source) > 512:
             self.fail("expression too long; split it with skell let")
@@ -82,7 +85,7 @@ class Compiler:
             if isinstance(n,ast.Attribute) and isinstance(n.value,ast.Name):
                 record=scope.get(n.value.id)
                 if record in self.records and n.attr in self.records[record]:
-                    return symbol(n.value.id)+"."+symbol(n.attr),self.records[record][n.attr]
+                    return self.member(n.value.id,n.attr),self.records[record][n.attr]
             if isinstance(n,ast.UnaryOp):
                 value,kind=emit(n.operand)
                 if isinstance(n.op,(ast.UAdd,ast.USub)) and kind=="number":
@@ -265,20 +268,26 @@ def compile_codex(source, target="cpp"):
     if target not in ("cpp","web"): raise SkellLangError("target must be cpp or web")
     if len(source.encode("utf-8"))>32768: raise SkellLangError("Codex source exceeds 32 KiB")
     rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
-    if not rows or rows[0][1]!="skelly codex 1": raise SkellLangError("begin with skelly codex 1")
+    if rows and rows[0][1]=="skelly codex 2":
+        from .soul import compile_soul
+        return compile_soul(rows,target)
+    if not rows or rows[0][1]!="skelly codex 1": raise SkellLangError("begin with skelly codex 1 or 2")
     if len(rows)>256: raise SkellLangError("Codex supports at most 256 sentences")
     c=Compiler(target)
     for c.line,line in rows[1:]: c.feed(line)
     if c.block or c.flow or not c.ended: c.fail("close every block with skell end, then awaken")
+    return render(c)
+
+def render(c,version=1):
     if c.web:
-        return "\n".join(["// Generated Skelly Codex 1 — JavaScript module",
+        return "\n".join([f"// Generated Skelly Codex {version} — JavaScript module",
             "const rt = Object.freeze({",
             "  finite(x) { if (!Number.isFinite(x)) throw new Error('numeric overflow'); return x; },",
             "  divide(a,b) { if (b===0) throw new Error('division by zero'); return rt.finite(a/b); },",
             "  join(a,b) { const s=a+b; if (new TextEncoder().encode(s).length>4096) throw new Error('text limit'); return s; }",
             "});", *c.declarations, "export function awaken(print=console.log) {",
             *["    "+x for x in c.main], "}", ""])
-    return "\n".join(["// Generated Skelly Codex 1", "#include <cmath>", "#include <iostream>",
+    return "\n".join([f"// Generated Skelly Codex {version}", "#include <cmath>", "#include <iostream>", "#include <memory>", "#include <utility>",
         "#include <stdexcept>", "#include <string>", "namespace rt {",
         "inline double finite(double x) { if (!std::isfinite(x)) throw std::runtime_error(\"numeric overflow\"); return x; }",
         "inline double divide(double a,double b) { if(b==0.0) throw std::runtime_error(\"division by zero\"); return finite(a/b); }",

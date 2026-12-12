@@ -72,3 +72,5 @@ jobs:
         run: |
           python -m skelllang.codex examples/CodexGame.skell codex-game.mjs --target web
           node tests/native/check_web.mjs codex-game.mjs
+          python -m skelllang.codex examples/CodexSoul.skell codex-soul.mjs --target web
+          node tests/native/check_soul_web.mjs codex-soul.mjs

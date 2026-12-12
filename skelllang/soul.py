@@ -1,0 +1,372 @@
+"""Codex 2 — typed Skeleton contracts, pulses and affine Soul vessels.
+
+Uses the Codex expression checker and target renderer. New semantics are
+checked before generating native C++17 or JavaScript. No runtime source eval.
+"""
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass, field
+import re
+from .codex import Compiler, TYPES, symbol, render
+
+@dataclass(frozen=True)
+class Signature:
+    args: tuple[tuple[str, str], ...]
+    @property
+    def types(self):
+        return tuple(t for _, t in self.args)
+
+@dataclass
+class Pulse:
+    name: str
+    signature: Signature
+    body: list[str] = field(default_factory=list)
+
+@dataclass
+class Skeleton:
+    name: str
+    contracts: tuple[str, ...]
+    bones: dict[str, tuple[str, str]] = field(default_factory=dict)
+    pulses: dict[str, Pulse] = field(default_factory=dict)
+
+@dataclass
+class SoulIR:
+    sigils: dict[str, dict[str, Signature]] = field(default_factory=dict)
+    echoes: dict[str, Signature] = field(default_factory=dict)
+    skeletons: dict[str, Skeleton] = field(default_factory=dict)
+    name: str = ""
+    permission: str = ""
+
+class SoulCompiler(Compiler):
+    def __init__(self,target):
+        super().__init__(target)
+        self.ir=SoulIR()
+        self.signature_block=None
+        self.record=None
+        self.pulse=None
+        self.pulse_flow=[]
+        self.vessels={}
+        self.retired=set()
+        self.constants=set()
+        self.attempts=[]
+        self.soul_open=False
+
+    def fresh(self,key,scope):
+        if key in self.retired or key in self.ir.sigils or key in self.ir.echoes or key==self.ir.name or key=="self":
+            self.fail("name is reserved, retired or already declared")
+        return super().fresh(key,scope)
+
+    def member(self,name,bone):
+        if name=="self" and self.pulse is not None:
+            return ("this." if self.web else "this->")+symbol(bone)
+        if name in self.vessels and not self.web:
+            return symbol(name)+"->"+symbol(bone)
+        return super().member(name,bone)
+
+    def signature(self,text):
+        if not text or text=="nothing":
+            return Signature(())
+        args=[]
+        for item in text.split(","):
+            p=item.strip().split(" as ")
+            if len(p)>2 or (len(p)==2 and p[1] not in TYPES):
+                self.fail("pulse inputs use NAME as number, truth or text")
+            name=p[0]
+            symbol(name)
+            if name=="self" or name in TYPES or name in ("true","false") or any(a==name for a,_ in args):
+                self.fail("duplicate or reserved pulse input")
+            args.append((name,p[1] if len(p)==2 else "number"))
+        if len(args)>8: self.fail("at most eight pulse inputs")
+        return Signature(tuple(args))
+
+    def pulse_header(self,line):
+        m=re.fullmatch(r"pulse (\w+) receives (.+)",line)
+        if not m: self.fail("pulse NAME receives INPUTS or nothing")
+        name,args=m.groups()
+        symbol(name)
+        return name,self.signature(args)
+
+    def arguments(self,source,scope,sig):
+        if not source or source=="nothing":
+            items=[]
+        else:
+            # Parse only a tuple of expressions. Do not execute it.
+            try:
+                if len(source)>1024: self.fail("pulse argument list too long")
+                tree=ast.parse("("+source+",)",mode="eval").body
+                if not isinstance(tree,ast.Tuple): self.fail("invalid pulse arguments")
+                items=[ast.get_source_segment("("+source+",)",x) for x in tree.elts]
+            except (SyntaxError,ValueError,RecursionError):
+                self.fail("invalid pulse arguments")
+        if len(items)!=len(sig.args): self.fail("pulse argument count does not match")
+        result=[]
+        for item,(_,expected) in zip(items,sig.args):
+            if item is None: self.fail("invalid argument")
+            value,kind=self.expression(item,scope)
+            if kind!=expected: self.fail("pulse argument type does not match")
+            result.append(value)
+        return ", ".join(result)
+
+    def finish_record(self):
+        r=self.record
+        if not r.bones: self.fail("skeleton needs at least one bone")
+        for name in r.contracts:
+            for pulse,sig in self.ir.sigils[name].items():
+                if pulse not in r.pulses or r.pulses[pulse].signature.types!=sig.types:
+                    self.fail(f"skeleton does not fulfill sigil {name}: pulse {pulse}")
+        bones=[]
+        for name,(value,kind) in r.bones.items():
+            bones.append(("this." if self.web else TYPES[kind]+" ")+symbol(name)+" = "+value+";")
+        if self.web:
+            lines=["class "+symbol(r.name)+" {","  constructor() {",*["    "+x for x in bones],"  }"]
+        else:
+            lines=["struct "+symbol(r.name)+" {",*["  "+x for x in bones]]
+        for p in r.pulses.values():
+            args=", ".join(symbol(a) if self.web else TYPES[t]+" "+symbol(a) for a,t in p.signature.args)
+            lines += ["  "+("" if self.web else "void ")+symbol(p.name)+"("+args+") {",
+                      *["    "+x for x in p.body],"  }"]
+        lines.append("}" if self.web else "};")
+        self.declarations.append("\n".join(lines))
+        self.ir.skeletons[r.name]=r
+        self.record=None
+
+    def feed_pulse(self,line):
+        p=self.pulse
+        scope=dict(p.signature.args)
+        scope["self"]=self.record.name
+        body=p.body
+        if line=="seal":
+            if self.pulse_flow:
+                self.pulse_flow.pop()
+                body.append("}")
+            else:
+                self.record.pulses[p.name]=p
+                self.pulse=None
+            return
+        if line=="otherwise":
+            if not self.pulse_flow or self.pulse_flow[-1]: self.fail("otherwise needs a when")
+            self.pulse_flow[-1]=True
+            body.append("} else {")
+            return
+        if line.startswith("when "):
+            if len(self.pulse_flow)>=8: self.fail("pulse nesting limit")
+            v,t=self.expression(line[5:],scope,False)
+            if t!="truth": self.fail("when needs truth")
+            self.pulse_flow.append(False)
+            body.append("if ("+v+") {")
+            return
+        m=re.fullmatch(r"carve (\w+) (by|=) (.+)",line)
+        if m:
+            key,op,expr=m.groups()
+            if key not in self.record.bones: self.fail("unknown bone")
+            t=self.record.bones[key][1]
+            if op=="by":
+                if t!="number": self.fail("carve by requires a number bone")
+                expr="self."+key+" + ("+expr+")"
+            v,kind=self.expression(expr,scope,False)
+            if t!=kind: self.fail("bone type cannot change")
+            body.append(self.member("self",key)+" = "+v+";")
+            return
+        m=re.fullmatch(r"(silence|revive) (\w+)",line)
+        if m:
+            op,key=m.groups()
+            if key not in self.record.bones or self.record.bones[key][1]!="truth":
+                self.fail("silence and revive require a truth bone")
+            body.append(self.member("self",key)+" = "+("false" if op=="silence" else "true")+";")
+            return
+        self.fail("pulse supports carve, silence, revive, when, otherwise and seal")
+
+    def feed(self,line):
+        if self.ended: self.fail("nothing follows awaken")
+        if self.pulse:
+            self.feed_pulse(line)
+            return
+        if self.record:
+            if line=="seal":
+                self.finish_record()
+                return
+            if line.startswith("pulse "):
+                name,sig=self.pulse_header(line)
+                if name in self.record.pulses or name in self.record.bones:
+                    self.fail("duplicate pulse or bone")
+                self.records[self.record.name]={k:t for k,(_,t) in self.record.bones.items()}
+                self.pulse=Pulse(name,sig)
+                return
+            if self.record.pulses: self.fail("declare all bones before pulses")
+            m=re.fullmatch(r"bone (\w+) : (number|truth|text)(?: = (.+))?",line)
+            if not m: self.fail("bone NAME : TYPE = VALUE")
+            key,t,expr=m.groups()
+            symbol(key)
+            if key in self.record.bones or len(self.record.bones)>=32: self.fail("duplicate or too many bones")
+            v,actual=self.expression(expr if expr is not None else {"number":"0","truth":"false","text":'""'}[t],{},False)
+            if t!=actual: self.fail("bone initial value type mismatch")
+            self.record.bones[key]=(v,t)
+            return
+        if self.signature_block is not None:
+            if line=="seal":
+                if not self.ir.sigils[self.signature_block]: self.fail("sigil must declare a pulse")
+                self.signature_block=None
+            else:
+                name,sig=self.pulse_header(line)
+                pulses=self.ir.sigils[self.signature_block]
+                if name in pulses: self.fail("duplicate sigil pulse")
+                pulses[name]=sig
+            return
+        if self.block:
+            # Existing Codex 1 function compiler, with its established restrictions.
+            super().feed(line)
+            return
+        if not self.soul_open:
+            m=re.fullmatch(r"sigil (\w+)",line)
+            if m:
+                name=m.group(1)
+                self.fresh(name,self.names)
+                self.ir.sigils[name]={}
+                self.signature_block=name
+                return
+            m=re.fullmatch(r"echo (\w+) carries (.+)",line)
+            if m:
+                name,args=m.groups()
+                self.fresh(name,self.names)
+                self.ir.echoes[name]=self.signature(args)
+                return
+            m=re.fullmatch(r"skeleton (\w+)(?: bears (.+))?",line)
+            if m:
+                name,contracts=m.groups()
+                self.fresh(name,self.names)
+                contracts=tuple(x.strip() for x in contracts.split(",")) if contracts else ()
+                if len(set(contracts))!=len(contracts) or any(x not in self.ir.sigils for x in contracts):
+                    self.fail("unknown or duplicate sigil")
+                self.record=Skeleton(name,contracts)
+                return
+            if line.startswith("skell function "):
+                super().feed(line)
+                return
+            m=re.fullmatch(r"soul (\w+) permits (console|sealed)",line)
+            if m:
+                name,permission=m.groups()
+                self.fresh(name,self.names)
+                self.ir.name,self.ir.permission=name,permission
+                self.soul_open=True
+                return
+            self.fail("declare sigils, echoes, skeletons and functions, then open a soul")
+        if line.startswith(("skeleton ","sigil ","echo ","soul ","skell function ")):
+            self.fail("declare types and functions before the soul")
+        if line in ("awaken","awaken native","awaken web"):
+            if line=="awaken native" and self.web or line=="awaken web" and not self.web:
+                self.fail("awaken target does not match compiler target")
+            if self.attempts: self.fail("close attempt/mend before awaken")
+            super().feed("awaken")
+            return
+        if line.startswith("skell print ") and self.ir.permission!="console":
+            self.fail("sealed soul has no console capability")
+        if line=="skell attempt":
+            if self.flow or self.attempts: self.fail("attempt must be a top-level soul statement")
+            self.attempts.append([self.names,False])
+            self.names=self.names.copy()
+            self.main.append("try {")
+            return
+        if line=="mend fracture":
+            if not self.attempts or self.attempts[-1][1] or self.flow:
+                self.fail("mend requires an open attempt without nested blocks")
+            self.attempts[-1][1]=True
+            self.names=self.attempts[-1][0].copy()
+            self.main.append("} catch (error) { if (!(error instanceof CodexFracture)) throw error;" if self.web else "} catch (const CodexFracture&) {")
+            return
+        if line=="seal" and self.attempts and not self.flow:
+            if not self.attempts[-1][1]: self.fail("attempt needs mend fracture")
+            self.names=self.attempts.pop()[0]
+            self.main.append("}")
+            return
+        if line.startswith("fracture "):
+            v,t=self.expression(line[len("fracture "):],self.names)
+            if t!="text": self.fail("fracture needs a text message")
+            self.main.append(("throw new CodexFracture(" if self.web else "throw CodexFracture(")+v+");")
+            return
+        if line.startswith("seal "):
+            if self.flow or self.attempts: self.fail("sealed values are declared at soul scope")
+            m=re.fullmatch(r"seal (\w+) = (.+)",line)
+            if not m: self.fail("seal NAME = EXPRESSION")
+            key,expr=m.groups()
+            name=self.fresh(key,self.names)
+            v,t=self.expression(expr,self.names)
+            self.names[key]=t
+            self.constants.add(key)
+            self.main.append(("const " if self.web else "const "+TYPES[t]+" ")+name+" = "+v+";")
+            return
+        if line.startswith("skell set "):
+            key=line[len("skell set "):].split("=",1)[0].strip()
+            if key in self.constants: self.fail("cannot change a sealed value")
+        if line.startswith(("vessel ","inherit ","bury ")):
+            if self.flow or self.attempts: self.fail("vessel lifetime transitions must be at soul scope")
+            m=re.fullmatch(r"vessel (\w+) from (\w+)",line)
+            if m:
+                key,record=m.groups()
+                name=self.fresh(key,self.names)
+                if record not in self.ir.skeletons: self.fail("unknown vessel skeleton")
+                self.names[key]=self.vessels[key]=record
+                self.main.append("let "+name+" = new "+symbol(record)+"();" if self.web else "auto "+name+" = std::make_unique<"+symbol(record)+">();")
+                return
+            m=re.fullmatch(r"inherit (\w+) from (\w+)",line)
+            if m:
+                key,old=m.groups()
+                name=self.fresh(key,self.names)
+                if old not in self.vessels: self.fail("inherit requires a live vessel")
+                self.names[key]=self.vessels[key]=self.vessels.pop(old)
+                del self.names[old]
+                self.retired.add(old)
+                if self.web:
+                    self.main.extend(["let "+name+" = "+symbol(old)+";",symbol(old)+" = null;"])
+                else:
+                    self.main.append("auto "+name+" = std::move("+symbol(old)+");")
+                return
+            m=re.fullmatch(r"bury (\w+)",line)
+            if m:
+                key=m.group(1)
+                if key not in self.vessels: self.fail("bury requires a live vessel")
+                del self.vessels[key],self.names[key]
+                self.retired.add(key)
+                self.main.append(symbol(key)+(" = null;" if self.web else ".reset();"))
+                return
+            self.fail("invalid vessel lifetime sentence")
+        m=re.fullmatch(r"invoke (\w+)\.(\w+)(?: with (.+))?",line)
+        event=re.fullmatch(r"send echo (\w+) to (\w+)(?: with (.+))?",line)
+        if m or event:
+            if event:
+                pulse,key,args=event.groups()
+                if pulse not in self.ir.echoes: self.fail("unknown echo")
+            else:
+                key,pulse,args=m.groups()
+            record=self.ir.skeletons.get(self.names.get(key,""))
+            if record is None or pulse not in record.pulses: self.fail("unknown pulse target")
+            sig=record.pulses[pulse].signature
+            if event and self.ir.echoes[pulse].types!=sig.types: self.fail("echo does not match receiving pulse")
+            self.main.append(self.member(key,pulse)+"("+self.arguments(args,self.names,sig)+");")
+            return
+        m=re.fullmatch(r"skell carve (\w+)\.(\w+) = (.+)",line)
+        if m:
+            key,bone,expr=m.groups()
+            record=self.records.get(self.names.get(key,""),{})
+            if bone not in record: self.fail("unknown or retired skeleton bone")
+            value,t=self.expression(expr,self.names)
+            if t!=record[bone]: self.fail("bone type cannot change")
+            self.main.append(self.member(key,bone)+" = "+value+";")
+            return
+        if line.startswith("skell raise "):
+            self.fail("Codex 2 uses vessel NAME from SKELETON; ownership is explicit")
+        if line=="seal":
+            line="skell end"
+        super().feed(line)
+
+def compile_soul(rows,target):
+    if len(rows)>256:
+        from . import SkellLangError
+        raise SkellLangError("Codex supports at most 256 sentences")
+    c=SoulCompiler(target)
+    for c.line,line in rows[1:]:
+        c.feed(line)
+    if not c.ended or c.flow or c.attempts or c.record or c.pulse or c.block or c.signature_block:
+        c.fail("close all declarations and awaken the soul")
+    c.declarations.insert(0,"class CodexFracture extends Error {}" if c.web else "struct CodexFracture : std::runtime_error { using std::runtime_error::runtime_error; };")
+    return render(c,2)

@@ -34,3 +34,13 @@ add_custom_command(OUTPUT "${flow}"
 add_executable(CodexFlow "${flow}")
 target_compile_features(CodexFlow PRIVATE cxx_std_17)
 add_test(NAME CodexFlow COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_flow.py" $<TARGET_FILE:CodexFlow>)
+
+set(soul "${CMAKE_CURRENT_BINARY_DIR}/CodexSoul.cpp")
+add_custom_command(OUTPUT "${soul}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${soul}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/CodexSoul.skell" "${soul}"
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/soul.py" "${root}/examples/CodexSoul.skell" VERBATIM)
+add_executable(CodexSoul "${soul}")
+target_compile_features(CodexSoul PRIVATE cxx_std_17)
+add_test(NAME CodexSoul COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_soul.py" $<TARGET_FILE:CodexSoul>)
