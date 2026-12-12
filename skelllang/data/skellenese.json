@@ -1,0 +1,307 @@
+{
+  "schema": "skellenese-lexicon-1",
+  "status": "draft",
+  "sources": {
+    "n0ne": {
+      "kind": "transcription",
+      "title": "n0ne of y0u !",
+      "url": "https://lirik.web.id/s/skellyruno/lirik-lagu-skellyruno-n0ne-of-y0u/"
+    },
+    "holdup": {
+      "kind": "transcription",
+      "title": "HOLDUPHOLDUP!",
+      "url": "https://lirik.web.id/s/skellyruno/lirik-lagu-skellyruno-holdupholdup/"
+    },
+    "thru": {
+      "kind": "transcription",
+      "title": "been thru it all!",
+      "url": "https://lirik.web.id/s/skellyruno/lirik-lagu-skellyruno-been-thru-it-all/"
+    },
+    "while": {
+      "kind": "transcription",
+      "title": "#beenâwhile!",
+      "url": "https://lirik.web.id/s/skellyruno/lirik-lagu-skellyruno-beenawhile/"
+    },
+    "catalog": {
+      "kind": "title",
+      "title": "skellyruno catalog",
+      "url": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno"
+    },
+    "noregular": {
+      "kind": "title",
+      "title": "NOREGULAR!",
+      "url": "https://www.qobuz.com/au-en/album/noregular-skellyruno/u19hxuzrkv47a"
+    },
+    "lore": {
+      "kind": "title",
+      "title": "PROTECTED BY EGYPTIAN GODS!",
+      "url": "https://linktr.ee/skellyruno"
+    }
+  },
+  "entries": [
+    {
+      "word": "skellynem",
+      "pronunciation": "skell-ee-nem",
+      "pos": "noun",
+      "meaning": "the Skelly collective; one's people",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "Skellynem reunite.",
+      "technical": "community",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skellies",
+      "pronunciation": "skell-eez",
+      "pos": "noun",
+      "meaning": "members of the Skelly community",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "Skellies awaken.",
+      "technical": "community",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skellymobile",
+      "pronunciation": "skell-ee-moh-beel",
+      "pos": "noun",
+      "meaning": "a Skelly vehicle or mobile creation",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "The Skellymobile is ready.",
+      "technical": "game vehicle",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "sauce",
+      "pronunciation": "saws",
+      "pos": "noun",
+      "meaning": "distinctive creative style or technique",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "Preserve your sauce.",
+      "technical": "creative identity",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "recipe",
+      "pronunciation": "ress-ih-pee",
+      "pos": "noun",
+      "meaning": "a repeatable creative method",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "Share a recipe.",
+      "technical": "function",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "holdup",
+      "pronunciation": "hold-up",
+      "pos": "interjection",
+      "meaning": "interrupt or draw attention; doubled for emphasis",
+      "status": "attested",
+      "source": "holdup",
+      "example": "Holdup!",
+      "technical": "attention cue",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "baba",
+      "pronunciation": "bah-bah",
+      "pos": "address",
+      "meaning": "artist identity or personal address; not a generic honorific",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "BABA!",
+      "technical": "brand tag",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skell",
+      "pronunciation": "skell",
+      "pos": "noun",
+      "meaning": "the common root of the cultural and technical family",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell world.",
+      "technical": "root",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "nem",
+      "pronunciation": "nem",
+      "pos": "pronoun",
+      "meaning": "we or us, collectively",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem ru.",
+      "technical": "collective subject",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "ske",
+      "pronunciation": "skee",
+      "pos": "pronoun",
+      "meaning": "I or me",
+      "status": "proposed",
+      "source": null,
+      "example": "Ske ru.",
+      "technical": "speaker",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "yu",
+      "pronunciation": "yoo",
+      "pos": "pronoun",
+      "meaning": "you",
+      "status": "proposed",
+      "source": null,
+      "example": "Yu ru.",
+      "technical": "addressee",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "ru",
+      "pronunciation": "roo",
+      "pos": "verb",
+      "meaning": "move forward or proceed",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem ru.",
+      "technical": "movement",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "luma",
+      "pronunciation": "loo-mah",
+      "pos": "verb",
+      "meaning": "shine or flourish",
+      "status": "inspired",
+      "source": "thru",
+      "example": "Ske luma.",
+      "technical": "visual state",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "reva",
+      "pronunciation": "reh-vah",
+      "pos": "verb",
+      "meaning": "return or rise again",
+      "status": "inspired",
+      "source": "thru",
+      "example": "Nem reva.",
+      "technical": "recovery",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "thru",
+      "pronunciation": "throo",
+      "pos": "aspect",
+      "meaning": "completed or experienced action marker",
+      "status": "inspired",
+      "source": "thru",
+      "example": "Ske thru reva.",
+      "technical": "completed action",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "awhyl",
+      "pronunciation": "uh-wyle",
+      "pos": "aspect",
+      "meaning": "previously or after an absence",
+      "status": "inspired",
+      "source": "while",
+      "example": "Nem awhyl reva.",
+      "technical": "past aspect",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "na",
+      "pronunciation": "nah",
+      "pos": "particle",
+      "meaning": "negation before a verb",
+      "status": "proposed",
+      "source": null,
+      "example": "Ske na ru.",
+      "technical": "negation",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "va",
+      "pronunciation": "vah",
+      "pos": "aspect",
+      "meaning": "intended or future action",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem va ru.",
+      "technical": "future aspect",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "timeloop",
+      "pronunciation": "time-loop",
+      "pos": "noun",
+      "meaning": "a repeated cycle",
+      "status": "inspired",
+      "source": "catalog",
+      "example": "Break the timeloop.",
+      "technical": "bounded repeat",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "befr",
+      "pronunciation": "bee-eff-ar",
+      "pos": "interjection",
+      "meaning": "request for sincerity or factual confirmation",
+      "status": "inspired",
+      "source": "catalog",
+      "example": "BEFR?",
+      "technical": "verification label",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "noregular",
+      "pronunciation": "noh-reg-yoo-lar",
+      "pos": "adjective",
+      "meaning": "unconventional or personally distinctive",
+      "status": "inspired",
+      "source": "noregular",
+      "example": "Noregular design.",
+      "technical": "custom profile",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "ankh",
+      "pronunciation": "ahnk",
+      "pos": "noun",
+      "meaning": "life motif; creative protection imagery, not a security guarantee",
+      "status": "inspired",
+      "source": "lore",
+      "example": "Ankh motif.",
+      "technical": "visual symbol",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    }
+  ]
+}

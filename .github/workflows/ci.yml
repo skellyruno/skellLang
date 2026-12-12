@@ -76,3 +76,5 @@ jobs:
           node tests/native/check_soul_web.mjs codex-soul.mjs
           python -m skelllang.codex examples/CodexRelic.skell codex-relic.mjs --target web --relic-root examples/crypts
           node tests/native/check_relic_web.mjs codex-relic.mjs
+          python -m skelllang.skellenese compile examples/SkelleneseLingo.skell skellenese-lingo.mjs --target web
+          node tests/native/check_lingo_web.mjs skellenese-lingo.mjs

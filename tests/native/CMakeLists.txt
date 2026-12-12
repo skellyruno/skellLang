@@ -68,3 +68,14 @@ add_executable(CodexPhantom "${phantom}")
 target_compile_features(CodexPhantom PRIVATE cxx_std_17)
 target_link_libraries(CodexPhantom PRIVATE Threads::Threads)
 add_test(NAME CodexPhantom COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_phantom.py" $<TARGET_FILE:CodexPhantom>)
+
+set(lingo "${CMAKE_CURRENT_BINARY_DIR}/SkelleneseLingo.cpp")
+add_custom_command(OUTPUT "${lingo}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${lingo}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.skellenese compile "${root}/examples/SkelleneseLingo.skell" "${lingo}"
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/skellenese.py" "${root}/skelllang/codex.py"
+    "${root}/skelllang/soul.py" "${root}/skelllang/relic.py" "${root}/examples/SkelleneseLingo.skell" VERBATIM)
+add_executable(SkelleneseLingo "${lingo}")
+target_compile_features(SkelleneseLingo PRIVATE cxx_std_17)
+add_test(NAME SkelleneseLingo COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_lingo.py" $<TARGET_FILE:SkelleneseLingo>)

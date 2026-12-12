@@ -19,3 +19,6 @@ skelllang = "skelllang.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["skelllang*"]
+
+[tool.setuptools.package-data]
+skelllang = ["data/skellenese.json"]
