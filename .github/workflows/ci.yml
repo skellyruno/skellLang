@@ -57,3 +57,18 @@ jobs:
           cmake -S tests/native -B build-codex -DCMAKE_BUILD_TYPE=Release
           cmake --build build-codex --config Release --parallel 2
           ctest --test-dir build-codex -C Release --output-on-failure --no-tests=error
+
+  web-codex:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile and execute JavaScript backend
+        run: |
+          python -m skelllang.codex examples/CodexGame.skell codex-game.mjs --target web
+          node tests/native/check_web.mjs codex-game.mjs

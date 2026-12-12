@@ -26,3 +26,18 @@ class CodexTests(unittest.TestCase):
     def test_runtime_error_emission(self):
         self.assertIn("rt::divide(1.0, 0.0)",compile_codex("skelly codex 1\nskell print 1 / 0\nawaken\n"))
 
+
+    def test_flow_and_web(self):
+        source=Path(__file__).resolve().parents[1].joinpath("examples/CodexGame.skell").read_text(encoding="utf-8")
+        cpp=compile_codex(source)
+        web=compile_codex(source,"web")
+        self.assertIn("for (int skelly_loop_1",cpp)
+        self.assertIn("for (let skelly_loop_1",web)
+        self.assertIn("export function awaken",web)
+        for bad in (source.replace("repeat 3","repeat 99999"),
+                    source.replace("hero.health > 0 and hero.active","hero.health"),
+                    source.replace("skell repeat 3","skell repeat 3\nskell repeat 2"),
+                    source.replace("skell otherwise","skell otherwise\nskell otherwise"),
+                    source.replace("skell print hero.health","skell print hidden")):
+            with self.subTest(bad=bad[:40]),self.assertRaises(SkellLangError):
+                compile_codex(bad)

@@ -24,3 +24,13 @@ add_executable(SignalSmoke signal_smoke.cpp "${signal}")
 target_include_directories(SignalSmoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(SignalSmoke PRIVATE cxx_std_17)
 add_test(NAME SignalSmoke COMMAND SignalSmoke)
+
+set(flow "${CMAKE_CURRENT_BINARY_DIR}/CodexFlow.cpp")
+add_custom_command(OUTPUT "${flow}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${flow}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/CodexGame.skell" "${flow}"
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/codex.py" "${root}/examples/CodexGame.skell" VERBATIM)
+add_executable(CodexFlow "${flow}")
+target_compile_features(CodexFlow PRIVATE cxx_std_17)
+add_test(NAME CodexFlow COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_flow.py" $<TARGET_FILE:CodexFlow>)

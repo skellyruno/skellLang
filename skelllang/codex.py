@@ -12,12 +12,15 @@ NAME = re.compile(r"[a-z][a-zA-Z0-9_]{0,31}")
 NUMBER = re.compile(r"(?:[0-9]{1,9}(?:\.[0-9]{1,9})?|\.[0-9]{1,9})")
 TYPES = {"number": "double", "truth": "bool", "text": "std::string"}
 def symbol(name):
-    if not NAME.fullmatch(name):
+    if not NAME.fullmatch(name) or "__" in name:
         raise SkellLangError("names must start with a lowercase letter; use up to 32 letters, digits or underscores")
     return "sk_" + name
 
 class Compiler:
-    def __init__(self):
+    def __init__(self, target):
+        self.web = target == "web"
+        self.flow = []
+        self.loop_id = 0
         self.records, self.functions, self.names = {}, {}, {}
         self.declarations, self.main = [], []
         self.block = None
@@ -50,9 +53,13 @@ class Compiler:
                         self.fail("use a decimal number with up to nine digits per part")
                     return (token if "." in token else token+".0"), "number"
                 if isinstance(n.value,str):
-                    if len(n.value)>200 or any(not 32<=ord(c)<=126 for c in n.value):
-                        self.fail("text must contain up to 200 printable ASCII characters")
-                    return "std::string("+json.dumps(n.value)+")", "text"
+                    if len(n.value)>200 or any(not c.isprintable() for c in n.value):
+                        self.fail("text must contain up to 200 printable characters")
+                    if self.web:
+                        return json.dumps(n.value), "text"
+                    # ASCII-only generated C++, with exact UTF-8 bytes on every compiler.
+                    encoded = "".join("\\x%02x" % b for b in n.value.encode("utf-8"))
+                    return 'std::string("' + encoded + '")', "text"
             if isinstance(n,ast.Name):
                 if n.id in ("true","false"):
                     return n.id,"truth"
@@ -73,16 +80,17 @@ class Compiler:
                 b,tb=emit(n.right)
                 if ta==tb=="number":
                     if isinstance(n.op,ast.Div):
-                        return "rt::divide("+a+", "+b+")","number"
+                        return ("rt.divide(" if self.web else "rt::divide(")+a+", "+b+")","number"
                     ops={ast.Add:"+",ast.Sub:"-",ast.Mult:"*"}
                     if type(n.op) in ops:
-                        return "rt::finite("+a+" "+ops[type(n.op)]+" "+b+")","number"
+                        return ("rt.finite(" if self.web else "rt::finite(")+a+" "+ops[type(n.op)]+" "+b+")","number"
                 if ta==tb=="text" and isinstance(n.op,ast.Add):
-                    return "rt::join("+a+", "+b+")","text"
+                    return ("rt.join(" if self.web else "rt::join(")+a+", "+b+")","text"
             if isinstance(n,ast.Compare) and len(n.ops)==1:
                 a,ta=emit(n.left)
                 b,tb=emit(n.comparators[0])
                 ops={ast.Eq:"==",ast.NotEq:"!=",ast.Lt:"<",ast.LtE:"<=",ast.Gt:">",ast.GtE:">="}
+                if self.web: ops.update({ast.Eq:"===",ast.NotEq:"!=="})
                 if ta==tb and type(n.ops[0]) in ops and (ta=="number" or isinstance(n.ops[0],(ast.Eq,ast.NotEq))):
                     return "("+a+" "+ops[type(n.ops[0])]+" "+b+")","truth"
             if isinstance(n,ast.BoolOp):
@@ -104,7 +112,7 @@ class Compiler:
         key,expr=m.groups()
         name=self.fresh(key,scope)
         value,kind=self.expression(expr,scope,calls)
-        output.append(TYPES[kind]+" "+name+" = "+value+";")
+        output.append(("let" if self.web else TYPES[kind])+" "+name+" = "+value+";")
         scope[key]=kind
 
     def feed(self,line):
@@ -115,14 +123,19 @@ class Compiler:
                 if kind=="skeleton":
                     if not data: self.fail("skeleton needs at least one bone")
                     self.records[key]={k:t for k,(_,t) in data.items()}
-                    self.declarations.append("struct "+symbol(key)+" {\n"+"\n".join(
-                        "    "+TYPES[t]+" "+symbol(k)+" = "+v+";" for k,(v,t) in data.items())+"\n};")
+                    if self.web:
+                        self.declarations.append("class "+symbol(key)+" { constructor() {\n"+"\n".join(
+                            "    this."+symbol(k)+" = "+v+";" for k,(v,t) in data.items())+"\n} }")
+                    else:
+                        self.declarations.append("struct "+symbol(key)+" {\n"+"\n".join(
+                            "    "+TYPES[t]+" "+symbol(k)+" = "+v+";" for k,(v,t) in data.items())+"\n};")
                 else:
                     args,scope,statements,result,returned=data
                     if not returned: self.fail("function needs skell return")
                     self.functions[key]=(tuple(t for _,t in args),result)
-                    self.declarations.append(TYPES[result]+" "+symbol(key)+"("+", ".join(
-                        TYPES[t]+" "+symbol(a) for a,t in args)+") {\n"+"\n".join("    "+s for s in statements)+"\n}")
+                    prefix = "function" if self.web else TYPES[result]
+                    arguments = ", ".join(symbol(a) if self.web else TYPES[t]+" "+symbol(a) for a,t in args)
+                    self.declarations.append(prefix+" "+symbol(key)+"("+arguments+") {\n"+"\n".join("    "+s for s in statements)+"\n}")
                 self.block=None
                 return
             if kind=="skeleton":
@@ -144,6 +157,40 @@ class Compiler:
                 data[4]=True
             else: self.fail("inside a function use skell let, skell return or skell end")
             return
+        if line == "skell end":
+            if not self.flow: self.fail("no open block to close")
+            self.names = self.flow.pop()[1]
+            self.main.append("}")
+            return
+        if line == "skell otherwise":
+            if not self.flow or self.flow[-1][0] != "when" or self.flow[-1][2]:
+                self.fail("skell otherwise requires an open skell when without an otherwise")
+            self.flow[-1][2] = True
+            self.names = self.flow[-1][1].copy()
+            self.main.append("} else {")
+            return
+        if line.startswith("skell when "):
+            if len(self.flow) >= 8: self.fail("at most eight nested blocks")
+            cond,kind=self.expression(line[len("skell when "):],self.names)
+            if kind!="truth": self.fail("skell when requires a truth expression")
+            self.flow.append(["when",self.names,False])
+            self.names=self.names.copy()
+            self.main.append("if ("+cond+") {")
+            return
+        if line.startswith("skell repeat "):
+            count=line[len("skell repeat "):]
+            if not re.fullmatch(r"[0-9]{1,5}",count) or not 1<=int(count)<=10000:
+                self.fail("skell repeat needs a literal count between 1 and 10000")
+            if len(self.flow)>=8 or any(f[0]=="repeat" for f in self.flow):
+                self.fail("nested repeats are not supported in Codex 1")
+            self.loop_id+=1
+            index="skelly_loop_"+str(self.loop_id)
+            self.flow.append(["repeat",self.names,False])
+            self.names=self.names.copy()
+            self.main.append("for ("+("let" if self.web else "int")+" "+index+"=0; "+index+"<"+str(int(count))+"; ++"+index+") {")
+            return
+        if self.flow and (line.startswith("skeleton ") or line.startswith("skell function ")):
+            self.fail("declare skeletons and functions outside control-flow blocks")
         if line.startswith("skeleton "):
             key=line[len("skeleton "):].strip()
             self.fresh(key,self.names)
@@ -174,8 +221,15 @@ class Compiler:
             key,record=m.groups()
             name=self.fresh(key,self.names)
             if record not in self.records: self.fail("unknown skeleton")
-            self.main.append(symbol(record)+" "+name+"{};")
+            self.main.append("let "+name+" = new "+symbol(record)+"();" if self.web else symbol(record)+" "+name+"{};")
             self.names[key]=record
+        elif line.startswith("skell set "):
+            m=re.fullmatch(r"skell set (\w+) = (.+)",line)
+            if not m: self.fail("write skell set NAME = EXPRESSION")
+            key,value=m.groups()
+            v,t=self.expression(value,self.names)
+            if self.names.get(key)!=t or t not in TYPES: self.fail("set requires an existing value of the same type")
+            self.main.append(symbol(key)+" = "+v+";")
         elif line.startswith("skell carve "):
             m=re.fullmatch(r"skell carve (\w+)\.(\w+) = (.+)",line)
             if not m: self.fail("write skell carve NAME.BONE = EXPRESSION")
@@ -187,19 +241,29 @@ class Compiler:
             self.main.append(symbol(key)+"."+symbol(bone)+" = "+v+";")
         elif line.startswith("skell print "):
             v,t=self.expression(line[len("skell print "):],self.names)
-            self.main.append("std::cout << "+v+" << '\\n';")
+            self.main.append("print("+v+");" if self.web else "std::cout << "+v+" << '\\n';")
         elif line=="awaken":
+            if self.flow: self.fail("close control-flow blocks before awaken")
             self.ended=True
         else: self.fail("unknown sentence; use skeleton, skell function, skell let, skell raise, skell carve, skell print or awaken")
 
-def compile_codex(source):
+def compile_codex(source, target="cpp"):
+    if target not in ("cpp","web"): raise SkellLangError("target must be cpp or web")
     if len(source.encode("utf-8"))>32768: raise SkellLangError("Codex source exceeds 32 KiB")
     rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
     if not rows or rows[0][1]!="skelly codex 1": raise SkellLangError("begin with skelly codex 1")
     if len(rows)>256: raise SkellLangError("Codex supports at most 256 sentences")
-    c=Compiler()
+    c=Compiler(target)
     for c.line,line in rows[1:]: c.feed(line)
-    if c.block or not c.ended: c.fail("close every block with skell end, then awaken")
+    if c.block or c.flow or not c.ended: c.fail("close every block with skell end, then awaken")
+    if c.web:
+        return "\n".join(["// Generated Skelly Codex 1 — JavaScript module",
+            "const rt = Object.freeze({",
+            "  finite(x) { if (!Number.isFinite(x)) throw new Error('numeric overflow'); return x; },",
+            "  divide(a,b) { if (b===0) throw new Error('division by zero'); return rt.finite(a/b); },",
+            "  join(a,b) { const s=a+b; if (new TextEncoder().encode(s).length>4096) throw new Error('text limit'); return s; }",
+            "});", *c.declarations, "export function awaken(print=console.log) {",
+            *["    "+x for x in c.main], "}", ""])
     return "\n".join(["// Generated Skelly Codex 1", "#include <cmath>", "#include <iostream>",
         "#include <stdexcept>", "#include <string>", "namespace rt {",
         "inline double finite(double x) { if (!std::isfinite(x)) throw std::runtime_error(\"numeric overflow\"); return x; }",
@@ -214,9 +278,10 @@ def main():
     p.add_argument("source",type=Path)
     p.add_argument("output",type=Path,nargs="?")
     p.add_argument("--check",action="store_true")
+    p.add_argument("--target",choices=("cpp","web"),default="cpp")
     a=p.parse_args()
     try:
-        result=compile_codex(read_source(a.source))
+        result=compile_codex(read_source(a.source),a.target)
         if not a.check:
             if a.output is None: raise SkellLangError("output required unless --check")
             with a.output.open("x",encoding="utf-8",newline="\n") as f: f.write(result)
