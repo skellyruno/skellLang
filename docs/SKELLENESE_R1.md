@@ -2,7 +2,7 @@
 
 Pronounce it Skell-uh-neez. This is a draft cultural constructed language, separate from the SkellLang technical compiler. The dictionary records individual words and interpretations, not full song lyrics. Public transcription evidence is provisional, titles are marked separately, and new grammar is proposed rather than attributed to the artist.
 
-The first lexicon has 22 entries with pronunciation, meanings, provenance, original usage examples, revision and credit. The strongest attested identity terms include skellynem and skellymobile. Common English/rap vocabulary is not claimed as original invention. Names and fan submissions require proper attribution and review.
+The first lexicon has 25 entries with pronunciation, meanings, provenance, original usage examples, revision and credit. The strongest attested identity terms include skellynem and skellymobile. Common English/rap vocabulary is not claimed as original invention. Names and fan submissions require proper attribution and review.
 
 ## Spoken grammar
 
@@ -34,3 +34,5 @@ CLI:
 The visual cultural glyph/puzzle alphabet must not be represented as real encryption. The existing cryptographic SkellCipher source-protection module is separate: authenticated encryption, authorized keys and independent security review. Public language/dictionary/aliases do not protect secrets.
 
 Future: artist-approved corpus, full spoken phonology, richer grammar and translator, glyph system, academy, game lore, SkellForge/IDE vocabulary discovery and explicit dialect integration with authenticated compilation. Do not publish a private corpus or assume permission to distribute other performers' lyrics. Genius access unavailable in the initial audit; four alternate transcriptions and title listings were used.
+
+Additional public BABA!/NEW ERA! transcriptions corroborate Skellynem and the kinship meanings of Skelly, Bone and Skeleton. The additional source links are in the lexicon. The Rune numeric profile accepts the same `skell recipe` spelling as an optional function declaration.

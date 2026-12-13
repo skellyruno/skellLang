@@ -13,7 +13,7 @@ class SkelleneseTests(unittest.TestCase):
         self.assertEqual(v["schema"],"skellenese-lexicon-1")
         keys=[x["word"] for x in v["entries"]]
         self.assertEqual(len(keys),len(set(keys)))
-        self.assertEqual(len(keys),22)
+        self.assertEqual(len(keys),25)
         for entry in v["entries"]:
             if entry["status"]!="proposed":
                 self.assertIn(entry["source"],v["sources"])

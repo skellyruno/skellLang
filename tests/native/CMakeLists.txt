@@ -79,3 +79,14 @@ add_custom_command(OUTPUT "${lingo}"
 add_executable(SkelleneseLingo "${lingo}")
 target_compile_features(SkelleneseLingo PRIVATE cxx_std_17)
 add_test(NAME SkelleneseLingo COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_lingo.py" $<TARGET_FILE:SkelleneseLingo>)
+
+set(rune "${CMAKE_CURRENT_BINARY_DIR}/Rune.hpp")
+add_custom_command(OUTPUT "${rune}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${rune}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/SkellRune.skell" "${rune}" --target cpp
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/rune.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_wasm.py" "${root}/examples/SkellRune.skell" VERBATIM)
+add_executable(RuneSmoke rune_smoke.cpp "${rune}")
+target_include_directories(RuneSmoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_features(RuneSmoke PRIVATE cxx_std_17)
+add_test(NAME RuneSmoke COMMAND RuneSmoke)

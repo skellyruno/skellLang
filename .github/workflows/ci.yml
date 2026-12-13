@@ -78,3 +78,8 @@ jobs:
           node tests/native/check_relic_web.mjs codex-relic.mjs
           python -m skelllang.skellenese compile examples/SkelleneseLingo.skell skellenese-lingo.mjs --target web
           node tests/native/check_lingo_web.mjs skellenese-lingo.mjs
+          python -m skelllang.rune examples/SkellRune.skell rune-opt.wasm
+          python -m skelllang.rune examples/SkellRune.skell rune-raw.wasm --no-opt
+          python -m skelllang.rune examples/SkellRune.skell rune-opt.mjs --target web
+          python -m skelllang.rune examples/SkellRune.skell rune-raw.mjs --target web --no-opt
+          node tests/native/check_rune_web.mjs rune-opt.wasm rune-raw.wasm rune-opt.mjs rune-raw.mjs

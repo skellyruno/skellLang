@@ -36,6 +36,26 @@
       "kind": "title",
       "title": "PROTECTED BY EGYPTIAN GODS!",
       "url": "https://linktr.ee/skellyruno"
+    },
+    "cant": {
+      "kind": "transcription",
+      "title": "#cant #eat #wit #em!",
+      "url": "https://lirik.web.id/b/baba-new-era/lirik-lagu-baba-new-era-cant-eat-wit-em/"
+    },
+    "baptize": {
+      "kind": "transcription",
+      "title": "bǟptîze! / no gððd @ gððdbyes!",
+      "url": "https://lirik.web.id/b/baba-new-era/lirik-lagu-baba-new-era-b%C7%9Fptize-no-gddd-gdddbyes/"
+    },
+    "rain": {
+      "kind": "transcription",
+      "title": "mǟke ï† raîn bløød!",
+      "url": "https://lirik.web.id/b/baba-new-era/lirik-lagu-baba-new-era-m%C7%9Fke-i%E2%80%A0-rain-blood/"
+    },
+    "babalinski": {
+      "kind": "transcription",
+      "title": "BABALINSKI",
+      "url": "https://lyricsweb.com/song/jaxx-new-era/jaxx-new-era-babalinski"
     }
   },
   "entries": [
@@ -49,7 +69,11 @@
       "example": "Skellynem reunite.",
       "technical": "community",
       "credit": "skellyruno (public transcription; verify with artist)",
-      "revision": "2026-12-12"
+      "revision": "2026-12-12",
+      "additional_sources": [
+        "cant",
+        "rain"
+      ]
     },
     {
       "word": "skellies",
@@ -301,6 +325,48 @@
       "example": "Ankh motif.",
       "technical": "visual symbol",
       "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skelly",
+      "pronunciation": "skell-ee",
+      "pos": "noun",
+      "meaning": "a trusted person or close companion; an artist identity",
+      "status": "attested",
+      "source": "cant",
+      "additional_sources": [
+        "baptize",
+        "babalinski"
+      ],
+      "example": "My skelly is here.",
+      "technical": "kinship or trusted collaborator",
+      "credit": "BABA!/skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "bone",
+      "pronunciation": "bohn",
+      "pos": "noun",
+      "meaning": "a close person in cultural usage; component of a larger structure in SkellLang",
+      "status": "attested",
+      "source": "baptize",
+      "additional_sources": [],
+      "example": "Each bone has a place.",
+      "technical": "typed field",
+      "credit": "BABA!/skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skeleton",
+      "pronunciation": "skell-ih-tun",
+      "pos": "noun",
+      "meaning": "one of the Skelly collective in cultural usage; a structure in SkellLang",
+      "status": "attested",
+      "source": "rain",
+      "additional_sources": [],
+      "example": "Every skeleton is distinct.",
+      "technical": "typed record",
+      "credit": "BABA!/skellyruno (public transcription; verify with artist)",
       "revision": "2026-12-12"
     }
   ]
