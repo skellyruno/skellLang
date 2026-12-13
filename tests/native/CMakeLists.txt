@@ -171,3 +171,24 @@ add_custom_command(OUTPUT "${library}"
 add_executable(CodexLibrary "${library}")
 target_compile_features(CodexLibrary PRIVATE cxx_std_17)
 add_test(NAME CodexLibrary COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_library.py" $<TARGET_FILE:CodexLibrary>)
+
+set(gainblock "${CMAKE_CURRENT_BINARY_DIR}/RuneGainBlock.hpp")
+add_custom_command(OUTPUT "${gainblock}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${gainblock}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/RuneGainBlock.skell" "${gainblock}" --target audio-f32
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/rune.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_audio.py"
+    "${root}/skelllang/typed_ir.py" "${root}/examples/RuneGainBlock.skell" VERBATIM)
+foreach(target RuneAudioF32Smoke RuneAudioF32ScalarSmoke)
+  add_executable(${target} rune_audio_f32_smoke.cpp "${gainblock}")
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /WX /fp:strict)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-fast-math -ffp-contract=off)
+  endif()
+  add_test(NAME ${target} COMMAND ${target})
+endforeach()
+add_dependencies(RuneAudioF32ScalarSmoke RuneAudioF32Smoke)
+target_compile_definitions(RuneAudioF32ScalarSmoke PRIVATE SKELLY_RUNE_SCALAR=1)
