@@ -269,3 +269,6 @@ skell_magic_library(SkellMagicAuto "${root}" "${root}/examples/SkellMagic.skell"
 add_executable(SkellMagicDispatchSmoke magic_dispatch_smoke.cpp)
 target_link_libraries(SkellMagicDispatchSmoke PRIVATE SkellMagicAuto)
 add_test(NAME SkellMagicDispatchSmoke COMMAND SkellMagicDispatchSmoke)
+
+add_test(NAME CodexAppDriver COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_app.py" "${root}" "${CMAKE_COMMAND}")
+set_tests_properties(CodexAppDriver PROPERTIES TIMEOUT 420)

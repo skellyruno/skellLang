@@ -1,0 +1,12 @@
+skelly codex 2
+soul app permits console
+    vault scores holds number count 3
+    skell store scores at 0 = rune.floor(2.9)
+    skell store scores at 1 = rune.ceil(-2.9)
+    skell store scores at 2 = rune.lerp(2, 10, 0.25)
+    inherit results from scores
+    skell print results[0]
+    skell print results[1]
+    skell print results[2]
+    bury results
+awaken

@@ -252,7 +252,9 @@ def render(c,version=1,quiet=False,relics=(),parallel=False):
             "  join(a,b) { const s=a+b; if (new TextEncoder().encode(s).length>4096) throw new Error('text limit'); return s; },",
             "  lib_abs(x) { return Math.abs(x); }, lib_root(x) { return rt.finite(Math.sqrt(x)); },",
             "  lib_min(a,b) { return a<b?a:b; }, lib_max(a,b) { return a>b?a:b; },",
-            "  lib_clamp(x,a,b) { if(a>b) throw new Error('invalid clamp bounds'); return x<a?a:x>b?b:x; }",
+            "  lib_clamp(x,a,b) { if(a>b) throw new Error('invalid clamp bounds'); return x<a?a:x>b?b:x; },",
+            "  lib_floor(x) { return Math.floor(x); }, lib_ceil(x) { return Math.ceil(x); },",
+            "  lib_lerp(a,b,t) { const d=rt.finite(b-a), p=rt.finite(d*t); return rt.finite(a+p); }",
             "});", *c.declarations, "export function awaken(print=console.log) {",
             *["    "+x for x in c.main], "}", ""])
     return "\n".join([f"// Generated Skelly Codex {version}", *provenance, "#include <cmath>", "#include <iostream>", "#include <memory>", "#include <utility>", *(["#include <array>"] if getattr(c,"vault_budget",0) else []), *(["#include <future>"] if parallel else []),
@@ -265,6 +267,9 @@ def render(c,version=1,quiet=False,relics=(),parallel=False):
         "inline double lib_min(double a,double b) { return a<b?a:b; }",
         "inline double lib_max(double a,double b) { return a>b?a:b; }",
         "inline double lib_clamp(double x,double a,double b) { if(a>b) throw std::runtime_error(\"invalid clamp bounds\"); return x<a?a:x>b?b:x; }",
+        "inline double lib_floor(double x) { return std::floor(x); }",
+        "inline double lib_ceil(double x) { return std::ceil(x); }",
+        "inline double lib_lerp(double a,double b,double t) { const double d=finite(b-a), p=finite(d*t); return finite(a+p); }",
         "}", "namespace codex {", *c.declarations, "int run() {",
         *["    "+s for s in c.main], "    return 0;", "}", "}",
         ("int main() { try { return codex::run(); } catch(const std::exception&) { return 1; } }" if quiet else

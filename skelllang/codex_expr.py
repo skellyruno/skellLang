@@ -7,7 +7,7 @@ from .codex import TYPES,NUMBER,allowed_text_char,symbol
 
 ARITH={ast.Add:"add",ast.Sub:"sub",ast.Mult:"mul",ast.Div:"div"}
 COMPARE={ast.Eq:"eq",ast.NotEq:"ne",ast.Lt:"lt",ast.LtE:"le",ast.Gt:"gt",ast.GtE:"ge"}
-LIBRARY={"abs":1,"root":1,"min":2,"max":2,"clamp":3}
+LIBRARY={"abs":1,"root":1,"min":2,"max":2,"clamp":3,"floor":1,"ceil":1,"lerp":3}
 
 def parse(source,c,scope,calls=True):
     if len(source)>512:c.fail("expression too long; split it with skell let")
