@@ -150,7 +150,7 @@
     "security": "Glyphs are public cultural notation, not encryption. Existing SkellCipher authenticated source protection is separate.",
     "membership": "Voluntary participation, freedom to disagree or leave; no loyalty tests, hierarchy of human worth, or required spiritual beliefs."
   },
-  "revision": "R5-draft",
+  "revision": "R6-draft",
   "mythology": {
     "status": "original fiction",
     "character": {
@@ -262,7 +262,7 @@
     "legacy": "Runer, Runa, Rena remain accepted in the existing translator. Runeir is not yet a new grammar keyword."
   },
   "relic_network": {
-    "schema": "skell-relic-network-1",
+    "schema": "skell-relic-network-2",
     "status": "draft",
     "principle": "One lore registry, separate from actual DSP, licensing, artwork and gameplay state.",
     "story": "Artifacts preserve fragments of the vanished Skellyrunos' knowledge. Each artifact records a fragment of the search; no artifact proves an answer to the central mystery.",
@@ -311,7 +311,10 @@
         "title": "The Last Echo",
         "meaning": "Sound returns after its origin; memory across time.",
         "status": "proposed",
-        "asset_status": "not inspected"
+        "asset_status": "not inspected",
+        "rune_atlas_index": 56,
+        "rune_motif": "water ripples",
+        "artwork_approved": false
       },
       {
         "id": "skell-spacer",
@@ -320,7 +323,10 @@
         "title": "The Space Between",
         "meaning": "Independent voices coexist without obscuring each other.",
         "status": "proposed",
-        "asset_status": "not inspected"
+        "asset_status": "not inspected",
+        "rune_atlas_index": 47,
+        "rune_motif": "bundle of reeds",
+        "artwork_approved": false
       },
       {
         "id": "skellytune",
@@ -329,7 +335,10 @@
         "title": "The Voice Remains",
         "meaning": "A voice retains its identity as it changes.",
         "status": "proposed",
-        "asset_status": "not inspected"
+        "asset_status": "not inspected",
+        "rune_atlas_index": 45,
+        "rune_motif": "cartouche",
+        "artwork_approved": false
       },
       {
         "id": "skell-smile",
@@ -338,7 +347,10 @@
         "title": "The Ascension",
         "meaning": "Tension and release symbolize a transition into a new form.",
         "status": "proposed",
-        "asset_status": "not inspected"
+        "asset_status": "not inspected",
+        "rune_atlas_index": 42,
+        "rune_motif": "scarab",
+        "artwork_approved": false
       },
       {
         "id": "skell-snap",
@@ -347,7 +359,10 @@
         "title": "The Binding",
         "meaning": "Structure gives a changing signal a musical reference.",
         "status": "proposed",
-        "asset_status": "not inspected"
+        "asset_status": "not inspected",
+        "rune_atlas_index": 52,
+        "rune_motif": "djed pillar",
+        "artwork_approved": false
       },
       {
         "id": "skell-flang",
@@ -356,7 +371,202 @@
         "title": "The Parallel Trace",
         "meaning": "A delayed trace moves alongside its origin.",
         "status": "proposed",
-        "asset_status": "not inspected"
+        "asset_status": "not inspected",
+        "rune_atlas_index": 55,
+        "rune_motif": "ritual spiral",
+        "artwork_approved": false
+      },
+      {
+        "id": "skelliere",
+        "name": "Skelliere",
+        "seal": "kultur",
+        "title": "The Temple of Voices",
+        "meaning": "A gathering of distinct sound tools within one structure.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 60,
+        "rune_motif": "temple gate",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-preset",
+        "name": "Skell Preset",
+        "seal": "runo",
+        "title": "The Archive of Forms",
+        "meaning": "Preserved creative recipes carry their identity into future sessions.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 53,
+        "rune_motif": "obelisk",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-afar",
+        "name": "Skell Afar",
+        "seal": "echo",
+        "title": "The Distant Shore",
+        "meaning": "Space and distance shape how a signal is remembered.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 57,
+        "rune_motif": "solar barque",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-master",
+        "name": "Skell Master",
+        "seal": "soul",
+        "title": "The Solar Crown",
+        "meaning": "Balance and clarity bring the entire work into focus.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 49,
+        "rune_motif": "sun disc",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-separator",
+        "name": "Skell Separator",
+        "seal": "bone",
+        "title": "The Divided Trace",
+        "meaning": "Recover distinct structures from a combined signal.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 63,
+        "rune_motif": "paired plumes",
+        "artwork_approved": false
+      },
+      {
+        "id": "skellychoir",
+        "name": "SkellyChoir",
+        "seal": "kultur",
+        "title": "The Circle of Voices",
+        "meaning": "Independent voices form a living collective.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 54,
+        "rune_motif": "papyrus crown",
+        "artwork_approved": false
+      },
+      {
+        "id": "adliblab",
+        "name": "AdlibLab",
+        "seal": "echo",
+        "title": "The Whispering Chamber",
+        "meaning": "Secondary vocal expressions answer the original voice.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 43,
+        "rune_motif": "ibis",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-glitch",
+        "name": "Skell Glitch",
+        "seal": "runa",
+        "title": "The Broken Cycle",
+        "meaning": "Rhythmic interruption opens another creative path.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 44,
+        "rune_motif": "cobra",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-necromancer",
+        "name": "Skell Necromancer",
+        "seal": "runo",
+        "title": "The Keeper of the Gate",
+        "meaning": "A fictional keeper of recovered knowledge and memory.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 62,
+        "rune_motif": "crook and flail",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-deesser",
+        "name": "Skell DeEsser",
+        "seal": "flesh",
+        "title": "The Feather of Balance",
+        "meaning": "Controlled articulation preserves a voice's character.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 48,
+        "rune_motif": "feather",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-fan",
+        "name": "Skell Fan",
+        "seal": "echo",
+        "title": "The Winged Trace",
+        "meaning": "Movement and spreading energy create another texture.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 51,
+        "rune_motif": "falcon wing",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-silence",
+        "name": "Skell Silence",
+        "seal": "soul",
+        "title": "The Quiet Bloom",
+        "meaning": "Space between sounds gives expression room to emerge.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 50,
+        "rune_motif": "lotus",
+        "artwork_approved": false
+      },
+      {
+        "id": "skelltune-mini",
+        "name": "SkellyTune Mini",
+        "seal": "bone",
+        "title": "The Seed of the Voice",
+        "meaning": "A focused instrument for a voice finding its note.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 40,
+        "rune_motif": "ankh",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-sound-match",
+        "name": "Skell Sound Match",
+        "seal": "flesh",
+        "title": "The Eye of Reflection",
+        "meaning": "Careful listening and comparison reveal sonic likeness and difference.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 41,
+        "rune_motif": "eye",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-trim",
+        "name": "Skell Trim",
+        "seal": "bone",
+        "title": "The Staff of Measure",
+        "meaning": "Gain establishes a deliberate reference for the signal.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 46,
+        "rune_motif": "was staff",
+        "artwork_approved": false
+      },
+      {
+        "id": "skellytune-og",
+        "name": "SkellyTune OG",
+        "seal": "runo",
+        "title": "The Original Voice",
+        "meaning": "A foundational tuning lineage remembered through later forms.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 58,
+        "rune_motif": "jackal head",
+        "artwork_approved": false
       }
     ],
     "integration_rules": [
@@ -365,6 +575,14 @@
       "Use immutable story IDs, versioned meanings and accessible plain-text translations.",
       "Lore is optional and never a license check or purchase requirement.",
       "Keep the central mystery unresolved until artist approves revelations."
-    ]
+    ],
+    "atlas": {
+      "schema": "skellcore-rune-atlas-1",
+      "source": "skellyruno/skellcore-vst-template",
+      "revision": "7bc54879e7995fb6e41f45f49602cd0a38813327",
+      "legacy_count": 40,
+      "total_count": 64,
+      "policy": "Candidate bindings to existing authored motifs only; no claim of approved product art."
+    }
   }
 }

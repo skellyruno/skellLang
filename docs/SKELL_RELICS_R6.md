@@ -1,0 +1,3 @@
+# Skell Relics R6 draft
+
+22 proposed product identities are linked to 22 distinct existing authored Egyptian-inspired atlas indices (40–63). The candidate bindings are based on source motif descriptions, not live plugin captures. No approved art is changed, and no assertion that a plugin already uses its assigned motif is made. The SkellLang cultural registry is the single source of truth; export with `python -m skelllang.relics registry.json`. This is metadata, not a parameter table, activation gate or gameplay entitlement. The compiler and old translator semantics remain unchanged. The SkellCore consumer should pin this revision and validate the generated C++ data; a future approved art revision can add stable explicit mappings without renumbering legacy atlas cells.
