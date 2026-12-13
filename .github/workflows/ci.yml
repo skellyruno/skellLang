@@ -86,3 +86,5 @@ jobs:
           python -m skelllang.rune examples/RuneAudio.skell rune-audio.wasm
           python -m skelllang.rune examples/RuneAudio.skell rune-audio.mjs --target web
           node tests/native/check_rune2_web.mjs rune-audio.wasm rune-audio.mjs
+          python -m skelllang.codex examples/CodexVault.skell codex-vault.mjs --target web
+          node tests/native/check_vault_web.mjs codex-vault.mjs

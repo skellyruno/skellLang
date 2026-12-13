@@ -150,3 +150,13 @@ else()
   target_compile_options(Signal2Smoke PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-fast-math -ffp-contract=off)
 endif()
 add_test(NAME Signal2Smoke COMMAND Signal2Smoke)
+
+set(vault "${CMAKE_CURRENT_BINARY_DIR}/CodexVault.cpp")
+add_custom_command(OUTPUT "${vault}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${vault}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/CodexVault.skell" "${vault}"
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/soul.py" "${root}/examples/CodexVault.skell" VERBATIM)
+add_executable(CodexVault "${vault}")
+target_compile_features(CodexVault PRIVATE cxx_std_17)
+add_test(NAME CodexVault COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_vault.py" $<TARGET_FILE:CodexVault>)

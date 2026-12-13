@@ -53,6 +53,9 @@ class Compiler:
     def member(self, name, field):
         return symbol(name)+"."+symbol(field)
 
+    def indexed(self,name,index,scope):
+        self.fail("indexed collections require a live Codex 2 Vault")
+
     def expression(self, source, scope, calls=True):
         if len(source) > 512:
             self.fail("expression too long; split it with skell let")
@@ -82,6 +85,10 @@ class Compiler:
                     return n.id,"truth"
                 if scope.get(n.id) in TYPES:
                     return symbol(n.id),scope[n.id]
+            if isinstance(n,ast.Subscript) and isinstance(n.value,ast.Name):
+                index,kind=emit(n.slice)
+                if kind!="number": self.fail("Vault index must be a number")
+                return self.indexed(n.value.id,index,scope)
             if isinstance(n,ast.Attribute) and isinstance(n.value,ast.Name):
                 record=scope.get(n.value.id)
                 if record in self.records and n.attr in self.records[record]:
@@ -288,7 +295,7 @@ def render(c,version=1,quiet=False,relics=(),parallel=False):
             "  join(a,b) { const s=a+b; if (new TextEncoder().encode(s).length>4096) throw new Error('text limit'); return s; }",
             "});", *c.declarations, "export function awaken(print=console.log) {",
             *["    "+x for x in c.main], "}", ""])
-    return "\n".join([f"// Generated Skelly Codex {version}", *provenance, "#include <cmath>", "#include <iostream>", "#include <memory>", "#include <utility>", *(["#include <future>"] if parallel else []),
+    return "\n".join([f"// Generated Skelly Codex {version}", *provenance, "#include <cmath>", "#include <iostream>", "#include <memory>", "#include <utility>", *(["#include <array>"] if getattr(c,"vault_budget",0) else []), *(["#include <future>"] if parallel else []),
         "#include <stdexcept>", "#include <string>", "namespace rt {",
         "inline double finite(double x) { if (!std::isfinite(x)) throw std::runtime_error(\"numeric overflow\"); return x; }",
         "inline double divide(double a,double b) { if(b==0.0) throw std::runtime_error(\"division by zero\"); return finite(a/b); }",

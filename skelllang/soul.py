@@ -30,6 +30,11 @@ class Skeleton:
     bones: dict[str, tuple[str, str]] = field(default_factory=dict)
     pulses: dict[str, Pulse] = field(default_factory=dict)
 
+@dataclass(frozen=True)
+class VaultSpec:
+    kind: str
+    count: int
+
 @dataclass
 class SoulIR:
     sigils: dict[str, dict[str, Signature]] = field(default_factory=dict)
@@ -54,6 +59,9 @@ class SoulCompiler(Compiler):
         self.soul_open=False
         self.phantoms={}
         self.phantom_count=0
+        self.vaults={}
+        self.vault_budget=0
+        self.vault_manifest={}
 
     def fresh(self,key,scope):
         if key in self.phantoms or key in self.retired or key in self.ir.sigils or key in self.ir.echoes or key==self.ir.name or key=="self":
@@ -66,6 +74,13 @@ class SoulCompiler(Compiler):
         if name in self.vessels and not self.web:
             return symbol(name)+"->"+symbol(bone)
         return super().member(name,bone)
+
+    def indexed(self,name,index,scope):
+        if scope.get(name)!="vault" or name not in self.vaults:
+            self.fail("indexing requires a live Vault")
+        spec=self.vaults[name]
+        ptr=symbol(name) if self.web else "(*"+symbol(name)+")"
+        return ptr+"[checked_vault_index("+index+", "+str(spec.count)+")]",spec.kind
 
     def signature(self,text):
         if not text or text=="nothing":
@@ -335,6 +350,35 @@ class SoulCompiler(Compiler):
         if line.startswith("skell set "):
             key=line[len("skell set "):].split("=",1)[0].strip()
             if key in self.constants: self.fail("cannot change a sealed value")
+        if line.startswith("vault "):
+            if self.flow or self.attempts: self.fail("Vault lifetime begins at soul scope")
+            m=re.fullmatch(r"vault (\w+) holds (number|truth|text) count ([1-9][0-9]{0,2})",line)
+            if not m: self.fail("vault NAME holds TYPE count N")
+            key,kind,n=m.groups();n=int(n)
+            name=self.fresh(key,self.names)
+            if n>256 or self.vault_budget+n>4096: self.fail("Vault storage budget exceeded")
+            spec=VaultSpec(kind,n)
+            self.vaults[key]=self.vault_manifest[key]=spec
+            self.vault_budget+=n
+            self.names[key]="vault"
+            if self.web:
+                self.main.append("let "+name+" = Array("+str(n)+").fill("+{"number":"0","truth":"false","text":'""'}[kind]+");")
+            else:
+                self.main.append("auto "+name+" = std::make_unique<std::array<"+TYPES[kind]+", "+str(n)+">>();")
+            return
+        m=re.fullmatch(r"skell store (\w+) at (.+?) = (.+)",line)
+        if m:
+            key,idx,expr=m.groups()
+            i,t=self.expression(idx,self.names)
+            if t!="number": self.fail("Vault index must be a number")
+            dst,kind=self.indexed(key,i,self.names)
+            value,actual=self.expression(expr,self.names)
+            if actual!=kind: self.fail("Vault element type cannot change")
+            # Evaluate the checked index before the RHS on both targets.
+            ptr=symbol(key) if self.web else "(*"+symbol(key)+")"
+            idxexpr="checked_vault_index("+i+", "+str(self.vaults[key].count)+")"
+            self.main.append("{ "+("const " if self.web else "const auto ")+"vault_index = "+idxexpr+"; "+ptr+"[vault_index] = "+value+"; }")
+            return
         if line.startswith(("vessel ","inherit ","bury ")):
             if self.flow or self.attempts: self.fail("vessel lifetime transitions must be at soul scope")
             m=re.fullmatch(r"vessel (\w+) from (\w+)",line)
@@ -349,7 +393,15 @@ class SoulCompiler(Compiler):
             if m:
                 key,old=m.groups()
                 name=self.fresh(key,self.names)
-                if old not in self.vessels: self.fail("inherit requires a live vessel")
+                if old in self.vaults:
+                    self.vaults[key]=self.vaults.pop(old)
+                    self.names[key]="vault"
+                    del self.names[old]
+                    self.retired.add(old)
+                    if self.web: self.main.extend(["let "+name+" = "+symbol(old)+";",symbol(old)+" = null;"])
+                    else: self.main.append("auto "+name+" = std::move("+symbol(old)+");")
+                    return
+                if old not in self.vessels: self.fail("inherit requires a live vessel or Vault")
                 self.names[key]=self.vessels[key]=self.vessels.pop(old)
                 del self.names[old]
                 self.retired.add(old)
@@ -361,7 +413,12 @@ class SoulCompiler(Compiler):
             m=re.fullmatch(r"bury (\w+)",line)
             if m:
                 key=m.group(1)
-                if key not in self.vessels: self.fail("bury requires a live vessel")
+                if key in self.vaults:
+                    del self.vaults[key],self.names[key]
+                    self.retired.add(key)
+                    self.main.append(symbol(key)+(" = null;" if self.web else ".reset();"))
+                    return
+                if key not in self.vessels: self.fail("bury requires a live vessel or Vault")
                 del self.vessels[key],self.names[key]
                 self.retired.add(key)
                 self.main.append(symbol(key)+(" = null;" if self.web else ".reset();"))
@@ -418,6 +475,12 @@ def analyze_soul(rows,target,relics=None):
 def compile_soul(rows,target,relics=None):
     c,linked=analyze_soul(rows,target,relics)
     c.declarations.insert(0,"class CodexFracture extends Error {}" if c.web else "struct CodexFracture : std::runtime_error { using std::runtime_error::runtime_error; };")
+    if c.vault_budget:
+        if c.web:
+            helper="function checked_vault_index(i,n) { if (!Number.isInteger(i) || i<0 || i>=n) throw new CodexFracture('Vault index'); return i; }"
+        else:
+            helper="inline std::size_t checked_vault_index(double i,std::size_t n) { if (!std::isfinite(i)||i<0||i>=static_cast<double>(n)||std::floor(i)!=i) throw CodexFracture(\"Vault index\"); return static_cast<std::size_t>(i); }"
+        c.declarations.insert(1,helper)
     return render(c,2,quiet=c.ir.permission=="sealed",relics=linked,parallel=c.ir.parallel)
 
 def manifest_soul(rows,target,relics=None):
@@ -434,5 +497,7 @@ def manifest_soul(rows,target,relics=None):
                          for name,r in ir.skeletons.items()},
             "functions":{name:{"inputs":list(inputs),"result":result} for name,(inputs,result) in c.functions.items()},
             "relics":[{"name":name,"sha256":digest} for name,digest in linked],
-            "phantoms":c.phantom_count}
+            "phantoms":c.phantom_count,
+            "vaults":{k:{"kind":v.kind,"count":v.count} for k,v in c.vault_manifest.items()},
+            "vault_slot_budget":c.vault_budget}
 

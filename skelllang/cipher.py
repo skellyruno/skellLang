@@ -206,6 +206,18 @@ def compile_encrypted_rune_file(path: Path, key_resolver: Callable[[str], bytes]
     return compile_encrypted_rune(_read(path, ".skellenc", MAX_ENVELOPE), key_resolver, target)
 
 
+def compile_encrypted_signal2(graph_blob: bytes, controls_blob: bytes,
+                              key_resolver: Callable[[str], bytes]) -> str:
+    """Authenticate both inputs before parsing either; no plaintext disk output."""
+    graph = decrypt_source(graph_blob, key_resolver)
+    controls = decrypt_source(controls_blob, key_resolver)
+    from .signal2 import compile_signal
+    try:
+        return compile_signal(graph.decode("utf-8-sig"), controls.decode("utf-8-sig"))
+    except Exception:
+        raise CipherError("Authenticated Signal 2 source failed validation; diagnostics withheld") from None
+
+
 def compile_encrypted_talk(blob: bytes, key_resolver: Callable[[str], bytes]) -> str:
     raw = decrypt_source(blob, key_resolver)
     from .talk import compile_talk
