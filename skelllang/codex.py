@@ -210,6 +210,8 @@ class Compiler:
 def compile_codex(source, target="cpp", relics=None):
     if target not in ("cpp","web"): raise SkellLangError("target must be cpp or web")
     if len(source.encode("utf-8"))>32768: raise SkellLangError("Codex source exceeds 32 KiB")
+    from .kult import lower
+    source=lower(source)
     rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
     if rows and rows[0][1]=="skelly codex 2":
         from .soul import compile_soul
@@ -226,6 +228,8 @@ def inspect_expressions(source,target="cpp",relics=None):
     from dataclasses import asdict
     if target not in ("cpp","web"):raise SkellLangError("target must be cpp or web")
     if len(source.encode("utf-8"))>32768:raise SkellLangError("Codex source exceeds 32 KiB")
+    from .kult import lower
+    source=lower(source)
     rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
     if rows and rows[0][1]=="skelly codex 2":
         from .soul import analyze_soul
@@ -285,6 +289,8 @@ def main():
             result=json.dumps(inspect_expressions(source,a.target,resolver),indent=2,sort_keys=True,allow_nan=False)+"\n"
         elif a.manifest:
             if len(source.encode("utf-8"))>32768: raise SkellLangError("Codex source exceeds 32 KiB")
+            from .kult import lower
+            source=lower(source)
             rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
             if not rows or rows[0][1]!="skelly codex 2": raise SkellLangError("manifest requires Codex 2")
             from .soul import manifest_soul

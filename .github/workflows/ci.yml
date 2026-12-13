@@ -57,6 +57,7 @@ jobs:
           cmake -S tests/native -B build-codex -DCMAKE_BUILD_TYPE=Release
           cmake --build build-codex --config Release --parallel 2
           ctest --test-dir build-codex -C Release --output-on-failure --no-tests=error
+          ctest --test-dir build-codex -C Release -R SkellMagic -V --no-tests=error
 
   web-codex:
     runs-on: ubuntu-latest

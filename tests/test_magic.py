@@ -1,0 +1,45 @@
+import unittest
+from pathlib import Path
+from skelllang import SkellLangError
+from skelllang.kult import lower
+from skelllang.rune import compile_rune
+from skelllang.codex import compile_codex,inspect_expressions
+ROOT=Path(__file__).resolve().parents[1]
+SOURCE=(ROOT/"examples/SkellMagic.skell").read_text(encoding="utf-8")
+TRUTH=(ROOT/"examples/KultTruth.skell").read_text(encoding="utf-8")
+class MagicTests(unittest.TestCase):
+    def test_optional_vocabulary(self):
+        for t in ("cpp","web","wasm","ir","realtime"):
+            self.assertEqual(compile_rune(TRUTH,t),compile_rune(lower(TRUTH),t))
+        normal=TRUTH.replace("skelly rune 2 kult","skelly rune 2")
+        self.assertEqual(lower(normal),normal)
+        with self.assertRaises(SkellLangError):compile_rune(normal)
+        s='skelly codex 2 kult\nsoul test permits console\nskell print "cap and no cap"\nskell print no cap\nawaken\n'
+        self.assertIn('"cap and no cap"',compile_codex(s,"web"))
+        self.assertEqual(inspect_expressions(s),inspect_expressions(lower(s)))
+        self.assertIn("skell print true",lower(s))
+        self.assertIn("# no cap",lower(TRUTH+"# no cap\n"))
+        self.assertIn("necro zombie",lower('skelly codex 2 kult\nskell print "necro zombie"\n'))
+    def test_owned_zombie_alias(self):
+        s=(ROOT/"examples/CodexSoul.skell").read_text(encoding="utf-8")
+        import re
+        m=re.search(r"(?m)^(\s*)vessel (\w+) from (\w+)",s)
+        self.assertIsNotNone(m)
+        cultural=s.replace("skelly codex 2","skelly codex 2 kult",1)
+        cultural=re.sub(r"(?m)^([ \t]*)vessel ",r"\1necro zombie ",cultural)
+        for t in ("cpp","web"):self.assertEqual(compile_codex(cultural,t),compile_codex(s,t))
+    def test_fused_target(self):
+        a=compile_rune(SOURCE,"magic-f32")
+        self.assertEqual(a,compile_rune(lower(SOURCE),"magic-f32"))
+        self.assertEqual(a,compile_rune(SOURCE,"magic-f32",False))
+        self.assertIn(b"_mm_mul_ps",a)
+        self.assertIn(b"impl_sk_shape<O>",a)
+        for bad in ("sample / drive + bias","root(sample)","when no cap then sample otherwise drive"):
+            with self.assertRaises(SkellLangError):compile_rune(SOURCE.replace("sample * drive + bias",bad),"magic-f32")
+        with self.assertRaises(SkellLangError):compile_rune(TRUTH,"magic-f32")
+    def test_cipher(self):
+        from skelllang.cipher import encrypt_source,compile_encrypted_rune,CipherError
+        key=b"\x01"*32 # synthetic fixture
+        blob=encrypt_source(SOURCE.encode(),"test",key)
+        self.assertEqual(compile_encrypted_rune(blob,lambda _:key,"magic-f32"),compile_rune(SOURCE,"magic-f32"))
+        with self.assertRaises(CipherError):compile_encrypted_rune(blob,lambda _:b"\x02"*32,"magic-f32")

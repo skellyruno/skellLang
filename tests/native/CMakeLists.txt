@@ -192,3 +192,24 @@ foreach(target RuneAudioF32Smoke RuneAudioF32ScalarSmoke)
 endforeach()
 add_dependencies(RuneAudioF32ScalarSmoke RuneAudioF32Smoke)
 target_compile_definitions(RuneAudioF32ScalarSmoke PRIVATE SKELLY_RUNE_SCALAR=1)
+
+set(magic "${CMAKE_CURRENT_BINARY_DIR}/SkellMagic.hpp")
+add_custom_command(OUTPUT "${magic}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${magic}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/SkellMagic.skell" "${magic}" --target magic-f32
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/rune.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_parser.py"
+    "${root}/skelllang/kult.py" "${root}/skelllang/rune_magic.py" "${root}/skelllang/typed_ir.py" "${root}/examples/SkellMagic.skell" VERBATIM)
+foreach(target SkellMagicSmoke SkellMagicScalarSmoke)
+  add_executable(${target} magic_smoke.cpp "${magic}")
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /WX /fp:strict)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-fast-math -ffp-contract=off)
+  endif()
+  add_test(NAME ${target} COMMAND ${target})
+endforeach()
+add_dependencies(SkellMagicScalarSmoke SkellMagicSmoke)
+target_compile_definitions(SkellMagicScalarSmoke PRIVATE SKELLY_RUNE_SCALAR=1)

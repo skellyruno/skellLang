@@ -3,11 +3,13 @@ from pathlib import Path
 import argparse
 from . import SkellLangError
 from .native_controls import read_source
-from . import rune_ir, rune_wasm, rune_realtime, rune_vector, rune_audio
+from . import rune_ir, rune_wasm, rune_realtime, rune_vector, rune_audio, rune_magic
 
 def compile_rune(source,target="wasm",optimize=True):
     module=rune_ir.parse(source)
     rune_ir.verify(module)
+    # Magic has explicit f32 semantics; never fold it using the f64 optimizer.
+    if target=="magic-f32": return rune_magic.emit(module).encode("utf-8")
     if optimize: module=rune_ir.optimize(module)
     rune_ir.verify(module)
     if target=="wasm": return rune_wasm.emit(module)
@@ -22,7 +24,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("source",type=Path)
     p.add_argument("output",type=Path)
-    p.add_argument("--target",choices=("wasm","cpp","web","ir","realtime","vector","audio-f32"),default="wasm")
+    p.add_argument("--target",choices=("wasm","cpp","web","ir","realtime","vector","audio-f32","magic-f32"),default="wasm")
     p.add_argument("--no-opt",action="store_true")
     a=p.parse_args()
     try:

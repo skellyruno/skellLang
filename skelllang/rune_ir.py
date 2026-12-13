@@ -29,6 +29,8 @@ class Module:
     exports: tuple[str,...]
 
 def parse(source):
+    from .kult import lower
+    source=lower(source)
     if len(source.encode("utf-8"))>32768: raise SkellLangError("Rune source exceeds 32 KiB")
     rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
     if not rows or rows[0][1] not in ("skelly rune 1","skelly rune 2") or len(rows)>256:
