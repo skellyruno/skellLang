@@ -192,17 +192,29 @@
     {
       "word": "skell",
       "pronunciation": "skell",
-      "pos": "pronoun",
-      "meaning": "I; the individual. Also the common root of the Skelly cultural and technical family.",
+      "pos": "pronoun / noun / address",
+      "meaning": "I in the subject position of Skellenese; a short form of Skelly meaning a companion or familiar person in kinship and musical speech; the cultural root.",
       "status": "proposed",
       "source": null,
-      "example": "Skell ru.",
+      "example": "Skell wit skell.",
       "technical": "speaker",
-      "credit": "Skelly proposal, developed in R3",
+      "credit": "Artist-confirmed kinship usage, 2026-12-12; grammatical sense remains a draft",
       "revision": "2026-12-12",
       "aliases": [
         "skel",
         "ske"
+      ],
+      "senses": [
+        {
+          "register": "grammar",
+          "pos": "pronoun",
+          "meaning": "I"
+        },
+        {
+          "register": "kinship and music",
+          "pos": "noun",
+          "meaning": "Skelly, companion, familiar person"
+        }
       ]
     },
     {
@@ -413,11 +425,11 @@
     {
       "word": "runa",
       "pronunciation": "roo-nah",
-      "pos": "verb",
-      "meaning": "To renew oneself, to become again; creative rebirth during life.",
+      "pos": "noun / verb",
+      "meaning": "Renewal, the process of becoming again. Also a legacy and ceremonial verb meaning renew oneself.",
       "status": "proposed",
       "source": null,
-      "example": "Skell va runa.",
+      "example": "Nem va runa.",
       "technical": "renewal",
       "aliases": [
         "rena"
@@ -585,23 +597,23 @@
       "word": "runo",
       "pronunciation": "roo-noh",
       "pos": "numeral / title",
-      "meaning": "One; the First Returned in fictional SkellWorld lore. Not a claim of real resurrection.",
+      "meaning": "One; a singular Returned person in fictional mythology, or one's lost/missing Runo. The First Runo is a founding title, not a rank of human worth.",
       "status": "proposed",
       "source": null,
-      "example": "Skell va runa.",
+      "example": "Skell va seek mi runo.",
       "technical": "origin and identity",
       "aliases": [],
-      "credit": "Skellenese R3 draft",
+      "credit": "Artist discussion, 2026-12-12; meanings developed in fictional R4 draft",
       "revision": "2026-12-12"
     },
     {
       "word": "skellyruno",
       "pronunciation": "skell-ee-roo-noh",
       "pos": "proper name",
-      "meaning": "Artist name; in original fiction, the first skeleton to return, the King of the Skeletons.",
+      "meaning": "Artist name; the First Returned in fictional lore. Also a singular member of the ancient Skellyrunos, depending on context.",
       "status": "proposed",
       "source": null,
-      "example": "Skellyruno guards the open gate.",
+      "example": "Skellyruno carries the first memory.",
       "technical": "founding character",
       "aliases": [],
       "credit": "Skellenese R3 draft",
@@ -788,7 +800,98 @@
       "aliases": [],
       "credit": "Skellenese R3 draft",
       "revision": "2026-12-12"
+    },
+    {
+      "word": "runer",
+      "pronunciation": "roo-ner",
+      "pos": "verb",
+      "meaning": "To renew oneself or become again; experimental spoken alternative to runa.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell va runer.",
+      "technical": "renewal",
+      "aliases": [],
+      "credit": "Skellenese R4 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "rune",
+      "pronunciation": "roon",
+      "pos": "noun",
+      "meaning": "A written sign that carries a name, memory or meaning in fictional mythology.",
+      "status": "proposed",
+      "source": null,
+      "example": "A rune preserves an echo.",
+      "technical": "symbolic notation",
+      "aliases": [],
+      "credit": "Skellenese R4 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "runos",
+      "pronunciation": "roo-nohz",
+      "pos": "plural noun",
+      "meaning": "The Returned or those sought across the Veil; a term the artist reports using in music.",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem va seek nem runos.",
+      "technical": "fictional collective",
+      "aliases": [],
+      "credit": "Artist self-report; song occurrences not independently located; fictional meaning proposed",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skellyrunos",
+      "pronunciation": "skell-ee-roo-nohz",
+      "pos": "plural noun",
+      "meaning": "The ancient circle of skeletons, later associated with the Returned; artist-reported musical term, lore interpretation provisional.",
+      "status": "proposed",
+      "source": null,
+      "example": "The Skellyrunos left a relic.",
+      "technical": "fictional ancient order",
+      "aliases": [],
+      "credit": "Artist self-report; song occurrences not independently located; fictional meaning proposed",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "wit",
+      "pronunciation": "wit",
+      "pos": "particle",
+      "meaning": "With; a kinship subject linker in the experimental grammar.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell wit skell.",
+      "technical": "companionship",
+      "aliases": [],
+      "credit": "Skellenese R4 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "mi",
+      "pronunciation": "mee",
+      "pos": "possessive",
+      "meaning": "My; used in the seek construction.",
+      "status": "proposed",
+      "source": null,
+      "example": "mi runo",
+      "technical": "possessive",
+      "aliases": [],
+      "credit": "Skellenese R4 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "seek",
+      "pronunciation": "seek",
+      "pos": "verb",
+      "meaning": "To look for someone or something; currently accepts named Runo possessive phrases.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell va seek mi runo.",
+      "technical": "search",
+      "aliases": [],
+      "credit": "Skellenese R4 draft",
+      "revision": "2026-12-12"
     }
   ],
-  "revision": "R3"
+  "revision": "R4"
 }

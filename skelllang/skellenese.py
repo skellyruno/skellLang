@@ -1,4 +1,4 @@
-"""Skellenese R3: separate cultural vocabulary and explicit Codex lingo dialect.
+"""Skellenese R4: separate cultural vocabulary and explicit Codex lingo dialect.
 
 No secret-message security claim. The translation grammar is intentionally small.
 The Codex alias layer never changes ordinary .skell programs.
@@ -13,7 +13,7 @@ from . import SkellLangError
 
 PRONOUNS={"skell":"I","skel":"I","ske":"I","nem":"we","yu":"you","skella":"they"}
 VERBS={"ru":("move forward","moved forward"),"luma":("shine","shone"),
-       "reva":("return","returned"),"runa":("renew oneself","renewed oneself"),"rena":("renew oneself","renewed oneself"),
+       "reva":("return","returned"),"runer":("renew oneself","renewed oneself"),"runa":("renew oneself","renewed oneself"),"rena":("renew oneself","renewed oneself"),
        "awaken":("awaken","awakened"),"mend":("mend","mended"),"carve":("create","created"),
        "renem":("reunite","reunited"),"viva":("live","lived"),"sava":("preserve","preserved"),"vera":("seek truth","sought truth")}
 ASPECT={"va":"future","thru":"complete","awhyl":"past"}
@@ -28,27 +28,40 @@ def lookup(word):
     return next((entry for entry in vocabulary()["entries"] if key==entry["word"] or key in entry.get("aliases",[])),None)
 
 def translate(sentence):
-    """Controlled R3 grammar: SUBJECT [ASPECT] [na] VERB[!] [!] / [?].
+    """Controlled R4 grammar: SUBJECT [wit skell] [ASPECT] [na] VERB [OBJECT].
     Returns an English gloss, not arbitrary natural-language translation.
     """
     if not isinstance(sentence,str) or len(sentence)>256:
         raise SkellLangError("Skellenese sentence exceeds limit")
-    m=re.fullmatch(r"\s*([a-z]+(?: +[a-z]+){1,3})\s*([.!?]{0,2})\s*",sentence.casefold(),re.ASCII)
+    m=re.fullmatch(r"\s*([a-z]+(?: +[a-z]+){1,7})\s*([.!?]{0,2})\s*",sentence.casefold(),re.ASCII)
     if not m or m[2] not in ("",".","!","!!","?"):
         raise SkellLangError("use subject, optional aspect, optional na, verb and punctuation")
     words=m[1].split()
-    subject=PRONOUNS.get(words.pop(0))
+    first=words.pop(0)
+    subject=PRONOUNS.get(first)
     if subject is None:
         raise SkellLangError("unknown Skellenese pronoun")
+    if words[:2]==["wit","skell"]:
+        if first not in ("skell","skel","ske"):
+            raise SkellLangError("kinship subject currently requires first-person singular")
+        words=words[2:]
+        subject="I and my companion"
+        if not words:
+            if m[2]=="?": return "Am I with my companion?"
+            return "I am with my companion"+(m[2] or ".")
     aspect=ASPECT[words.pop(0)] if words and words[0] in ASPECT else "present"
     negative=bool(words and words[0]=="na")
     if negative: words.pop(0)
-    if len(words)!=1 or words[0] not in VERBS:
+    if len(words)==3 and words[0]=="seek" and words[1] in ("mi","nem") and words[2] in ("runo","runos"):
+        obj={"mi":"my","nem":"our"}[words[1]]+" "+("Runo" if words[2]=="runo" else "Runos")
+        present,past="seek "+obj,"sought "+obj
+    elif len(words)==1 and words[0] in VERBS:
+        present,past=VERBS[words[0]]
+        if words[0] in ("runer","runa","rena"):
+            reflexive={"I":"myself","we":"ourselves","you":"yourself","they":"themselves","I and my companion":"ourselves"}[subject]
+            present,past="renew "+reflexive,"renewed "+reflexive
+    else:
         raise SkellLangError("unknown verb or invalid grammar")
-    present,past=VERBS[words[0]]
-    if words[0] in ("runa","rena"):
-        reflexive={"I":"myself","we":"ourselves","you":"yourself","they":"themselves"}[subject]
-        present,past="renew "+reflexive,"renewed "+reflexive
     if aspect=="future": predicate=("will not " if negative else "will ")+present
     elif aspect=="complete": predicate=("have not " if negative else "have ")+past
     elif aspect=="past": predicate=("did not "+present) if negative else past

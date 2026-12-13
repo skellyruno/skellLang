@@ -13,7 +13,7 @@ class SkelleneseTests(unittest.TestCase):
         self.assertEqual(v["schema"],"skellenese-lexicon-1")
         keys=[x["word"] for x in v["entries"]]
         self.assertEqual(len(keys),len(set(keys)))
-        self.assertEqual(len(keys),54)
+        self.assertEqual(len(keys),61)
         for entry in v["entries"]:
             if entry["status"] not in ("proposed","owner-approved"):
                 self.assertIn(entry["source"],v["sources"])
@@ -25,7 +25,7 @@ class SkelleneseTests(unittest.TestCase):
         for subject in ("skell","skel","ske","nem","yu","skella"):
             for aspect in ("","va ","thru ","awhyl "):
                 for negative in ("","na "):
-                    for verb in ("ru","luma","reva","runa","rena","awaken","mend","carve","renem","viva","sava","vera"):
+                    for verb in ("ru","luma","reva","runer","runa","rena","awaken","mend","carve","renem","viva","sava","vera"):
                         for punctuation in ("","!","!!","?"):
                             self.assertTrue(translate(f"{subject} {aspect}{negative}{verb}{punctuation}"))
         self.assertEqual(translate("Nem va ru!"),"We will move forward!")
@@ -72,3 +72,18 @@ class SkelleneseTests(unittest.TestCase):
         self.assertEqual(canon()["mythology"]["character"]["name"],"Skellyruno")
         self.assertEqual(len(canon()["mythology"]["eras"]),5)
         with self.assertRaises(SkellLangError): translate("Skell va runo.")
+
+    def test_r4_kinship_renewal_and_search(self):
+        self.assertEqual(lookup("skell")["pos"],"pronoun / noun / address")
+        self.assertEqual(translate("Skell wit skell."),"I am with my companion.")
+        self.assertEqual(translate("Skell wit skell va runer!"),"I and my companion will renew ourselves!")
+        self.assertEqual(translate("Skell va runer."),translate("Skell va runa."))
+        self.assertEqual(translate("Skell va seek mi runo."),"I will seek my Runo.")
+        self.assertEqual(translate("Nem va seek nem runos."),"We will seek our Runos.")
+        self.assertEqual(translate("Nem thru seek nem runos."),"We have sought our Runos.")
+        self.assertEqual(translate("Skell na seek mi runo?"),"Do I not seek my Runo?")
+        self.assertEqual(lookup("runos")["status"],"proposed")
+        self.assertIn("Artist self-report",lookup("skellyrunos")["credit"])
+        self.assertEqual(canon()["mythology"]["mystery"]["name"],"The Search for the Runos")
+        for bad in ("Nem wit skell.", "Skell wit runo va runer.", "Skell va seek.", "Skell va seek mi bone.", "Skell va runer mi runo."):
+            with self.assertRaises(SkellLangError): translate(bad)

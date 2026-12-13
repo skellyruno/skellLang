@@ -13,7 +13,8 @@
     ],
     "renewal": "runa",
     "renewal_alias": "rena",
-    "status": "R3 working proposal from artist discussion"
+    "status": "R4 working proposals; artist confirms Skell kinship use and Runos/Skellyrunos music usage",
+    "spoken_renewal": "runer"
   },
   "interpretation": "Creative philosophy and fictional mythology; no required belief, no supernatural or medical claims, no mandatory membership.",
   "pillars": [
@@ -149,13 +150,13 @@
     "security": "Glyphs are public cultural notation, not encryption. Existing SkellCipher authenticated source protection is separate.",
     "membership": "Voluntary participation, freedom to disagree or leave; no loyalty tests, hierarchy of human worth, or required spiritual beliefs."
   },
-  "revision": "R3",
+  "revision": "R4",
   "mythology": {
     "status": "original fiction",
     "character": {
       "name": "Skellyruno",
       "title": "The First Returned / King of the Skeletons",
-      "meaning": "Runo is one and the founding title; Runa is renewal accessible to everyone.",
+      "meaning": "First documented return, not necessarily the first member of the ancient order.",
       "rule": "Kingship is stewardship of the open gate, not control of real people."
     },
     "eras": [
@@ -167,17 +168,17 @@
       {
         "id": "silence",
         "name": "The Great Silence",
-        "meaning": "A mythic passage in which names and status fall away."
+        "meaning": "The ancient Skellyrunos disappear; their names and relics remain."
       },
       {
         "id": "return",
         "name": "The First Return",
-        "meaning": "Runo returns in fictional myth with memory and a duty to preserve life."
+        "meaning": "One skeleton returns carrying another's rune. The search begins anew."
       },
       {
         "id": "renaissance",
         "name": "The Age of Runa",
-        "meaning": "The gates open to new creations; people may renew themselves in life."
+        "meaning": "The Search for the Runos; renewal becomes an act of remembrance, repair and creative life."
       },
       {
         "id": "kulture",
@@ -185,6 +186,40 @@
         "meaning": "A shared world created by independent voices."
       }
     ],
-    "rule": "No factual claim of resurrection or afterlife; no suggestion that real death is necessary for renewal."
-  }
+    "rule": "No factual claim of resurrection or afterlife; no suggestion that real death is necessary for renewal.",
+    "orders": [
+      {
+        "name": "Skellyrunos",
+        "role": "Ancient circle of distinct skeletons who kept names and memories. Their disappearance is a fictional mystery."
+      },
+      {
+        "name": "Runos",
+        "role": "Singular Runo and plural Runos refer to the Returned, or the missing ones people seek. Not an inherited caste."
+      }
+    ],
+    "mystery": {
+      "name": "The Search for the Runos",
+      "premise": "The ancient order vanished in the Great Silence. Generations sought missing loved ones using memory-runes. A single skeleton returned with a rune belonging to someone else. He opens the gate but cannot promise who will cross.",
+      "unresolved": [
+        "What caused the Great Silence?",
+        "Whose rune did the First Returned carry?",
+        "Are the absent Runos dead, forgotten, or elsewhere in the fictional world?",
+        "Was the ancient order already called Skellyrunos, or did later generations name it?"
+      ]
+    }
+  },
+  "registers": [
+    {
+      "id": "spoken",
+      "description": "Skell means I in grammatical subject position; runer is a proposed everyday verb."
+    },
+    {
+      "id": "kinship",
+      "description": "Skell is a companion, short for Skelly. Wit joins a speaker and companion."
+    },
+    {
+      "id": "ceremonial",
+      "description": "Runa names renewal; Runo is one or a Returned person; the First Runo is a fictional title."
+    }
+  ]
 }
