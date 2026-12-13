@@ -35,7 +35,12 @@ def _identifier(value):
     return value
 
 
-def _data(value, depth=0):
+def _data(value, depth=0, budget=None):
+    if budget is None:
+        budget = [2048, MAX_MESSAGE]
+    budget[0] -= 1
+    if budget[0] < 0 or budget[1] < 0:
+        raise RelayError("Relay data exceeds aggregate limit")
     if depth > 8:
         raise RelayError("Relay data nesting exceeds limit")
     if value is None or type(value) is bool:
@@ -45,16 +50,19 @@ def _data(value, depth=0):
     if type(value) is str:
         if len(value) > 8192:
             raise RelayError("Relay text exceeds limit")
-        value.encode("utf-8")
+        budget[1] -= len(value.encode("utf-8"))
+        if budget[1] < 0:
+            raise RelayError("Relay text exceeds aggregate limit")
         return
     if type(value) is list and len(value) <= 128:
         for item in value:
-            _data(item, depth + 1)
+            _data(item, depth + 1, budget)
         return
     if type(value) is dict and len(value) <= 128:
         for k, v in value.items():
             _identifier(k)
-            _data(v, depth + 1)
+            budget[1] -= len(k)
+            _data(v, depth + 1, budget)
         return
     raise RelayError("Unsupported Relay data")
 

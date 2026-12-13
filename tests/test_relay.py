@@ -81,3 +81,11 @@ class RelayTests(unittest.TestCase):
                                       (self.key, self.sid, "a\0", "b")):
             with self.assertRaises(RelayError):
                 RelaySession(key, sid, local, peer)
+
+    def test_aggregate_limits(self):
+        shared = ["x"] * 128
+        with self.assertRaises(RelayError):
+            encode_message(dict(message(), payload={"many": [shared] * 128}))
+        with self.assertRaises(RelayError):
+            encode_message(dict(message(), payload={"many": ["x" * 8192] * 4}))
+        self.assertEqual(self.b.open(self.a.seal(message())), message())
