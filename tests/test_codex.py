@@ -49,3 +49,18 @@ class CodexTests(unittest.TestCase):
         for escaped in (r"\u202e",r"\u200b",r"\u0000",r"\ud800",r"\uffff",r"\u2028"):
             with self.subTest(escaped=escaped),self.assertRaises(SkellLangError):
                 compile_codex(source.replace("🩻",escaped))
+
+    def test_shared_typed_expression_ir_and_library(self):
+        from skelllang.codex import inspect_expressions
+        from skelllang.rune_ir import Expr
+        from skelllang.typed_ir import Expr as SharedExpr
+        self.assertIs(Expr,SharedExpr)
+        program='skelly codex 1\nskell let n = rune.clamp(rune.abs(-4), 0, 3)\nskell print n\nawaken\n'
+        native=inspect_expressions(program)
+        self.assertEqual(native,inspect_expressions(program,"web"))
+        self.assertEqual(native["expressions"][0]["node"]["op"],"library")
+        self.assertEqual(native["expressions"][0]["node"]["kind"],"number")
+        self.assertIn("rt::lib_clamp",compile_codex(program))
+        self.assertIn("rt.lib_clamp",compile_codex(program,"web"))
+        with self.assertRaises(SkellLangError):compile_codex(program.replace("rune.abs(-4)","rune.abs(true)"))
+        with self.assertRaises(SkellLangError):compile_codex(program.replace("rune.abs(-4)","rune.eval(-4)"))

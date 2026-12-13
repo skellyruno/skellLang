@@ -75,9 +75,13 @@ class SoulCompiler(Compiler):
             return symbol(name)+"->"+symbol(bone)
         return super().member(name,bone)
 
-    def indexed(self,name,index,scope):
+    def index_type(self,name,scope):
         if scope.get(name)!="vault" or name not in self.vaults:
             self.fail("indexing requires a live Vault")
+        return self.vaults[name].kind
+
+    def indexed(self,name,index,scope):
+        self.index_type(name,scope)
         spec=self.vaults[name]
         ptr=symbol(name) if self.web else "(*"+symbol(name)+")"
         return ptr+"[checked_vault_index("+index+", "+str(spec.count)+")]",spec.kind

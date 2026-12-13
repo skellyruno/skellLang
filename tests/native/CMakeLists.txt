@@ -8,7 +8,7 @@ add_custom_command(OUTPUT "${generated}"
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${generated}"
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/Codex.skell" "${generated}"
   WORKING_DIRECTORY "${root}"
-  DEPENDS "${root}/skelllang/codex.py" "${root}/examples/Codex.skell" VERBATIM)
+  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/codex_expr.py" "${root}/skelllang/typed_ir.py" "${root}/examples/Codex.skell" VERBATIM)
 add_executable(CodexSmoke "${generated}")
 target_compile_features(CodexSmoke PRIVATE cxx_std_17)
 add_test(NAME CodexSmoke COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_codex.py" $<TARGET_FILE:CodexSmoke>)
@@ -30,7 +30,7 @@ add_custom_command(OUTPUT "${flow}"
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${flow}"
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/CodexGame.skell" "${flow}"
   WORKING_DIRECTORY "${root}"
-  DEPENDS "${root}/skelllang/codex.py" "${root}/examples/CodexGame.skell" VERBATIM)
+  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/codex_expr.py" "${root}/skelllang/typed_ir.py" "${root}/examples/CodexGame.skell" VERBATIM)
 add_executable(CodexFlow "${flow}")
 target_compile_features(CodexFlow PRIVATE cxx_std_17)
 add_test(NAME CodexFlow COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_flow.py" $<TARGET_FILE:CodexFlow>)
@@ -40,7 +40,7 @@ add_custom_command(OUTPUT "${soul}"
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${soul}"
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/CodexSoul.skell" "${soul}"
   WORKING_DIRECTORY "${root}"
-  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/soul.py" "${root}/examples/CodexSoul.skell" VERBATIM)
+  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/codex_expr.py" "${root}/skelllang/typed_ir.py" "${root}/skelllang/soul.py" "${root}/examples/CodexSoul.skell" VERBATIM)
 add_executable(CodexSoul "${soul}")
 target_compile_features(CodexSoul PRIVATE cxx_std_17)
 add_test(NAME CodexSoul COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_soul.py" $<TARGET_FILE:CodexSoul>)
@@ -50,7 +50,7 @@ add_custom_command(OUTPUT "${relic}"
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${relic}"
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/CodexRelic.skell" "${relic}" --relic-root "${root}/examples/crypts"
   WORKING_DIRECTORY "${root}"
-  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/soul.py" "${root}/skelllang/relic.py"
+  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/codex_expr.py" "${root}/skelllang/typed_ir.py" "${root}/skelllang/soul.py" "${root}/skelllang/relic.py"
     "${root}/examples/CodexRelic.skell" "${root}/examples/crypts/vitality.skell" VERBATIM)
 add_executable(CodexRelic "${relic}")
 target_compile_features(CodexRelic PRIVATE cxx_std_17)
@@ -62,7 +62,7 @@ add_custom_command(OUTPUT "${phantom}"
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${phantom}"
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/CodexPhantom.skell" "${phantom}"
   WORKING_DIRECTORY "${root}"
-  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/soul.py" "${root}/skelllang/relic.py"
+  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/codex_expr.py" "${root}/skelllang/typed_ir.py" "${root}/skelllang/soul.py" "${root}/skelllang/relic.py"
     "${root}/examples/CodexPhantom.skell" VERBATIM)
 add_executable(CodexPhantom "${phantom}")
 target_compile_features(CodexPhantom PRIVATE cxx_std_17)
@@ -85,7 +85,7 @@ add_custom_command(OUTPUT "${rune}"
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${rune}"
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/SkellRune.skell" "${rune}" --target cpp
   WORKING_DIRECTORY "${root}"
-  DEPENDS "${root}/skelllang/rune.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_wasm.py" "${root}/examples/SkellRune.skell" VERBATIM)
+  DEPENDS "${root}/skelllang/rune.py" "${root}/skelllang/typed_ir.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_wasm.py" "${root}/examples/SkellRune.skell" VERBATIM)
 add_executable(RuneSmoke rune_smoke.cpp "${rune}")
 target_include_directories(RuneSmoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(RuneSmoke PRIVATE cxx_std_17)
@@ -98,7 +98,7 @@ add_custom_command(OUTPUT "${rt}" "${rawrt}"
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/RuneAudio.skell" "${rt}" --target realtime
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/RuneAudio.skell" "${rawrt}" --target realtime --no-opt
   WORKING_DIRECTORY "${root}"
-  DEPENDS "${root}/skelllang/rune.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_parser.py" "${root}/skelllang/rune_realtime.py" "${root}/examples/RuneAudio.skell" VERBATIM)
+  DEPENDS "${root}/skelllang/rune.py" "${root}/skelllang/typed_ir.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_parser.py" "${root}/skelllang/rune_realtime.py" "${root}/examples/RuneAudio.skell" VERBATIM)
 add_executable(RuneRealtimeSmoke rune_realtime_smoke.cpp "${rt}" "${rawrt}")
 target_include_directories(RuneRealtimeSmoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(RuneRealtimeSmoke PRIVATE cxx_std_17)
@@ -116,7 +116,7 @@ add_custom_command(OUTPUT "${vec}" "${vecrt}"
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/RuneVector.skell" "${vec}" --target vector
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/RuneVector.skell" "${vecrt}" --target realtime
   WORKING_DIRECTORY "${root}"
-  DEPENDS "${root}/skelllang/rune.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_parser.py" "${root}/skelllang/rune_vector.py" "${root}/skelllang/rune_realtime.py" "${root}/examples/RuneVector.skell" VERBATIM)
+  DEPENDS "${root}/skelllang/rune.py" "${root}/skelllang/typed_ir.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_parser.py" "${root}/skelllang/rune_vector.py" "${root}/skelllang/rune_realtime.py" "${root}/examples/RuneVector.skell" VERBATIM)
 foreach(target RuneVectorSmoke RuneVectorScalarSmoke)
   add_executable(${target} rune_vector_smoke.cpp "${vec}" "${vecrt}")
   target_compile_features(${target} PRIVATE cxx_std_17)
@@ -156,7 +156,18 @@ add_custom_command(OUTPUT "${vault}"
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${vault}"
   COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/CodexVault.skell" "${vault}"
   WORKING_DIRECTORY "${root}"
-  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/soul.py" "${root}/examples/CodexVault.skell" VERBATIM)
+  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/codex_expr.py" "${root}/skelllang/typed_ir.py" "${root}/skelllang/soul.py" "${root}/examples/CodexVault.skell" VERBATIM)
 add_executable(CodexVault "${vault}")
 target_compile_features(CodexVault PRIVATE cxx_std_17)
 add_test(NAME CodexVault COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_vault.py" $<TARGET_FILE:CodexVault>)
+
+set(library "${CMAKE_CURRENT_BINARY_DIR}/CodexLibrary.cpp")
+add_custom_command(OUTPUT "${library}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${library}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.codex "${root}/examples/CodexLibrary.skell" "${library}"
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/codex.py" "${root}/skelllang/codex_expr.py" "${root}/skelllang/typed_ir.py" "${root}/skelllang/codex_expr.py"
+    "${root}/skelllang/typed_ir.py" "${root}/skelllang/soul.py" "${root}/examples/CodexLibrary.skell" VERBATIM)
+add_executable(CodexLibrary "${library}")
+target_compile_features(CodexLibrary PRIVATE cxx_std_17)
+add_test(NAME CodexLibrary COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_library.py" $<TARGET_FILE:CodexLibrary>)

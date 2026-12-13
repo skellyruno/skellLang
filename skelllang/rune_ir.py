@@ -13,12 +13,7 @@ BUILTINS={"abs":("number",),"root":("number",)}
 OPS={ast.Add:"add",ast.Sub:"sub",ast.Mult:"mul",ast.Div:"div",
      ast.Eq:"eq",ast.NotEq:"ne",ast.Lt:"lt",ast.LtE:"le",ast.Gt:"gt",ast.GtE:"ge"}
 
-@dataclass(frozen=True)
-class Expr:
-    op: str
-    kind: str
-    args: tuple[Expr,...]=()
-    value: float|bool|str|None=None
+from .typed_ir import Expr
 
 @dataclass(frozen=True)
 class Function:

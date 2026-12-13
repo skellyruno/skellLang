@@ -40,6 +40,7 @@ class Compiler:
         self.block = None
         self.line = 0
         self.ended = False
+        self.expression_trace = []
 
     def fail(self, message):
         raise SkellLangError(f"line {self.line}: {message}")
@@ -53,82 +54,17 @@ class Compiler:
     def member(self, name, field):
         return symbol(name)+"."+symbol(field)
 
+    def index_type(self,name,scope):
+        self.fail("indexed collections require a live Codex 2 Vault")
+
     def indexed(self,name,index,scope):
         self.fail("indexed collections require a live Codex 2 Vault")
 
     def expression(self, source, scope, calls=True):
-        if len(source) > 512:
-            self.fail("expression too long; split it with skell let")
-        try:
-            tree = ast.parse(source, mode="eval").body
-        except (SyntaxError, ValueError, RecursionError):
-            self.fail("invalid expression")
-        if sum(1 for _ in ast.walk(tree)) > 64:
-            self.fail("expression too complex")
-        def emit(n):
-            if isinstance(n, ast.Constant):
-                if type(n.value) in (int,float):
-                    token = ast.get_source_segment(source,n)
-                    if token is None or not NUMBER.fullmatch(token):
-                        self.fail("use a decimal number with up to nine digits per part")
-                    return (token if "." in token else token+".0"), "number"
-                if isinstance(n.value,str):
-                    if len(n.value)>200 or any(not allowed_text_char(c) for c in n.value):
-                        self.fail("text must contain up to 200 permitted Unicode scalar values")
-                    if self.web:
-                        return json.dumps(n.value), "text"
-                    # ASCII-only generated C++, with exact UTF-8 bytes on every compiler.
-                    encoded = "".join("\\x%02x" % b for b in n.value.encode("utf-8"))
-                    return 'std::string("' + encoded + '")', "text"
-            if isinstance(n,ast.Name):
-                if n.id in ("true","false"):
-                    return n.id,"truth"
-                if scope.get(n.id) in TYPES:
-                    return symbol(n.id),scope[n.id]
-            if isinstance(n,ast.Subscript) and isinstance(n.value,ast.Name):
-                index,kind=emit(n.slice)
-                if kind!="number": self.fail("Vault index must be a number")
-                return self.indexed(n.value.id,index,scope)
-            if isinstance(n,ast.Attribute) and isinstance(n.value,ast.Name):
-                record=scope.get(n.value.id)
-                if record in self.records and n.attr in self.records[record]:
-                    return self.member(n.value.id,n.attr),self.records[record][n.attr]
-            if isinstance(n,ast.UnaryOp):
-                value,kind=emit(n.operand)
-                if isinstance(n.op,(ast.UAdd,ast.USub)) and kind=="number":
-                    return "("+("+" if isinstance(n.op,ast.UAdd) else "-")+value+")",kind
-                if isinstance(n.op,ast.Not) and kind=="truth":
-                    return "(!"+value+")",kind
-            if isinstance(n,ast.BinOp):
-                a,ta=emit(n.left)
-                b,tb=emit(n.right)
-                if ta==tb=="number":
-                    if isinstance(n.op,ast.Div):
-                        return ("rt.divide(" if self.web else "rt::divide(")+a+", "+b+")","number"
-                    ops={ast.Add:"+",ast.Sub:"-",ast.Mult:"*"}
-                    if type(n.op) in ops:
-                        return ("rt.finite(" if self.web else "rt::finite(")+a+" "+ops[type(n.op)]+" "+b+")","number"
-                if ta==tb=="text" and isinstance(n.op,ast.Add):
-                    return ("rt.join(" if self.web else "rt::join(")+a+", "+b+")","text"
-            if isinstance(n,ast.Compare) and len(n.ops)==1:
-                a,ta=emit(n.left)
-                b,tb=emit(n.comparators[0])
-                ops={ast.Eq:"==",ast.NotEq:"!=",ast.Lt:"<",ast.LtE:"<=",ast.Gt:">",ast.GtE:">="}
-                if self.web: ops.update({ast.Eq:"===",ast.NotEq:"!=="})
-                if ta==tb and type(n.ops[0]) in ops and (ta=="number" or isinstance(n.ops[0],(ast.Eq,ast.NotEq))):
-                    return "("+a+" "+ops[type(n.ops[0])]+" "+b+")","truth"
-            if isinstance(n,ast.BoolOp):
-                values=[emit(x) for x in n.values]
-                if all(t=="truth" for _,t in values):
-                    return "("+(" && " if isinstance(n.op,ast.And) else " || ").join(v for v,_ in values)+")","truth"
-            if calls and isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id in self.functions:
-                inputs,result=self.functions[n.func.id]
-                values=[emit(x) for x in n.args]
-                if n.keywords or tuple(t for _,t in values)!=inputs:
-                    self.fail("function input count or type does not match")
-                return symbol(n.func.id)+"("+", ".join(v for v,_ in values)+")",result
-            self.fail("unsupported expression or unknown name; check types and earlier declarations")
-        return emit(tree)
+        from .codex_expr import parse, emit
+        node = parse(source,self,scope,calls)
+        self.expression_trace.append((self.line,node))
+        return emit(node,self,scope),node.kind
 
     def let(self,line,scope,output,calls=True):
         m=re.fullmatch(r"skell let (\w+) = (.+)",line)
@@ -285,6 +221,23 @@ def compile_codex(source, target="cpp", relics=None):
     if c.block or c.flow or not c.ended: c.fail("close every block with skell end, then awaken")
     return render(c)
 
+def inspect_expressions(source,target="cpp",relics=None):
+    """Explicit developer IR export. Contains source-derived literal values."""
+    from dataclasses import asdict
+    if target not in ("cpp","web"):raise SkellLangError("target must be cpp or web")
+    if len(source.encode("utf-8"))>32768:raise SkellLangError("Codex source exceeds 32 KiB")
+    rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
+    if rows and rows[0][1]=="skelly codex 2":
+        from .soul import analyze_soul
+        c,_=analyze_soul(rows,target,relics)
+    elif rows and rows[0][1]=="skelly codex 1" and len(rows)<=256:
+        c=Compiler(target)
+        for c.line,line in rows[1:]:c.feed(line)
+        if c.block or c.flow or not c.ended:c.fail("close every block with skell end, then awaken")
+    else:raise SkellLangError("invalid Codex header or sentence budget")
+    return {"schema":"skelly-codex-expression-ir-1",
+            "expressions":[{"line":line,"node":asdict(e)} for line,e in c.expression_trace]}
+
 def render(c,version=1,quiet=False,relics=(),parallel=False):
     provenance = ["// Relic " + name + " SHA-256 " + digest for name,digest in relics]
     if c.web:
@@ -292,7 +245,10 @@ def render(c,version=1,quiet=False,relics=(),parallel=False):
             "const rt = Object.freeze({",
             "  finite(x) { if (!Number.isFinite(x)) throw new Error('numeric overflow'); return x; },",
             "  divide(a,b) { if (b===0) throw new Error('division by zero'); return rt.finite(a/b); },",
-            "  join(a,b) { const s=a+b; if (new TextEncoder().encode(s).length>4096) throw new Error('text limit'); return s; }",
+            "  join(a,b) { const s=a+b; if (new TextEncoder().encode(s).length>4096) throw new Error('text limit'); return s; },",
+            "  lib_abs(x) { return Math.abs(x); }, lib_root(x) { return rt.finite(Math.sqrt(x)); },",
+            "  lib_min(a,b) { return a<b?a:b; }, lib_max(a,b) { return a>b?a:b; },",
+            "  lib_clamp(x,a,b) { if(a>b) throw new Error('invalid clamp bounds'); return x<a?a:x>b?b:x; }",
             "});", *c.declarations, "export function awaken(print=console.log) {",
             *["    "+x for x in c.main], "}", ""])
     return "\n".join([f"// Generated Skelly Codex {version}", *provenance, "#include <cmath>", "#include <iostream>", "#include <memory>", "#include <utility>", *(["#include <array>"] if getattr(c,"vault_budget",0) else []), *(["#include <future>"] if parallel else []),
@@ -300,6 +256,11 @@ def render(c,version=1,quiet=False,relics=(),parallel=False):
         "inline double finite(double x) { if (!std::isfinite(x)) throw std::runtime_error(\"numeric overflow\"); return x; }",
         "inline double divide(double a,double b) { if(b==0.0) throw std::runtime_error(\"division by zero\"); return finite(a/b); }",
         "inline std::string join(const std::string& a,const std::string& b) { if(a.size()+b.size()>4096) throw std::runtime_error(\"text limit\"); return a+b; }",
+        "inline double lib_abs(double x) { return std::abs(x); }",
+        "inline double lib_root(double x) { return finite(std::sqrt(x)); }",
+        "inline double lib_min(double a,double b) { return a<b?a:b; }",
+        "inline double lib_max(double a,double b) { return a>b?a:b; }",
+        "inline double lib_clamp(double x,double a,double b) { if(a>b) throw std::runtime_error(\"invalid clamp bounds\"); return x<a?a:x>b?b:x; }",
         "}", "namespace codex {", *c.declarations, "int run() {",
         *["    "+s for s in c.main], "    return 0;", "}", "}",
         ("int main() { try { return codex::run(); } catch(const std::exception&) { return 1; } }" if quiet else
@@ -312,13 +273,17 @@ def main():
     p.add_argument("--check",action="store_true")
     p.add_argument("--target",choices=("cpp","web"),default="cpp")
     p.add_argument("--relic-root",type=Path,help="Explicit trusted directory containing pinned Crypt source")
-    p.add_argument("--manifest",action="store_true",help="Emit Codex 2 typed contract manifest instead of code")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--manifest",action="store_true",help="Emit Codex 2 typed contract manifest instead of code")
+    mode.add_argument("--typed-ir",action="store_true",help="Emit sensitive typed expression IR for developer inspection")
     a=p.parse_args()
     try:
         from .relic import directory_resolver
         resolver = directory_resolver(a.relic_root) if a.relic_root is not None else None
         source=read_source(a.source)
-        if a.manifest:
+        if a.typed_ir:
+            result=json.dumps(inspect_expressions(source,a.target,resolver),indent=2,sort_keys=True,allow_nan=False)+"\n"
+        elif a.manifest:
             if len(source.encode("utf-8"))>32768: raise SkellLangError("Codex source exceeds 32 KiB")
             rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
             if not rows or rows[0][1]!="skelly codex 2": raise SkellLangError("manifest requires Codex 2")
