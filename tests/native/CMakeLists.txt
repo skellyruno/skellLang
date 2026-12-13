@@ -90,3 +90,21 @@ add_executable(RuneSmoke rune_smoke.cpp "${rune}")
 target_include_directories(RuneSmoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(RuneSmoke PRIVATE cxx_std_17)
 add_test(NAME RuneSmoke COMMAND RuneSmoke)
+
+set(rt "${CMAKE_CURRENT_BINARY_DIR}/RuneAudioRT.hpp")
+set(rawrt "${CMAKE_CURRENT_BINARY_DIR}/RuneAudioRaw.hpp")
+add_custom_command(OUTPUT "${rt}" "${rawrt}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${rt}" "${rawrt}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/RuneAudio.skell" "${rt}" --target realtime
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/RuneAudio.skell" "${rawrt}" --target realtime --no-opt
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/skelllang/rune.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_parser.py" "${root}/skelllang/rune_realtime.py" "${root}/examples/RuneAudio.skell" VERBATIM)
+add_executable(RuneRealtimeSmoke rune_realtime_smoke.cpp "${rt}" "${rawrt}")
+target_include_directories(RuneRealtimeSmoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_features(RuneRealtimeSmoke PRIVATE cxx_std_17)
+if(MSVC)
+  target_compile_options(RuneRealtimeSmoke PRIVATE /W4 /WX /EHs-c-)
+else()
+  target_compile_options(RuneRealtimeSmoke PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-fast-math)
+endif()
+add_test(NAME RuneRealtimeSmoke COMMAND RuneRealtimeSmoke)

@@ -36,8 +36,9 @@ class Module:
 def parse(source):
     if len(source.encode("utf-8"))>32768: raise SkellLangError("Rune source exceeds 32 KiB")
     rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
-    if not rows or rows[0][1]!="skelly rune 1" or len(rows)>256:
-        raise SkellLangError("begin with skelly rune 1; maximum 256 sentences")
+    if not rows or rows[0][1] not in ("skelly rune 1","skelly rune 2") or len(rows)>256:
+        raise SkellLangError("begin with skelly rune 1 or 2; maximum 256 sentences")
+    rune2=rows[0][1]=="skelly rune 2"
     funcs={}
     costs={}
     exports=[]
@@ -47,10 +48,13 @@ def parse(source):
     def fail(message): raise SkellLangError(f"line {line}: {message}")
     def name(key):
         symbol(key)
-        if key in KINDS or key in BUILTINS or key in ("true","false"): fail("reserved Rune name")
+        if key in KINDS or key in BUILTINS or key in ("true","false") or (rune2 and key in ("when","then","otherwise","and","or","not")): fail("reserved Rune name")
         return key
     def expression(src,scope):
         if len(src)>512: fail("expression exceeds limit")
+        if rune2:
+            from .rune_parser import parse_expression
+            return parse_expression(src,scope,funcs,fail)
         try: tree=ast.parse(src,mode="eval").body
         except (SyntaxError,ValueError,RecursionError): fail("invalid Rune expression")
         if sum(1 for _ in ast.walk(tree))>64: fail("expression exceeds node budget")
@@ -152,6 +156,20 @@ def optimize(module):
         if e.op=="choose":
             cond=fold(e.args[0])
             if cond.op=="const": return fold(e.args[1] if cond.value else e.args[2])
+        if e.op in ("and","or"):
+            # Preserve order and earlier traps, discarding only unreachable operands.
+            kept=[]
+            identity=e.op=="and"
+            for a in e.args:
+                a=fold(a)
+                if a.op=="const":
+                    if a.value==identity: continue
+                    kept.append(a)
+                    break
+                kept.append(a)
+            if not kept: return Expr("const","truth",value=identity)
+            if len(kept)==1: return kept[0]
+            return replace(e,args=tuple(kept))
         args=tuple(fold(a) for a in e.args)
         e=replace(e,args=args)
         if not args or any(a.op!="const" for a in args) or e.op=="call": return e

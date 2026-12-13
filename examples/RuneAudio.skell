@@ -1,0 +1,39 @@
+skelly rune 2
+
+skell recipe scale with sample as number, gain as number yields number
+    skell return sample * gain
+skell end
+
+skell recipe warmth with sample as number, drive as number yields number
+    skell let x = scale(sample, drive)
+    skell return x / (1 + abs(x))
+skell end
+
+skell recipe gate with sample as number, enabled as truth yields number
+    skell return when enabled then warmth(sample, 2) otherwise sample
+skell end
+
+skell recipe positive with value as number yields truth
+    skell return value != 0 and 1 / value > 0
+skell end
+
+skell recipe broken yields number
+    skell let discarded = 1 / 0
+    skell return 42
+skell end
+
+skell recipe guard with value as number yields number
+    skell return when true then 42 otherwise 1 / value
+skell end
+
+skell recipe roots with value as number yields number
+    skell return root(value)
+skell end
+
+reveal scale
+reveal gate
+reveal positive
+reveal broken
+reveal guard
+reveal roots
+awaken

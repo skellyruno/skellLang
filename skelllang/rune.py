@@ -3,12 +3,13 @@ from pathlib import Path
 import argparse
 from . import SkellLangError
 from .native_controls import read_source
-from . import rune_ir, rune_wasm
+from . import rune_ir, rune_wasm, rune_realtime
 
 def compile_rune(source,target="wasm",optimize=True):
     module=rune_ir.parse(source)
     if optimize: module=rune_ir.optimize(module)
     if target=="wasm": return rune_wasm.emit(module)
+    if target=="realtime": return rune_realtime.emit(module).encode("utf-8")
     if target=="ir": return rune_ir.manifest(module).encode("utf-8")
     if target in ("cpp","web"): return rune_ir.emit_text(module,target=="web").encode("utf-8")
     raise SkellLangError("unknown Rune target")
@@ -17,7 +18,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("source",type=Path)
     p.add_argument("output",type=Path)
-    p.add_argument("--target",choices=("wasm","cpp","web","ir"),default="wasm")
+    p.add_argument("--target",choices=("wasm","cpp","web","ir","realtime"),default="wasm")
     p.add_argument("--no-opt",action="store_true")
     a=p.parse_args()
     try:

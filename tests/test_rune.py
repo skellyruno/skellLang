@@ -27,3 +27,39 @@ class RuneTests(unittest.TestCase):
                     SOURCE.replace("1 / value > 0","1 / value"),
                     SOURCE.replace("skell return 42","skell return false")):
             with self.assertRaises(SkellLangError): parse(bad)
+
+    def test_rune2_parser_and_rt(self):
+        source=Path(__file__).resolve().parents[1].joinpath("examples/RuneAudio.skell").read_text(encoding="utf-8")
+        for target in ("cpp","web","wasm","ir","realtime"):
+            self.assertEqual(compile_rune(source,target),compile_rune(source,target))
+        rt=compile_rune(source,"realtime").decode()
+        self.assertIn("noexcept",rt)
+        self.assertIn("if (!status) return false;",rt)
+        self.assertNotIn("throw ",rt)
+        for bad in (source.replace("when enabled then warmth(sample, 2) otherwise sample","when sample then 1 otherwise 2"),
+                    source.replace("when enabled then warmth(sample, 2) otherwise sample","when enabled then true otherwise sample"),
+                    source.replace("sample * gain","sample.__class__"),
+                    source.replace("sample * gain","0x10"),
+                    source.replace("sample * gain","sample < gain < 1"),
+                    source.replace("sample * gain","sample if true else gain"),
+                    source.replace("sample * gain","("*25+"sample"+")"*25),
+                    source.replace("sample * gain","sample + "+"1+"*65+"1")):
+            with self.assertRaises(SkellLangError): parse(bad)
+
+    def test_short_circuit_optimization_preserves_traps(self):
+        source="""skelly rune 2
+skell recipe safe with n as number yields truth
+    skell return false and 1 / n > 0
+skell end
+skell recipe unsafe with n as number yields truth
+    skell return 1 / n > 0 and false
+skell end
+reveal safe
+reveal unsafe
+awaken
+"""
+        opt=optimize(parse(source))
+        self.assertEqual(opt.functions[0].returns.op,"const")
+        self.assertFalse(opt.functions[0].returns.value)
+        self.assertEqual(opt.functions[1].returns.op,"and")
+        self.assertEqual(opt,optimize(opt))

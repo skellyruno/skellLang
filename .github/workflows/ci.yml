@@ -83,3 +83,6 @@ jobs:
           python -m skelllang.rune examples/SkellRune.skell rune-opt.mjs --target web
           python -m skelllang.rune examples/SkellRune.skell rune-raw.mjs --target web --no-opt
           node tests/native/check_rune_web.mjs rune-opt.wasm rune-raw.wasm rune-opt.mjs rune-raw.mjs
+          python -m skelllang.rune examples/RuneAudio.skell rune-audio.wasm
+          python -m skelllang.rune examples/RuneAudio.skell rune-audio.mjs --target web
+          node tests/native/check_rune2_web.mjs rune-audio.wasm rune-audio.mjs
