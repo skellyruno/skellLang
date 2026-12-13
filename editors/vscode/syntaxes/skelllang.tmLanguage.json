@@ -1,0 +1,138 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "SkellLang",
+  "scopeName": "source.skelllang",
+  "patterns": [
+    {
+      "begin": "^(\\s*skelly)\\s+(rune|codex)\\s+(2)\\s+(kult)\\s*$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.skelllang"
+        },
+        "2": {
+          "name": "keyword.declaration.skelllang"
+        },
+        "3": {
+          "name": "constant.numeric.skelllang"
+        },
+        "4": {
+          "name": "keyword.other.kult.skelllang"
+        }
+      },
+      "end": "(?!)",
+      "patterns": [
+        {
+          "include": "#kult"
+        },
+        {
+          "include": "#common"
+        }
+      ]
+    },
+    {
+      "include": "#common"
+    }
+  ],
+  "repository": {
+    "kult": {
+      "patterns": [
+        {
+          "match": "\\b(?:no[ \\t]+cap|cap)\\b",
+          "name": "constant.language.boolean.skelllang"
+        },
+        {
+          "match": "^(\\s*skell\\s+magic)\\s+([a-zA-Z_][a-zA-Z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.kult.skelllang"
+            },
+            "2": {
+              "name": "entity.name.function.skelllang"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(?:necromancy|necro)\\s+zombie\\b",
+          "name": "keyword.other.kult.skelllang"
+        }
+      ]
+    },
+    "common": {
+      "patterns": [
+        {
+          "match": "#.*$",
+          "name": "comment.line.number-sign.skelllang"
+        },
+        {
+          "name": "string.quoted.double.skelllang",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.skelllang"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.skelllang",
+          "begin": "'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.skelllang"
+            }
+          ]
+        },
+        {
+          "match": "^(\\s*skell\\s+(?:recipe|function))\\s+([a-zA-Z_][a-zA-Z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.skelllang"
+            },
+            "2": {
+              "name": "entity.name.function.skelllang"
+            }
+          }
+        },
+        {
+          "match": "\\b\\d+(?:\\.\\d+)?\\b",
+          "name": "constant.numeric.skelllang"
+        },
+        {
+          "match": "\\b(?:number|truth|text)\\b",
+          "name": "storage.type.skelllang"
+        },
+        {
+          "match": "\\b(?:true|false|on|off)\\b",
+          "name": "constant.language.boolean.skelllang"
+        },
+        {
+          "match": "\\b(?:skell|skelly|awaken|reveal|seal|end|let|set|return|print|when|else|if|repeat|raise|carve|silence|attempt|fracture|mend|store|inherit|bury|send|invoke|join)\\b",
+          "name": "keyword.control.skelllang"
+        },
+        {
+          "match": "\\b(?:codex|rune|signal|talk|lingo|crypt|soul|sigil|skeleton|bone|vessel|vault|pulse|echo|recipe|function|permits|carries|receives|bears|holds|count|summon|phantom|relic)\\b",
+          "name": "keyword.declaration.skelllang"
+        },
+        {
+          "match": "\\b(?:with|as|yields|from|to|by|at|and|or|not|through|listen|native|legacy|mono|stereo|wake|unit|bend|steps|snap|center|automate|host|bypass|canvas|fx|knob|meter|switch|dial|choose|blend|lowpass|highpass|gain|delay|envelope|soften)\\b",
+          "name": "keyword.other.skelllang"
+        },
+        {
+          "match": "\\b(?:abs|root|min|max|clamp|floor|ceil|lerp)\\b(?=\\s*\\()",
+          "name": "support.function.skelllang"
+        },
+        {
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()",
+          "name": "entity.name.function.skelllang"
+        },
+        {
+          "match": "(?:==|!=|<=|>=|[+*/%=<>:-])",
+          "name": "keyword.operator.skelllang"
+        }
+      ]
+    }
+  }
+}
