@@ -1,0 +1,29 @@
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import subprocess,sys
+from skelllang.magic_bundle import compile_bundle,PARTS
+from skelllang import SkellLangError
+ROOT=Path(__file__).resolve().parents[1]
+SOURCE=(ROOT/"examples/SkellMagic.skell").read_text()
+class BundleTests(unittest.TestCase):
+    def test_separate_objects(self):
+        b=compile_bundle(SOURCE)
+        self.assertEqual(set(b),set(PARTS))
+        self.assertEqual(b,compile_bundle(SOURCE))
+        self.assertIn("SKELLY_MAGIC_NAMESPACE",b["kernel.hpp"])
+        self.assertIn("SKELLY_MAGIC_BASELINE",b["baseline.cpp"])
+        self.assertIn("_xgetbv",b["dispatch.cpp"])
+        self.assertIn("avx2Available()",b["dispatch.cpp"])
+        self.assertIn("sk_color",b["dispatch.hpp"])
+        self.assertNotIn("_mm256",b["dispatch.cpp"])
+        with self.assertRaises(SkellLangError):
+            compile_bundle(SOURCE.replace("sample * drive + bias","sample / drive + bias"))
+    def test_exclusive_bundle(self):
+        with TemporaryDirectory() as d:
+            out=Path(d)/"bundle"
+            cmd=[sys.executable,"-m","skelllang.magic_bundle",str(ROOT/"examples/SkellMagic.skell"),str(out)]
+            subprocess.run(cmd,check=True,capture_output=True,cwd=ROOT)
+            before={k:(out/k).read_bytes() for k in PARTS}
+            self.assertNotEqual(subprocess.run(cmd,capture_output=True,cwd=ROOT).returncode,0)
+            self.assertEqual(before,{k:(out/k).read_bytes() for k in PARTS})

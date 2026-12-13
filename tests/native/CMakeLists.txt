@@ -263,3 +263,9 @@ int main(){
     add_test(NAME SkellMagicAVX2Smoke COMMAND SkellMagicAVX2Smoke)
   endif()
 endif()
+
+include("${root}/cmake/SkellMagicDispatch.cmake")
+skell_magic_library(SkellMagicAuto "${root}" "${root}/examples/SkellMagic.skell")
+add_executable(SkellMagicDispatchSmoke magic_dispatch_smoke.cpp)
+target_link_libraries(SkellMagicDispatchSmoke PRIVATE SkellMagicAuto)
+add_test(NAME SkellMagicDispatchSmoke COMMAND SkellMagicDispatchSmoke)

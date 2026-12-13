@@ -24,7 +24,7 @@ def lower(source):
         if rune:
             line=re.sub(r"^([ \t]*)skell magic(?=[ \t])",r"\1skell recipe",line)
         else:
-            line=re.sub(r"^([ \t]*)necro zombie(?=[ \t])",r"\1vessel",line)
+            line=re.sub(r"^([ \t]*)(?:necromancy|necro) zombie(?=[ \t])",r"\1vessel",line)
         def replace(m):
             word=m.group()
             if word=="cap":return "false"

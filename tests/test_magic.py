@@ -27,7 +27,9 @@ class MagicTests(unittest.TestCase):
         self.assertIsNotNone(m)
         cultural=s.replace("skelly codex 2","skelly codex 2 kult",1)
         cultural=re.sub(r"(?m)^([ \t]*)vessel ",r"\1necro zombie ",cultural)
-        for t in ("cpp","web"):self.assertEqual(compile_codex(cultural,t),compile_codex(s,t))
+        for t in ("cpp","web"):
+            self.assertEqual(compile_codex(cultural,t),compile_codex(s,t))
+            self.assertEqual(compile_codex(cultural.replace("necro zombie","necromancy zombie"),t),compile_codex(s,t))
     def test_fused_target(self):
         a=compile_rune(SOURCE,"magic-f32")
         self.assertEqual(a,compile_rune(lower(SOURCE),"magic-f32"))
