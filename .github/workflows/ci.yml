@@ -59,6 +59,10 @@ jobs:
           ctest --test-dir build-codex -C Release --output-on-failure --no-tests=error
           ctest --test-dir build-codex -C Release -R SkellMagic -V --no-tests=error
 
+      - name: Compare ordered kernels with optimized C++ and Rust
+        if: runner.os == 'Linux'
+        run: python benchmarks/run_ordered_crosslang.py
+
   web-codex:
     runs-on: ubuntu-latest
     steps:
