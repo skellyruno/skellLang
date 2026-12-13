@@ -18,7 +18,7 @@ def main():
         print(next((x for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("model name")),"CPU unknown"),flush=True)
     with tempfile.TemporaryDirectory(prefix="skell-crosslang-") as folder:
         p=Path(folder)
-        for precision,name in (("f32","OrderedF32.hpp"),("f32x4","OrderedF32x4.hpp")):
+        for precision,name in (("f32","OrderedF32.hpp"),("f32x4","OrderedF32x4.hpp"),("f32-array","OrderedF32Array.hpp")):
             run([sys.executable,"-B","-m","skelllang.rune",ROOT/"examples/OrderedKernel.skell",p/name,"--target","kernel-"+precision])
         flags=["-std=c++17","-O3","-march=native","-fno-fast-math","-ffp-contract=off"]
         run([cxx,*flags,"-I",p,"-c",ROOT/"benchmarks/ordered_kernels.cpp","-o",p/"kernels.o"])

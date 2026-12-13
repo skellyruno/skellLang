@@ -11,6 +11,7 @@ from .codex import symbol
 OPS={"add":"+","sub":"-","mul":"*","div":"/"}
 def emit(module,precision):
     if precision=="f32x4":return emit_four(module)
+    if precision=="f32-array":return emit_array(module)
     if precision not in ("f32","f64"):raise SkellLangError("invalid kernel precision")
     typ="float" if precision=="f32" else "double"
     def literal(x):
@@ -107,3 +108,28 @@ def emit_four(module):
         for k,e in f.locals:lines.append("    [[maybe_unused]] const V "+symbol(k)+" = "+expr(e)+";")
         lines.extend(["    return "+expr(f.returns)+";","}"])
     return "\n".join(lines+["}",""])
+
+def emit_array(module):
+    """Bulk ordered recurrence with caller-owned, disjoint contiguous arrays.
+
+    The first input is updated in place. Explicit non-aliasing lets the
+    optimizing native backend choose its vector width without a fixed ISA.
+    """
+    scalar=emit(module,"f32").replace("namespace skelly_kernel_f32 {","namespace skelly_kernel_f32_array {",1)
+    lines=[scalar,"#include <cstddef>",
+           "#if defined(_MSC_VER)","#define SKELLY_ARRAY_RESTRICT __restrict",
+           "#elif defined(__GNUC__) || defined(__clang__)","#define SKELLY_ARRAY_RESTRICT __restrict__",
+           "#else","#define SKELLY_ARRAY_RESTRICT","#endif",
+           "namespace skelly_kernel_f32_array {"]
+    by_name={f.name:f for f in module.functions}
+    for name in module.exports:
+        f=by_name[name]
+        if not f.inputs:raise SkellLangError("array kernel requires at least one numeric input")
+        args=[symbol(key) for key,_ in f.inputs]
+        params=[("float*" if i==0 else "const float*")+" SKELLY_ARRAY_RESTRICT "+a for i,a in enumerate(args)]
+        lines += ["// All arrays are disjoint and contain at least rune_count elements.",
+                  "inline void "+symbol(name)+"_array("+", ".join(params+["std::size_t rune_count"])+") noexcept {",
+                  "    for(std::size_t rune_i=0;rune_i<rune_count;++rune_i)",
+                  "        "+args[0]+"[rune_i] = "+symbol(name)+"("+", ".join(a+"[rune_i]" for a in args)+");",
+                  "}"]
+    return "\n".join(lines+["}","#undef SKELLY_ARRAY_RESTRICT",""])

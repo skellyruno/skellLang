@@ -410,3 +410,20 @@ foreach(target SkellOrderedFourSmoke SkellOrderedFourScalarSmoke)
 endforeach()
 add_dependencies(SkellOrderedFourScalarSmoke SkellOrderedFourSmoke)
 target_compile_definitions(SkellOrderedFourScalarSmoke PRIVATE SKELLY_KERNEL_SCALAR=1)
+
+set(orderedarray "${CMAKE_CURRENT_BINARY_DIR}/OrderedF32Array.hpp")
+add_custom_command(OUTPUT "${orderedarray}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${orderedarray}"
+  COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/OrderedKernel.skell" "${orderedarray}" --target kernel-f32-array
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/examples/OrderedKernel.skell" "${root}/skelllang/rune.py" "${root}/skelllang/rune_kernel.py" "${root}/skelllang/rune_ir.py" VERBATIM)
+add_executable(SkellOrderedArraySmoke ordered_array_smoke.cpp "${orderedarray}" "${ordered32}")
+add_dependencies(SkellOrderedArraySmoke SkellOrderedKernelSmoke)
+target_include_directories(SkellOrderedArraySmoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_features(SkellOrderedArraySmoke PRIVATE cxx_std_17)
+if(MSVC)
+  target_compile_options(SkellOrderedArraySmoke PRIVATE /W4 /WX /fp:strict)
+else()
+  target_compile_options(SkellOrderedArraySmoke PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-fast-math -ffp-contract=off)
+endif()
+add_test(NAME SkellOrderedArraySmoke COMMAND SkellOrderedArraySmoke)

@@ -20,3 +20,11 @@ class OrderedKernelTests(unittest.TestCase):
         self.assertIn(b"SKELLY_KERNEL_SCALAR",code)
         self.assertEqual(code,compile_rune(S,"kernel-f32x4",False))
         with self.assertRaises(SkellLangError):compile_rune(S.replace("state + coefficient * (target - state)","root(state)"),"kernel-f32x4")
+
+    def test_array_backend(self):
+        code=compile_rune(S,"kernel-f32-array")
+        self.assertIn(b"namespace skelly_kernel_f32_array",code)
+        self.assertIn(b"sk_advance_array(",code)
+        self.assertIn(b"sk_state[rune_i] = sk_advance(sk_state[rune_i], sk_target[rune_i], sk_coefficient[rune_i])",code)
+        self.assertIn(b"SKELLY_ARRAY_RESTRICT",code)
+        self.assertEqual(code,compile_rune(S,"kernel-f32-array",False))

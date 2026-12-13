@@ -9,6 +9,7 @@
 #include <vector>
 extern "C" void cpp_kernel(float*,const float*,const float*,std::size_t) noexcept;
 extern "C" void lang_kernel(float*,const float*,const float*,std::size_t) noexcept;
+extern "C" void lang_array(float*,const float*,const float*,std::size_t) noexcept;
 extern "C" void rust_kernel(float*,const float*,const float*,std::size_t) noexcept;
 using Kernel=void(*)(float*,const float*,const float*,std::size_t) noexcept;
 using Clock=std::chrono::steady_clock;
@@ -16,7 +17,7 @@ static bool exact(const std::vector<float>& a,const std::vector<float>& b){
     return a.size()==b.size()&&!std::memcmp(a.data(),b.data(),a.size()*sizeof(float));
 }
 int main(){
-    const Kernel kernels[]{cpp_kernel,lang_kernel,rust_kernel};
+    const Kernel kernels[]{cpp_kernel,lang_kernel,rust_kernel,lang_array};
     std::uint32_t rng=0x534b454cu;
     auto next=[&](){rng=rng*1664525u+1013904223u;return rng;};
     for(std::size_t n:{60u,257u,4096u}){
@@ -27,17 +28,17 @@ int main(){
             b[i]=float(int(next()%65537)-32768)/32768.f;
             c[i]=float(next()%8193+1)/16384.f;
         }
-        std::array<std::vector<float>,3> out{initial,initial,initial};
+        std::array<std::vector<float>,4> out{initial,initial,initial,initial};
         for(int j=0;j<256;++j){
-            for(int k=0;k<3;++k)kernels[k](out[k].data(),(j%2?a:b).data(),c.data(),n);
-            if(!exact(out[0],out[1])||!exact(out[0],out[2]))return 1;
+            for(int k=0;k<4;++k)kernels[k](out[k].data(),(j%2?a:b).data(),c.data(),n);
+            if(!exact(out[0],out[1])||!exact(out[0],out[2])||!exact(out[0],out[3]))return 1;
         }
         const int iterations=n<512?16384:2048;
-        std::array<std::array<double,7>,3> times{};
+        std::array<std::array<double,7>,4> times{};
         std::vector<float> expected;
         for(int trial=0;trial<7;++trial){
-            for(int i=0;i<3;++i){
-                const int k=(i+trial)%3;out[k]=initial;
+            for(int i=0;i<4;++i){
+                const int k=(i+trial)%4;out[k]=initial;
                 const auto start=Clock::now();
                 for(int j=0;j<iterations;++j)kernels[k](out[k].data(),(j%2?a:b).data(),c.data(),n);
                 const double ns=std::chrono::duration<double,std::nano>(Clock::now()-start).count()/double(iterations*n);
@@ -48,6 +49,6 @@ int main(){
             }
         }
         for(auto& t:times)std::sort(t.begin(),t.end());
-        std::printf("Cross-language lanes=%zu C++=%.6f SkellLang=%.6f Rust=%.6f ns/state update; identical output\n",n,times[0][3],times[1][3],times[2][3]);
+        std::printf("Cross-language lanes=%zu C++=%.6f SkellLang=%.6f Rust=%.6f SkellLang-array=%.6f ns/state update; identical output\n",n,times[0][3],times[1][3],times[2][3],times[3][3]);
     }
 }
