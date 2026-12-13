@@ -1,0 +1,3 @@
+# Signal 2 FLASH pass
+
+The existing generated DSP graph already fuses stage arithmetic into one sample loop. This change skips all coefficient interpolation when current parameters exactly equal their targets and resumes the original recurrence when controls change. It also replaces the delay's per-sample modulo indexing with bounded conditional wrap (whole is clamped to 1..capacity-2). Both preserve arithmetic ordering, target snap, ring storage and host parameter identities. The native test exercises 40 blocks at six rates with repeated configuration and varying callback partitions, including ring wraps. No speedup claim before timing. No shipping pin changed.

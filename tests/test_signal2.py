@@ -23,3 +23,10 @@ class Signal2Tests(unittest.TestCase):
                     (S.replace("send stereo","send mono"),C),
                     (S.replace("2 echo","2 __evil"),C)):
             with self.subTest(s=s[:40]),self.assertRaises(SkellLangError):parse(s,c)
+
+    def test_settled_control_fast_path(self):
+        code=compile_signal(S,C)
+        self.assertIn("if(moving_)",code)
+        self.assertIn("moving_=pending",code)
+        self.assertIn("pos>=whole?pos-whole:",code)
+        self.assertNotIn("%768",code)

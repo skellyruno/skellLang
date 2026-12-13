@@ -109,13 +109,15 @@ def emit(g):
             lines.append(f"        next[{j}][{k}] = {v};")
     lines+=["        const bool fresh = !ready_ || rate_ != rate;",
             "        target_ = next;",
+            "        moving_ = current_ != target_;",
+            "        if (!moving_) current_=target_;",
             "        smoothing_ = -std::expm1(-1000.0/(5.0*rate));",
             "        rate_ = rate; ready_ = true;",
             "        if (fresh) reset();",
             "        return true;",
             "    }",
             "    void reset() noexcept {",
-            "        current_ = target_;",
+            "        current_ = target_; moving_=false;",
             "        for(auto& s: history_) s.fill(0.0);"]
     for j,s in enumerate(g.stages):
         if s.capacity: lines += [f"        for(auto& row: ring_{j}_) row.fill(0.f);",f"        position_{j}_.fill(0);"]
@@ -130,10 +132,15 @@ def emit(g):
             "            for(std::size_t p=0;p<c;++p) if(planes[c]==planes[p]) return false;",
             "        }",
             "        for(std::size_t i=0;i<frames;++i) {",
-            "            for(std::size_t j=0;j<stages;++j) for(std::size_t k=0;k<2;++k) {",
-            "                auto& v=current_[j][k]; const double t=target_[j][k];",
-            "                v += smoothing_*(t-v);",
-            "                if(std::abs(t-v)<1e-12) v=t;",
+            "            if(moving_) {",
+            "                bool pending=false;",
+            "                for(std::size_t j=0;j<stages;++j) for(std::size_t k=0;k<2;++k) {",
+            "                    auto& v=current_[j][k]; const double t=target_[j][k];",
+            "                    v += smoothing_*(t-v);",
+            "                    if(std::abs(t-v)<1e-12) v=t;",
+            "                    else pending=true;",
+            "                }",
+            "                moving_=pending;",
             "            }",
             "            for(std::size_t c=0;c<channels;++c) {",
             "                const double dry=std::isfinite(planes[c][i])?planes[c][i]:0.0;",
@@ -158,8 +165,8 @@ def emit(g):
                       f"                  const double d=std::clamp({a},1.0,{cap-2}.0);",
                       f"                  const auto whole=static_cast<std::size_t>(d);",
                       f"                  const double f=d-static_cast<double>(whole);",
-                      f"                  const auto p=(pos+{cap}-whole)%{cap};",
-                      f"                  const double first=ring[p], second=ring[(p+{cap}-1)%{cap}];",
+                      f"                  const auto p=pos>=whole?pos-whole:pos+{cap}-whole;",
+                      f"                  const double first=ring[p], second=ring[p?p-1:{cap}-1];",
                       f"                  const double y=first+f*(second-first);",
                       f"                  ring[pos]=sample(x+{b}*y);",
                       f"                  if(++pos=={cap}) pos=0;",
@@ -174,7 +181,7 @@ def emit(g):
             "    }",
             "    Params current_{},target_{};",
             "    std::array<std::array<double,stages>,channels> history_{};",
-            "    double rate_=0.0,smoothing_=0.0; bool ready_=false;"]
+            "    double rate_=0.0,smoothing_=0.0; bool ready_=false,moving_=false;"]
     for j,s in enumerate(g.stages):
         if s.capacity: lines += [f"    std::array<std::array<float,{s.capacity}>,channels> ring_{j}_{{}};",f"    std::array<std::size_t,channels> position_{j}_{{}};"]
     return "\n".join(lines+["};","} // namespace skelly_signal2_"+g.name,""])
