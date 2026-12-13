@@ -12,3 +12,11 @@ class OrderedKernelTests(unittest.TestCase):
             self.assertEqual(code,compile_rune(S,target,False))
             self.assertNotIn(b"isfinite(",code)
             with self.assertRaises(SkellLangError):compile_rune(S.replace("state + coefficient * (target - state)","root(state)"),target)
+
+    def test_four_lane_order(self):
+        code=compile_rune(S,"kernel-f32x4")
+        self.assertIn(b"return add(sk_state, mul(sk_coefficient, sub(sk_target, sk_state)));",code)
+        self.assertIn(b"_mm_mul_ps",code)
+        self.assertIn(b"SKELLY_KERNEL_SCALAR",code)
+        self.assertEqual(code,compile_rune(S,"kernel-f32x4",False))
+        with self.assertRaises(SkellLangError):compile_rune(S.replace("state + coefficient * (target - state)","root(state)"),"kernel-f32x4")

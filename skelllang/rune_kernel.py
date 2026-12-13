@@ -10,6 +10,7 @@ from .codex import symbol
 
 OPS={"add":"+","sub":"-","mul":"*","div":"/"}
 def emit(module,precision):
+    if precision=="f32x4":return emit_four(module)
     if precision not in ("f32","f64"):raise SkellLangError("invalid kernel precision")
     typ="float" if precision=="f32" else "double"
     def literal(x):
@@ -38,5 +39,71 @@ def emit(module,precision):
         args=", ".join("[[maybe_unused]] "+typ+" "+symbol(k) for k,_ in f.inputs)
         lines.append("inline "+typ+" "+symbol(f.name)+"("+args+") noexcept {")
         for k,e in f.locals:lines.append("    [[maybe_unused]] const "+typ+" "+symbol(k)+" = "+expr(e)+";")
+        lines.extend(["    return "+expr(f.returns)+";","}"])
+    return "\n".join(lines+["}",""])
+
+# Each lane is an independent state transition. Unlike audio-f32 this ABI
+# neither sanitizes nor broadcasts arbitrary host inputs implicitly.
+FOUR_PREAMBLE=r"""// Generated ordered four-lane DSP; no FMA or reassociation.
+#pragma once
+#include <cmath>
+#include <limits>
+#if !defined(SKELLY_KERNEL_SCALAR) && (defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP>=2))
+#include <emmintrin.h>
+#define SKELLY_KERNEL_X4_SSE2 1
+#else
+#define SKELLY_KERNEL_X4_SSE2 0
+#endif
+namespace skelly_kernel_f32x4 {
+static_assert(sizeof(float)==4 && std::numeric_limits<float>::is_iec559);
+#if SKELLY_KERNEL_X4_SSE2
+using V=__m128;
+inline constexpr bool accelerated=true;
+inline V load(const float* p) noexcept {return _mm_loadu_ps(p);}
+inline void store(float* p,V v) noexcept {_mm_storeu_ps(p,v);}
+inline V splat(float v) noexcept {return _mm_set1_ps(v);}
+inline V add(V a,V b) noexcept {return _mm_add_ps(a,b);}
+inline V sub(V a,V b) noexcept {return _mm_sub_ps(a,b);}
+inline V mul(V a,V b) noexcept {return _mm_mul_ps(a,b);}
+inline V div(V a,V b) noexcept {return _mm_div_ps(a,b);}
+inline V neg(V a) noexcept {return _mm_xor_ps(a,_mm_set1_ps(-0.f));}
+inline V abs(V a) noexcept {return _mm_andnot_ps(_mm_set1_ps(-0.f),a);}
+#else
+struct V {float v[4];};
+inline constexpr bool accelerated=false;
+inline V load(const float* p) noexcept {return {{p[0],p[1],p[2],p[3]}};}
+inline void store(float* p,V v) noexcept {for(int i=0;i<4;++i)p[i]=v.v[i];}
+inline V splat(float v) noexcept {return {{v,v,v,v}};}
+inline V add(V a,V b) noexcept {for(int i=0;i<4;++i)a.v[i]+=b.v[i];return a;}
+inline V sub(V a,V b) noexcept {for(int i=0;i<4;++i)a.v[i]-=b.v[i];return a;}
+inline V mul(V a,V b) noexcept {for(int i=0;i<4;++i)a.v[i]*=b.v[i];return a;}
+inline V div(V a,V b) noexcept {for(int i=0;i<4;++i)a.v[i]/=b.v[i];return a;}
+inline V neg(V a) noexcept {for(int i=0;i<4;++i)a.v[i]=-a.v[i];return a;}
+inline V abs(V a) noexcept {for(int i=0;i<4;++i)a.v[i]=std::abs(a.v[i]);return a;}
+#endif
+#undef SKELLY_KERNEL_X4_SSE2
+"""
+
+def emit_four(module):
+    def expr(e):
+        if e.kind!="number":raise SkellLangError("four-lane kernel requires numeric expressions")
+        if e.op=="const":
+            try:x=struct.unpack("!f",struct.pack("!f",e.value))[0]
+            except OverflowError:raise SkellLangError("float32 literal out of range") from None
+            if not math.isfinite(x):raise SkellLangError("nonfinite kernel literal")
+            return "splat("+repr(x)+"f)"
+        if e.op=="local":return symbol(e.value)
+        a=[expr(x) for x in e.args]
+        if e.op in OPS or e.op in ("neg","abs"):
+            return e.op+"("+", ".join(a)+")"
+        if e.op=="call":return symbol(e.value)+"("+", ".join(a)+")"
+        raise SkellLangError("unsupported ordered four-lane operation")
+    lines=[FOUR_PREAMBLE]
+    for f in module.functions:
+        if f.result!="number" or any(t!="number" for _,t in f.inputs):
+            raise SkellLangError("four-lane kernel requires numeric inputs and output")
+        args=", ".join("[[maybe_unused]] V "+symbol(k) for k,_ in f.inputs)
+        lines.append("inline V "+symbol(f.name)+"("+args+") noexcept {")
+        for k,e in f.locals:lines.append("    [[maybe_unused]] const V "+symbol(k)+" = "+expr(e)+";")
         lines.extend(["    return "+expr(f.returns)+";","}"])
     return "\n".join(lines+["}",""])
