@@ -232,7 +232,7 @@
     {
       "word": "ru",
       "pronunciation": "roo",
-      "pos": "verb",
+      "pos": "verb / proper name",
       "meaning": "move forward or proceed",
       "status": "proposed",
       "source": null,
@@ -240,7 +240,17 @@
       "technical": "movement",
       "credit": "Skellenese R1 draft",
       "revision": "2026-12-12",
-      "proposed_extended_meaning": "Move into a new form of oneself; evolve or become anew."
+      "proposed_extended_meaning": "Move into a new form of oneself; evolve or become anew.",
+      "senses": [
+        {
+          "register": "grammar",
+          "meaning": "move forward or proceed"
+        },
+        {
+          "register": "artist address",
+          "meaning": "Ru, personal name"
+        }
+      ]
     },
     {
       "word": "luma",
@@ -893,7 +903,72 @@
       "aliases": [],
       "credit": "Skellenese R4 draft",
       "revision": "2026-12-12"
+    },
+    {
+      "word": "skellyvision",
+      "pronunciation": "skell-ee-vizh-un",
+      "pos": "noun",
+      "meaning": "Creative vision; perceiving possibilities and expressing them through art.",
+      "example": "Skellyvision reveals another path.",
+      "technical": "creative direction",
+      "status": "proposed",
+      "source": null,
+      "credit": "Skellenese R8 draft; artist-reported motif, original fictional definition",
+      "revision": "2026-12-12",
+      "aliases": []
+    },
+    {
+      "word": "skellyrich",
+      "pronunciation": "skell-ee-rich",
+      "pos": "adjective",
+      "meaning": "Creative abundance and resources that can support one's people.",
+      "example": "Skellyrich in ideas.",
+      "technical": "prosperity",
+      "status": "proposed",
+      "source": null,
+      "credit": "Skellenese R8 draft; artist-reported motif, original fictional definition",
+      "revision": "2026-12-12",
+      "aliases": []
+    },
+    {
+      "word": "vampy",
+      "pronunciation": "vam-pee",
+      "pos": "noun",
+      "meaning": "A nocturnal fictional person; a companion in cultural usage.",
+      "example": "A vampy travels beside a skell.",
+      "technical": "fictional identity",
+      "status": "proposed",
+      "source": null,
+      "credit": "Skellenese R8 draft; artist-reported motif, original fictional definition",
+      "revision": "2026-12-12",
+      "aliases": []
+    },
+    {
+      "word": "livingdead",
+      "pronunciation": "liv-ing-ded",
+      "pos": "noun",
+      "meaning": "The fictional voluntary alliance of distinct peoples who protect memory and freedom.",
+      "example": "The Living Dead reunite.",
+      "technical": "faction",
+      "status": "proposed",
+      "source": null,
+      "credit": "Skellenese R8 draft; artist-reported motif, original fictional definition",
+      "revision": "2026-12-12",
+      "aliases": []
+    },
+    {
+      "word": "graveyard",
+      "pronunciation": "grayv-yard",
+      "pos": "noun",
+      "meaning": "In fiction, a contested sanctuary and archive of names and memories.",
+      "example": "The Graveyard preserves an echo.",
+      "technical": "location",
+      "status": "proposed",
+      "source": null,
+      "credit": "Skellenese R8 draft; artist-reported motif, original fictional definition",
+      "revision": "2026-12-12",
+      "aliases": []
     }
   ],
-  "revision": "R4"
+  "revision": "R8-draft"
 }

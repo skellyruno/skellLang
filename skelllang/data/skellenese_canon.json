@@ -150,7 +150,7 @@
     "security": "Glyphs are public cultural notation, not encryption. Existing SkellCipher authenticated source protection is separate.",
     "membership": "Voluntary participation, freedom to disagree or leave; no loyalty tests, hierarchy of human worth, or required spiritual beliefs."
   },
-  "revision": "R7-draft",
+  "revision": "R8-draft",
   "mythology": {
     "status": "original fiction",
     "character": {
@@ -230,7 +230,8 @@
         "word": "ru",
         "role": "everyday action",
         "meaning": "Move forward; proposed extended sense: evolve/become anew.",
-        "translation_compatibility": "Existing literal translation retained."
+        "translation_compatibility": "Existing literal translation retained.",
+        "proper_name": "Ru is also an artist-reported personal name; the grammatical verb retains its original meaning."
       },
       {
         "word": "runa",
@@ -596,7 +597,10 @@
         "The Great Silence remains unexplained.",
         "The fate of the missing Runos remains unknown.",
         "Runo is a personal or historical identity, not a combat rank.",
-        "Ru literally means move forward; philosophical evolution is an additional proposed reading."
+        "Ru literally means move forward; philosophical evolution is an additional proposed reading.",
+        "The Living Dead is an original fictional alliance, not a portrayal of an actual collective or its members.",
+        "The Graveyard is a fictional contested sanctuary and archive, not a portrayal of real rivals.",
+        "Awakening is voluntary; becoming Skelly is not contingent on dying or joining an organization."
       ],
       "era": "renaissance",
       "era_label": "New Era (a proposed name for the unfolding Age of Runa, not a sixth historical age)"
@@ -632,6 +636,24 @@
         "name": "Skellyville",
         "kind": "legendary destination",
         "description": "The promised city of refuge and abundance. Some believe it is a place, others a way of living, others something that must be built. No answer is canonical yet."
+      },
+      {
+        "id": "graveyard",
+        "name": "The Graveyard",
+        "kind": "contested sanctuary",
+        "description": "An archive of names, letters, and unfinished lives. Its custodianship is disputed. The protagonists seek to make it a refuge, not rule it by coercion."
+      },
+      {
+        "id": "pyramid-archives",
+        "name": "The Pyramid Archives",
+        "kind": "ancient repository",
+        "description": "Original fictional monuments where wrapped guardians preserve inscriptions, memory-runes and lost teachings."
+      },
+      {
+        "id": "sealed-vaults",
+        "name": "The Sealed Vaults",
+        "kind": "fictional prison complex",
+        "description": "A place in the fictional world where some Zombies and Vampys are held against their will. Liberation requires knowledge, consent, and safe passage."
       }
     ],
     "groups": [
@@ -659,6 +681,31 @@
         "id": "necromancers",
         "name": "Necromancers",
         "role": "Fictional practitioners who study Echoes, reconstruct temporary forms and seek the lost. Permanent restoration remains mysterious; real-world spiritual practices are not gameplay instructions."
+      },
+      {
+        "id": "living-dead",
+        "name": "The Living Dead",
+        "role": "A voluntary alliance of distinct peoples who preserve memory, protect the vulnerable and aid the imprisoned."
+      },
+      {
+        "id": "open-gate",
+        "name": "The Open Gate",
+        "role": "A historical philosophical school defending voluntary awakening and preservation of identity."
+      },
+      {
+        "id": "hollow-crown",
+        "name": "The Hollow Crown",
+        "role": "A fictional authoritarian splinter school that sought uniformity through forced transformation. Its possible role in the Great Silence remains unresolved."
+      },
+      {
+        "id": "keepers",
+        "name": "The Keepers",
+        "role": "Fictional custodians who became jailers; some claim safety requires confinement, others question the institution."
+      },
+      {
+        "id": "gilded-order",
+        "name": "The Gilded Order",
+        "role": "A fictional rival school that hoards recovered wealth and Relics, in contrast to the New Midas."
       }
     ],
     "music_motifs": [
@@ -670,7 +717,7 @@
       },
       {
         "title": "New Midas",
-        "motif": "Transforming scarcity into usefulness without mistaking gold for value",
+        "motif": "Transformation, prosperity, loyalty and the tension between success and harmful habits; a fictional school of useful craft, not unlimited wealth.",
         "group": "new-midas",
         "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
       },
@@ -682,7 +729,7 @@
       },
       {
         "title": "Luh Ru",
-        "motif": "A proposed poetic reading: affection for the journey and for becoming",
+        "motif": "Artist-confirmed use of Ru as a personal name. Affectionate address; any journey interpretation is a proposed future literary double meaning.",
         "group": null,
         "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
       },
@@ -757,7 +804,9 @@
       "resources": [
         {
           "id": "marrow",
-          "meaning": "Available magical energy; replenishable through rest and ordinary recovery in the game."
+          "meaning": "Available magical energy; replenishable through rest and ordinary recovery in the game.",
+          "display_name": "Pulse",
+          "legacy_id_note": "marrow retained as the R7 prototype field for compatibility; Pulse is the new proposed display name."
         },
         {
           "id": "resonance",
@@ -772,37 +821,44 @@
         {
           "id": "fleshbound",
           "name": "Fleshbound",
-          "meaning": "Learn attention, movement, breath and ordinary tools."
+          "meaning": "Learn attention, movement, breath and ordinary tools.",
+          "proposed_display_name": "The Awakening"
         },
         {
           "id": "bone-awake",
           "name": "Bone Awake",
-          "meaning": "Sense structure and establish a stable inner rhythm."
+          "meaning": "Sense structure and establish a stable inner rhythm.",
+          "proposed_display_name": "Lock-In"
         },
         {
           "id": "marrowforged",
           "name": "Marrowforged",
-          "meaning": "Store and deliberately release energy; learn basic transformation."
+          "meaning": "Store and deliberately release energy; learn basic transformation.",
+          "proposed_display_name": "Resonant"
         },
         {
           "id": "runeweaver",
           "name": "Runeweaver",
-          "meaning": "Read and combine learned signs; reconstruct temporary Echo forms."
+          "meaning": "Read and combine learned signs; reconstruct temporary Echo forms.",
+          "proposed_display_name": "Runeir"
         },
         {
           "id": "veilwalker",
           "name": "Veilwalker",
-          "meaning": "Navigate unstable fictional passages while maintaining an identity Anchor."
+          "meaning": "Navigate unstable fictional passages while maintaining an identity Anchor.",
+          "proposed_display_name": "Ghostwalker"
         },
         {
           "id": "returnbound",
           "name": "Returnbound",
-          "meaning": "Guide others through recovered passages without erasing their distinct names."
+          "meaning": "Guide others through recovered passages without erasing their distinct names.",
+          "proposed_display_name": "Ascendant"
         },
         {
           "id": "eraweaver",
           "name": "Eraweaver",
-          "meaning": "Coordinate many arts and rebuild lasting institutions; not omnipotence or immortality."
+          "meaning": "Coordinate many arts and rebuild lasting institutions; not omnipotence or immortality.",
+          "proposed_display_name": "Eraforger"
         }
       ],
       "laws": [
@@ -811,7 +867,8 @@
         "Preserve another person's distinct identity; an Echo is not proof that someone has returned.",
         "Recovery is part of cultivation; no bodily death, self-injury or real occult practice required.",
         "Rank measures fictional learned ability, not human worth. Noncombat roles can reach mastery.",
-        "No paid relic or plugin license confers gameplay power."
+        "No paid relic or plugin license confers gameplay power.",
+        "A liberated character keeps their own allegiance and chooses their next destination."
       ],
       "techniques": [
         {
@@ -905,13 +962,82 @@
       "Journey through the Long Road and trade knowledge rather than buying power.",
       "Recover inscriptions and memory-runes in Underground, then verify them against the Codex.",
       "Learn from different schools; no exclusive bloodline requirement.",
-      "Seek the lost Runos, without automatically revealing the First Returned's mystery."
+      "Seek the lost Runos, without automatically revealing the First Returned's mystery.",
+      "Help captives reach a safe refuge without requiring them to join any faction.",
+      "Unlock letters, music fragments and relic lore through exploration; voluntary disclosure only."
     ],
     "integration": {
       "canonical_registry": "SkellLang skellenese_canon.json",
       "consumer_policy": "Optional story data only; existing 22-plugin relic_network stays unchanged.",
-      "manuscript": "One authoritative manuscript; historical editions remain untouched. New narrative material is draft, not yet incorporated into the PDF.",
-      "production": "No game, plugin, website or music publication changed."
-    }
+      "manuscript": "One authoritative manuscript; historical editions remain untouched. R8 original fictional material has not yet been incorporated into the PDF.",
+      "production": "No game, plugin, website or music publication changed.",
+      "privacy": "No private lyrics, unreleased release plans, real group disputes, or personal details in the public registry. Fictional names and motifs are not real-world accusations."
+    },
+    "peoples": [
+      {
+        "id": "skellies",
+        "name": "Skellies",
+        "meaning": "Voluntary awakened identity; any origin may become Skelly."
+      },
+      {
+        "id": "zombies",
+        "name": "Zombies",
+        "meaning": "People caught between forms; retain identity, agency and individual relationships."
+      },
+      {
+        "id": "vampys",
+        "name": "Vampys",
+        "meaning": "Nocturnal people with varied lives and abilities; not inherently hostile."
+      },
+      {
+        "id": "mummies",
+        "name": "Mummies",
+        "meaning": "Wrapped guardians whose inscribed layers preserve distinct memories and arts."
+      },
+      {
+        "id": "ghosts",
+        "name": "Ghosts",
+        "meaning": "Travelers or Echoes between fictional realms; disappearance alone does not prove loss of identity."
+      },
+      {
+        "id": "runos",
+        "name": "Runos",
+        "meaning": "The Returned or missing individuals; not a species or rank."
+      }
+    ],
+    "story_arcs": [
+      {
+        "id": "letters",
+        "name": "Letters from the Grave",
+        "meaning": "A fictional correspondence archive of messages to absent people, preserved in the Graveyard. Authenticity of individual letters can be uncertain."
+      },
+      {
+        "id": "waltz",
+        "name": "The Ethereal Waltz",
+        "meaning": "A ceremonial rhythm and technique linking Pulse, Resonance and Anchor; the Skeleton King learns to move with others rather than command them."
+      },
+      {
+        "id": "return",
+        "name": "The Return",
+        "meaning": "A disappearing traveler returns with new knowledge, not a guarantee of victory. The road includes recovery and renewed direction."
+      },
+      {
+        "id": "liberation",
+        "name": "Free the Living Dead",
+        "meaning": "Locate captives and help willing individuals reach a safe refuge; none becomes a follower by default."
+      },
+      {
+        "id": "closet",
+        "name": "The Unsealed Closet",
+        "meaning": "A fictional archive metaphor: facing the parts of one's history previously concealed. Each person chooses what to reveal."
+      }
+    ],
+    "principles": [
+      "Teach independent creators rather than demand followers.",
+      "Being Skelly is a voluntary cultural identity, not a condition of human worth.",
+      "Reveal one's own story by choice; do not demand other people's secrets.",
+      "Recovery, help, rest and returning to the road are forms of progress.",
+      "The Graveyard belongs to the living memory of its people, not a ruler's ego."
+    ]
   }
 }

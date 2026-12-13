@@ -13,7 +13,7 @@ class SkelleneseTests(unittest.TestCase):
         self.assertEqual(v["schema"],"skellenese-lexicon-1")
         keys=[x["word"] for x in v["entries"]]
         self.assertEqual(len(keys),len(set(keys)))
-        self.assertEqual(len(keys),61)
+        self.assertEqual(len(keys),66)
         for entry in v["entries"]:
             if entry["status"] not in ("proposed","owner-approved"):
                 self.assertIn(entry["source"],v["sources"])
@@ -103,3 +103,8 @@ class SkelleneseTests(unittest.TestCase):
         self.assertEqual(translate("Skell va ru."),"I will move forward.")
         self.assertEqual(translate("Skell va runer."),"I will renew myself.")
         with self.assertRaises(SkellLangError): translate("Skell va runeir.")
+
+    def test_r8_ru_name_and_verb(self):
+        self.assertEqual(lookup("Ru")["pos"],"verb / proper name")
+        self.assertEqual(translate("Skell va ru."),"I will move forward.")
+        self.assertEqual(lookup("skellyvision")["status"],"proposed")

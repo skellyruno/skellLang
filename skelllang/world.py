@@ -26,6 +26,11 @@ class Cultivator:
             raise SkellLangError("fictional character values out of bounds")
 
     @property
+    def pulse(self):
+        """R8 display name; retain legacy R7 field for compatibility."""
+        return self.marrow
+
+    @property
     def level(self):
         return self.realm*9+self.step
 
@@ -60,3 +65,25 @@ def spend_for_technique(state,technique_id,story_gate=False):
 def rest(state):
     """Draft safe recovery between encounters; never changes progression."""
     return replace(state,marrow=100,resonance=100,anchor=100)
+
+@dataclass(frozen=True)
+class Rescue:
+    """A small reference state machine; no actual game or NPC persistence."""
+    discovered: bool = False
+    passage_open: bool = False
+    consent: bool = False
+    at_refuge: bool = False
+
+    def __post_init__(self):
+        if any(type(v) is not bool for v in (self.discovered,self.passage_open,self.consent,self.at_refuge)):
+            raise SkellLangError("rescue state must use boolean flags")
+        if (self.passage_open or self.consent) and not self.discovered:
+            raise SkellLangError("discover the person first")
+        if self.at_refuge and not (self.discovered and self.passage_open and self.consent):
+            raise SkellLangError("refuge requires a safe route and consent")
+
+def reach_refuge(state):
+    """No involuntary transport or implicit faction membership."""
+    if not (state.discovered and state.passage_open and state.consent):
+        raise SkellLangError("discovery, a safe route and consent are required")
+    return replace(state,at_refuge=True)
