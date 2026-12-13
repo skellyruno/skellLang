@@ -272,3 +272,21 @@ add_test(NAME SkellMagicDispatchSmoke COMMAND SkellMagicDispatchSmoke)
 
 add_test(NAME CodexAppDriver COMMAND "${Python3_EXECUTABLE}" "${root}/tests/native/check_app.py" "${root}" "${CMAKE_COMMAND}")
 set_tests_properties(CodexAppDriver PROPERTIES TIMEOUT 420)
+
+# Optional local cross-language diagnostic; no downloads. All four kernels
+# execute the same 4096-sample dataset, 128 repetitions, three timed trials.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+  find_program(SKELLY_RUSTC rustc)
+  find_program(SKELLY_NODE node)
+  if(SKELLY_RUSTC AND SKELLY_NODE)
+    add_executable(SkellMagicCrossLanguageKernel magic_crosslang.cpp)
+    target_link_libraries(SkellMagicCrossLanguageKernel PRIVATE SkellMagicAuto)
+    target_compile_options(SkellMagicCrossLanguageKernel PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-fast-math -ffp-contract=off)
+    add_test(NAME SkellMagicCrossLanguage COMMAND "${Python3_EXECUTABLE}"
+      "${root}/tests/native/check_magic_crosslang.py" $<TARGET_FILE:SkellMagicCrossLanguageKernel>
+      "${root}" "${SKELLY_RUSTC}" "${SKELLY_NODE}")
+    set_tests_properties(SkellMagicCrossLanguage PROPERTIES TIMEOUT 360)
+  else()
+    message(STATUS "Cross-language diagnostic omitted: installed rustc and node required")
+  endif()
+endif()
