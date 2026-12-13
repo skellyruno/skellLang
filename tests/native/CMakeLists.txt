@@ -365,3 +365,27 @@ endif()
 add_executable(SkellMagicPreparedDispatchSmoke magic_prepared_dispatch_smoke.cpp)
 target_link_libraries(SkellMagicPreparedDispatchSmoke PRIVATE SkellMagicAuto)
 add_test(NAME SkellMagicPreparedDispatchSmoke COMMAND SkellMagicPreparedDispatchSmoke)
+
+set(ordered32 "${CMAKE_CURRENT_BINARY_DIR}/OrderedF32.hpp")
+set(ordered64 "${CMAKE_CURRENT_BINARY_DIR}/OrderedF64.hpp")
+foreach(precision f32 f64)
+  if(precision STREQUAL "f32")
+    set(output "${ordered32}")
+  else()
+    set(output "${ordered64}")
+  endif()
+  add_custom_command(OUTPUT "${output}"
+    COMMAND "${CMAKE_COMMAND}" -E rm -f "${output}"
+    COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.rune "${root}/examples/OrderedKernel.skell" "${output}" --target kernel-${precision}
+    WORKING_DIRECTORY "${root}"
+    DEPENDS "${root}/examples/OrderedKernel.skell" "${root}/skelllang/rune.py" "${root}/skelllang/rune_kernel.py" "${root}/skelllang/rune_ir.py" VERBATIM)
+endforeach()
+add_executable(SkellOrderedKernelSmoke ordered_kernel_smoke.cpp "${ordered32}" "${ordered64}")
+target_include_directories(SkellOrderedKernelSmoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_features(SkellOrderedKernelSmoke PRIVATE cxx_std_17)
+if(MSVC)
+  target_compile_options(SkellOrderedKernelSmoke PRIVATE /W4 /WX /fp:strict)
+else()
+  target_compile_options(SkellOrderedKernelSmoke PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-fast-math -ffp-contract=off)
+endif()
+add_test(NAME SkellOrderedKernelSmoke COMMAND SkellOrderedKernelSmoke)
