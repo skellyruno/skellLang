@@ -28,3 +28,10 @@ class OrderedKernelTests(unittest.TestCase):
         self.assertIn(b"sk_state[rune_i] = sk_advance(sk_state[rune_i], sk_target[rune_i], sk_coefficient[rune_i])",code)
         self.assertIn(b"SKELLY_ARRAY_RESTRICT",code)
         self.assertEqual(code,compile_rune(S,"kernel-f32-array",False))
+
+    def test_uniform_last_backend(self):
+        code=compile_rune(S,"kernel-f32-array")
+        self.assertIn(b"sk_advance_array_uniform_last(",code)
+        self.assertIn(b"float sk_coefficient, std::size_t rune_count",code)
+        self.assertIn(b"sk_state[rune_i] = sk_advance(sk_state[rune_i], sk_target[rune_i], sk_coefficient);",code)
+        self.assertEqual(code,compile_rune(S,"kernel-f32-array",False))

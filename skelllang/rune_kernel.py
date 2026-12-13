@@ -132,4 +132,13 @@ def emit_array(module):
                   "    for(std::size_t rune_i=0;rune_i<rune_count;++rune_i)",
                   "        "+args[0]+"[rune_i] = "+symbol(name)+"("+", ".join(a+"[rune_i]" for a in args)+");",
                   "}"]
+        # Common DSP case: the last control is held for the entire block.
+        # Passing it by value avoids loading a duplicate coefficient array.
+        if len(args)>=2:
+            held=args[-1]
+            lines += ["// Last input is one scalar shared by every lane.",
+                      "inline void "+symbol(name)+"_array_uniform_last("+", ".join(params[:-1]+["float "+held,"std::size_t rune_count"])+") noexcept {",
+                      "    for(std::size_t rune_i=0;rune_i<rune_count;++rune_i)",
+                      "        "+args[0]+"[rune_i] = "+symbol(name)+"("+", ".join([a+"[rune_i]" for a in args[:-1]]+[held])+");",
+                      "}"]
     return "\n".join(lines+["}","#undef SKELLY_ARRAY_RESTRICT",""])

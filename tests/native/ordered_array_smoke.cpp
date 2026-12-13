@@ -8,7 +8,7 @@ int main(){
     std::array<float,263> a{},b{},c{},x{};
     std::uint32_t r=0x534b454cu;
     auto next=[&](){r=r*1664525u+1013904223u;return r;};
-    std::size_t compared=0;
+    std::size_t compared=0, uniformCompared=0;
     for(unsigned j=0;j<1024;++j){
         const auto n=std::size_t(j%257);
         const auto off=std::size_t(j%7);
@@ -23,7 +23,15 @@ int main(){
         skelly_kernel_f32_array::sk_advance_array(a.data()+off,b.data()+off,c.data()+off,n);
         if(std::memcmp(a.data(),x.data(),sizeof(a)))return 1;
         compared+=n;
+        // Test a held scalar coefficient, including signed zero and tails.
+        const float held=j%7==0 ? -0.f : c[off];
+        x=a;
+        for(std::size_t i=off;i<off+n;++i)x[i]=skelly_kernel_f32::sk_advance(x[i],b[i],held);
+        skelly_kernel_f32_array::sk_advance_array_uniform_last(a.data()+off,b.data()+off,held,n);
+        if(std::memcmp(a.data(),x.data(),sizeof(a)))return 2;
+        uniformCompared+=n;
     }
     skelly_kernel_f32_array::sk_advance_array(nullptr,nullptr,nullptr,0);
-    std::printf("PASS: %zu ordered array updates; untouched tails and offsets\n",compared);
+    skelly_kernel_f32_array::sk_advance_array_uniform_last(nullptr,nullptr,-0.f,0);
+    std::printf("PASS: %zu ordered array and %zu uniform-control updates; untouched tails and offsets\n",compared,uniformCompared);
 }
