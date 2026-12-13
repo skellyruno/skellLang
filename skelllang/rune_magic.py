@@ -156,8 +156,8 @@ def emit_prepared(f,plan):
             var="inv_"+str(i)
             lines.append("        const float "+var+" = "+calc(op,[inv[j] for j in args],"S")+";")
             inv[i]=var
-    for j in sorted(needed):
-        name="scalar_"+str(j)+"_"
+    for slot,j in enumerate(sorted(needed),1):
+        name="scalar_["+str(slot)+"]"
         value=inv[j] if nodes[result][3] else "S::clean("+inv[j]+")"
         lines.append("        "+name+" = "+value+";")
         scalar[j]=name
@@ -166,9 +166,9 @@ def emit_prepared(f,plan):
         name="vector_"+str(j)+"_"
         lines.append("        "+name+" = O::splat("+scalar[j]+");")
         vec[j]=name
-    lines+=["#endif","        ready_=true; return true;","    }",
+    lines+=["#endif","        scalar_[0]=1.f; return true;","    }",
             "    bool process(float* samples,std::size_t frames) const noexcept {",
-            "        if (!ready_ || (!samples && frames)) return false;",
+            "        if (scalar_[0]==0.f || (!samples && frames)) return false;",
             "        std::size_t i=0;",
             "#if SKELLY_MAGIC_LANES > 1",
             "        for(;frames-i>=lanes;i+=lanes){"]
@@ -193,11 +193,12 @@ def emit_prepared(f,plan):
     out=scalar[result]
     if nodes[result][3]:out="S::clean("+out+")"
     lines+=["            samples[i]="+out+";","        }","        return true;","    }","private:",
-            "    bool ready_=false;"]
-    for j in sorted(needed):lines.append("    float scalar_"+str(j)+"_=0.f;")
-    lines.append("#if SKELLY_MAGIC_LANES > 1")
+            "#if SKELLY_MAGIC_LANES > 1"]
     for j in sorted(needed):lines.append("    O::V vector_"+str(j)+"_{};")
-    lines+=["#endif","};"]
+    # Store readiness and scalar constants in complete SIMD-width rows. No
+    # implicit alignment padding, no warning suppression, no heap storage.
+    count=len(needed)+1
+    lines+=["#endif",f"    float scalar_[(({count}+lanes-1)/lanes)*lanes]{{}};","};"]
     return lines
 
 def manifest(module):

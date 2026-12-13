@@ -88,7 +88,7 @@ awaken
         self.assertEqual(stats["invariant_operations"],2)
         self.assertEqual(stats["per_sample_operations"],2)
         code=compile_rune(s,"magic-f32").decode()
-        body=code[code.index("inline bool sk_demo"):]
+        body=code[code.index("inline bool sk_demo"):code.index("class Prepared_sk_demo")]
         self.assertEqual(body.count("S::mul("),2)
         self.assertLess(body.index("magic_inv_"),body.index("for(;frames"))
         self.assertEqual(body.count("O::mul("),1)
@@ -117,6 +117,6 @@ awaken
         self.assertIn("O::splat(",setup)
         self.assertNotIn("O::splat(",process)
         self.assertNotIn("const float inv_",process)
-        self.assertIn("if (!ready_",process)
+        self.assertIn("if (scalar_[0]==0.f",process)
         self.assertIn("class Prepared_sk_constant",code)
         self.assertNotIn("class Prepared_",emit(parse(source),scheduled=False))

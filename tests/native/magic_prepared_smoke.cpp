@@ -14,14 +14,17 @@
 using Clock=std::chrono::steady_clock;
 using Prepared=skelly_magic::Prepared_sk_color;
 using Kernel=bool(*)(void*,float*,std::size_t) noexcept;
-static bool reference(void*,float* p,std::size_t n) noexcept {
-    return skelly_magic_reference::sk_color(p,n,.875f,.0625f,.625f);
+struct Controls {float drive,bias,mix;};
+static bool reference(void* ctx,float* p,std::size_t n) noexcept {
+    const auto& c=*static_cast<const Controls*>(ctx);
+    return skelly_magic_reference::sk_color(p,n,c.drive,c.bias,c.mix);
 }
 static bool prepared(void* ctx,float* p,std::size_t n) noexcept {
     return static_cast<Prepared*>(ctx)->process(p,n);
 }
-static bool current(void*,float* p,std::size_t n) noexcept {
-    return skelly_magic::sk_color(p,n,.875f,.0625f,.625f);
+static bool current(void* ctx,float* p,std::size_t n) noexcept {
+    const auto& c=*static_cast<const Controls*>(ctx);
+    return skelly_magic::sk_color(p,n,c.drive,c.bias,c.mix);
 }
 struct Result{double ns;std::uint32_t hash;};
 static Result batch(Kernel kernel,void* ctx,std::vector<float>& out,const std::vector<float>& input,std::size_t n){
@@ -69,12 +72,13 @@ int main(){
            std::memcmp(a.data(),b.data(),sizeof(a)))return 8;
         compared+=2*a.size();
     }
-    if(!p.configure(.875f,.0625f,.625f))return 9;
+    Controls controls{.75f+float(next()%128u)/1024.f,.0625f,.625f};
+    if(!p.configure(controls.drive,controls.bias,controls.mix))return 9;
     for(std::size_t n:{16u,32u,64u,128u,256u,4096u}){
         std::vector<float> input(n*512),out(input.size());
         for(std::size_t i=0;i<input.size();++i)input[i]=float(int(i%127)-63)/64.f;
         Kernel kernels[]{reference,current,prepared};
-        void* contexts[]{nullptr,nullptr,&p};
+        void* contexts[]{&controls,&controls,&p};
         std::array<std::array<double,7>,3> times{};
         // Warm all variants, then rotate trial order to reduce scheduling bias.
         for(int k=0;k<3;++k)if(batch(kernels[k],contexts[k],out,input,n).ns<=0)return 10;
