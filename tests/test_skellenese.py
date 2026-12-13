@@ -87,3 +87,19 @@ class SkelleneseTests(unittest.TestCase):
         self.assertEqual(canon()["mythology"]["mystery"]["name"],"The Search for the Runos")
         for bad in ("Nem wit skell.", "Skell wit runo va runer.", "Skell va seek.", "Skell va seek mi bone.", "Skell va runer mi runo."):
             with self.assertRaises(SkellLangError): translate(bad)
+
+    def test_r5_relic_network_and_word_family(self):
+        from skelllang.glyphs import SEALS
+        c=canon()
+        network=c["relic_network"]
+        self.assertEqual(network["status"],"draft")
+        ids=[x["id"] for x in network["relics"]]
+        self.assertEqual(len(ids),len(set(ids)))
+        self.assertTrue(all(x["seal"] in SEALS and x["asset_status"]=="not inspected" and x["status"]=="proposed" for x in network["relics"]))
+        channels=[x["id"] for x in network["channels"]]
+        self.assertEqual(len(channels),len(set(channels)))
+        self.assertTrue({"music","plugins","websites","underground","book","motion","language"} <= set(channels))
+        self.assertEqual(c["word_family"]["root"],"ru")
+        self.assertEqual(translate("Skell va ru."),"I will move forward.")
+        self.assertEqual(translate("Skell va runer."),"I will renew myself.")
+        with self.assertRaises(SkellLangError): translate("Skell va runeir.")

@@ -145,12 +145,12 @@
     }
   ],
   "policy": {
-    "glyphs": "Draft versioned Skell glyph alphabet and six semantic seals; no existing product glyph assets changed.",
+    "glyphs": "36 draft alphabet signs and seven semantic seals. Existing product glyph assets require inspection before any mapping is approved.",
     "catalog": "Themes are creative readings of song titles except when evidence explicitly identifies a track description; no lyrics copied.",
     "security": "Glyphs are public cultural notation, not encryption. Existing SkellCipher authenticated source protection is separate.",
     "membership": "Voluntary participation, freedom to disagree or leave; no loyalty tests, hierarchy of human worth, or required spiritual beliefs."
   },
-  "revision": "R4",
+  "revision": "R5-draft",
   "mythology": {
     "status": "original fiction",
     "character": {
@@ -221,5 +221,150 @@
       "id": "ceremonial",
       "description": "Runa names renewal; Runo is one or a Returned person; the First Runo is a fictional title."
     }
-  ]
+  ],
+  "word_family": {
+    "status": "artist discussion; proposed, not finalized",
+    "root": "ru",
+    "members": [
+      {
+        "word": "ru",
+        "role": "everyday action",
+        "meaning": "Move forward; proposed extended sense: evolve/become anew.",
+        "translation_compatibility": "Existing literal translation retained."
+      },
+      {
+        "word": "runa",
+        "role": "concept",
+        "meaning": "Renewal."
+      },
+      {
+        "word": "runo",
+        "role": "individual",
+        "meaning": "One; a Returned person."
+      },
+      {
+        "word": "runos",
+        "role": "collective",
+        "meaning": "The Returned or those sought."
+      },
+      {
+        "word": "rune",
+        "role": "written sign",
+        "meaning": "Preserves identity or knowledge in fiction."
+      },
+      {
+        "word": "runeir",
+        "role": "ceremonial word candidate",
+        "meaning": "Profound renewal, with one's memory and identity carried forward.",
+        "pronunciation_status": "not settled"
+      }
+    ],
+    "legacy": "Runer, Runa, Rena remain accepted in the existing translator. Runeir is not yet a new grammar keyword."
+  },
+  "relic_network": {
+    "schema": "skell-relic-network-1",
+    "status": "draft",
+    "principle": "One lore registry, separate from actual DSP, licensing, artwork and gameplay state.",
+    "story": "Artifacts preserve fragments of the vanished Skellyrunos' knowledge. Each artifact records a fragment of the search; no artifact proves an answer to the central mystery.",
+    "channels": [
+      {
+        "id": "music",
+        "role": "Echoes",
+        "experience": "Songs and albums carry emotional testimony or clues; title interpretations are proposals, not retroactive claims about lyrics."
+      },
+      {
+        "id": "plugins",
+        "role": "Relics",
+        "experience": "Sound tools embody the recovered knowledge; existing DSP and approved rune art are unchanged."
+      },
+      {
+        "id": "websites",
+        "role": "Gates",
+        "experience": "The public archive links inscriptions, translations and optional story discoveries."
+      },
+      {
+        "id": "underground",
+        "role": "Expedition",
+        "experience": "Players explore ruins and collect fictional fragments; clues are discoverable without purchasing plugins."
+      },
+      {
+        "id": "book",
+        "role": "Chronicle",
+        "experience": "Separates original philosophical essays from the fictional narrative and in-world unreliable accounts."
+      },
+      {
+        "id": "motion",
+        "role": "Visions",
+        "experience": "Cinematic motifs and music videos reveal clues, without substituting generated art for actual product screenshots."
+      },
+      {
+        "id": "language",
+        "role": "Codex",
+        "experience": "Skellenese interprets inscriptions; SkellLang preserves technical names and grammar independently."
+      }
+    ],
+    "relics": [
+      {
+        "id": "skellay",
+        "name": "Skellay",
+        "seal": "echo",
+        "title": "The Last Echo",
+        "meaning": "Sound returns after its origin; memory across time.",
+        "status": "proposed",
+        "asset_status": "not inspected"
+      },
+      {
+        "id": "skell-spacer",
+        "name": "Skell Spacer",
+        "seal": "kultur",
+        "title": "The Space Between",
+        "meaning": "Independent voices coexist without obscuring each other.",
+        "status": "proposed",
+        "asset_status": "not inspected"
+      },
+      {
+        "id": "skellytune",
+        "name": "SkellyTune",
+        "seal": "soul",
+        "title": "The Voice Remains",
+        "meaning": "A voice retains its identity as it changes.",
+        "status": "proposed",
+        "asset_status": "not inspected"
+      },
+      {
+        "id": "skell-smile",
+        "name": "Skell Smile",
+        "seal": "runa",
+        "title": "The Ascension",
+        "meaning": "Tension and release symbolize a transition into a new form.",
+        "status": "proposed",
+        "asset_status": "not inspected"
+      },
+      {
+        "id": "skell-snap",
+        "name": "Skell Snap",
+        "seal": "bone",
+        "title": "The Binding",
+        "meaning": "Structure gives a changing signal a musical reference.",
+        "status": "proposed",
+        "asset_status": "not inspected"
+      },
+      {
+        "id": "skell-flang",
+        "name": "Skell Flang",
+        "seal": "echo",
+        "title": "The Parallel Trace",
+        "meaning": "A delayed trace moves alongside its origin.",
+        "status": "proposed",
+        "asset_status": "not inspected"
+      }
+    ],
+    "integration_rules": [
+      "Keep product controls, preset states, automation IDs, plugin class identities and audio unchanged.",
+      "Never call proposed seal artwork an existing plugin rune.",
+      "Use immutable story IDs, versioned meanings and accessible plain-text translations.",
+      "Lore is optional and never a license check or purchase requirement.",
+      "Keep the central mystery unresolved until artist approves revelations."
+    ]
+  }
 }
