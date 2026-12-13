@@ -136,10 +136,13 @@ def manifest(module):
                         "scalar_parameters":[k for k,_ in f.inputs[1:]],
                         "abi":"in-place-f32","nonfinite_input":"zero","nonfinite_output":"zero"})
     return json.dumps({"schema":"skelly-magic-ir-1","lane_widths":[1,4,8],
-                       "fp_contract":"no-contraction","exports":exports,
+                       "fp_contract":"no-contraction","schedule_policy":"reference-msvc-simd; scheduled-otherwise; bounded-fallback","exports":exports,
                        "module":asdict(module),"optimization":{k:plan_stats(schedule(module,k)) for k in module.exports}},indent=2,sort_keys=True,allow_nan=False)+"\n"
 
-def emit(module, *, scheduled=True):
+def emit(module, *, scheduled=None):
+    # Explicit True/False remains available for A/B regression tests.
+    # Default: use scheduled scalar; retain the established MSVC SIMD emitter
+    # until the measured short-block regression has been resolved.
     validate_module(module)
     lines=["// Generated Skell Magic: fused float32 block kernels",
            "#pragma once","#include <cmath>","#include <cstddef>","#include <limits>",
@@ -193,10 +196,13 @@ def emit(module, *, scheduled=True):
         lines.append("inline bool "+symbol(name)+"("+", ".join(args)+") noexcept {")
         invalid=["(!samples && frames)"]+["!std::isfinite("+k+")" for k in rest]
         lines+=["    if ("+" || ".join(invalid)+") return false;","    if (frames==0) return true;"]
-        plan=schedule(module,name) if scheduled else None
+        plan=schedule(module,name) if scheduled is not False else None
+        guarded=plan is not None and scheduled is None
         if plan is not None:
-            lines.extend(emit_scheduled(f,plan))
-            continue
+            if not guarded:
+                lines.extend(emit_scheduled(f,plan))
+                continue
+            lines+=["#if !defined(_MSC_VER) || SKELLY_MAGIC_LANES == 1",*emit_scheduled(f,plan)[:-1],"#else"]
         lines+=["    std::size_t i=0;","#if SKELLY_MAGIC_LANES > 1","    using O=detail::Simd;"]
         for j,k in enumerate(rest):lines.append(f"    const auto p{j}=O::splat({k});")
         vecargs=", ".join(["O::clean(O::load(samples+i))"]+[f"p{j}" for j in range(len(rest))])
@@ -206,5 +212,7 @@ def emit(module, *, scheduled=True):
                 "    using S=detail::Scalar;"]
         scalarargs=", ".join(["S::clean(samples[i])"]+rest)
         lines+=["    for(;i<frames;++i) samples[i]=S::clean(detail::impl_"+symbol(name)+"<S>("+scalarargs+"));",
-                "    return true;","}"]
+                "    return true;"]
+        if guarded:lines.append("#endif")
+        lines.append("}")
     return "\n".join(lines+["} // namespace skelly_magic","#undef SKELLY_MAGIC_LANES",""])

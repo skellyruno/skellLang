@@ -96,3 +96,11 @@ awaken
         # folded or merged with positive zero.
         z=s.replace("sample * gain + sample * gain","sample * 0.0 - sample * -0.0")
         self.assertIn("O::neg(",compile_rune(z,"magic-f32").decode())
+
+    def test_default_schedule_policy(self):
+        from skelllang.rune_magic import emit
+        from skelllang.rune_ir import parse
+        m=parse(SOURCE)
+        self.assertIn("#if !defined(_MSC_VER) || SKELLY_MAGIC_LANES == 1",emit(m))
+        self.assertNotIn("#if !defined(_MSC_VER) || SKELLY_MAGIC_LANES == 1",emit(m,scheduled=True))
+        self.assertNotIn("magic_v_",emit(m,scheduled=False))
