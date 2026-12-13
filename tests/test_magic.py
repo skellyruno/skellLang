@@ -43,3 +43,26 @@ class MagicTests(unittest.TestCase):
         blob=encrypt_source(SOURCE.encode(),"test",key)
         self.assertEqual(compile_encrypted_rune(blob,lambda _:key,"magic-f32"),compile_rune(SOURCE,"magic-f32"))
         with self.assertRaises(CipherError):compile_encrypted_rune(blob,lambda _:b"\x02"*32,"magic-f32")
+
+    def test_magic_abi_manifest(self):
+        import json
+        data=json.loads(compile_rune(SOURCE,"magic-ir"))
+        self.assertEqual(data["schema"],"skelly-magic-ir-1")
+        self.assertEqual(data["lane_widths"],[1,4,8])
+        self.assertEqual(data["exports"][0]["buffer"],"sample")
+        self.assertEqual(data["exports"][0]["scalar_parameters"],["drive","bias","mix"])
+        self.assertEqual(data["exports"][0]["nonfinite_output"],"zero")
+        self.assertIn(b"_mm256_mul_ps",compile_rune(SOURCE,"magic-f32"))
+        self.assertEqual(compile_rune(SOURCE,"magic-ir"),compile_rune(lower(SOURCE),"magic-ir"))
+        with self.assertRaises(SkellLangError):compile_rune(TRUTH,"magic-ir")
+
+    def test_normal_cap_identifier_is_preserved(self):
+        source="""skelly rune 2
+skell function check with cap as number yields number
+    skell return cap
+skell end
+reveal check
+awaken
+"""
+        self.assertIn(b"sk_cap",compile_rune(source,"cpp"))
+        with self.assertRaises(SkellLangError):compile_rune(source.replace("rune 2","rune 2 kult"),"cpp")

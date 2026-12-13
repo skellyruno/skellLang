@@ -158,13 +158,16 @@ def verify(module):
         require(isinstance(e,Expr) and e.kind in KINDS and depth<=64)
         args=e.args
         require(isinstance(args,tuple))
+        total=1
         if e.op=="const":
             require(not args and ((e.kind=="number" and type(e.value) is float and math.isfinite(e.value)) or
                                   (e.kind=="truth" and type(e.value) is bool)))
         elif e.op=="local":
             require(not args and isinstance(e.value,str) and scope.get(e.value)==e.kind)
         else:
-            for a in args: check(a,scope,depth+1)
+            for a in args:
+                total+=check(a,scope,depth+1)
+                require(total<=100000)
             kinds=tuple(a.kind for a in args)
             if e.op=="call":
                 require(isinstance(e.value,str) and e.value in known)
@@ -186,9 +189,9 @@ def verify(module):
                 elif e.op=="choose":
                     require(kinds==("truth",e.kind,e.kind))
                 else: require(False)
-        return 1+sum(work(a) for a in args)+(costs[e.value] if e.op=="call" else 0)
-    def work(e):
-        return 1+sum(work(a) for a in e.args)+(costs[e.value] if e.op=="call" else 0)
+        total+=costs[e.value] if e.op=="call" else 0
+        require(total<=100000)
+        return total
     for f in module.functions:
         require(isinstance(f,Function) and f.name not in known and f.result in KINDS and
                 len(f.inputs)<=8 and len(f.locals)<=32)

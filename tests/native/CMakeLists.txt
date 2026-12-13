@@ -213,3 +213,53 @@ foreach(target SkellMagicSmoke SkellMagicScalarSmoke)
 endforeach()
 add_dependencies(SkellMagicScalarSmoke SkellMagicSmoke)
 target_compile_definitions(SkellMagicScalarSmoke PRIVATE SKELLY_RUNE_SCALAR=1)
+
+# Compile and execute an AVX2 variant only on hosts whose CPU/OS and compiler
+# support it. Baseline remains SSE2/scalar; no global compiler flag changes.
+if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|i.86|x86)$")
+  include(CheckCXXSourceRuns)
+  set(saved_required_flags "${CMAKE_REQUIRED_FLAGS}")
+  if(MSVC)
+    set(magic_avx2_flag /arch:AVX2)
+  else()
+    set(magic_avx2_flag -mavx2)
+  endif()
+  set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} ${magic_avx2_flag}")
+  check_cxx_source_runs([=[
+#if !defined(__AVX2__)
+#error AVX2 macro not available
+#endif
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+int main(){
+#if defined(_MSC_VER)
+    int info[4]={}; __cpuid(info,0);
+    if(info[0]<7)return 1;
+    __cpuid(info,1);
+    if((info[2] & ((1<<27)|(1<<28)))!=((1<<27)|(1<<28)))return 1;
+    if((_xgetbv(0)&6)!=6)return 1;
+    __cpuidex(info,7,0);
+    return (info[1]&(1<<5))?0:1;
+#elif defined(__GNUC__) || defined(__clang__)
+    return __builtin_cpu_supports("avx2")?0:1;
+#else
+    return 1;
+#endif
+}
+]=] SKELLY_HOST_AVX2)
+  set(CMAKE_REQUIRED_FLAGS "${saved_required_flags}")
+  if(SKELLY_HOST_AVX2)
+    add_executable(SkellMagicAVX2Smoke magic_smoke.cpp "${magic}")
+    add_dependencies(SkellMagicAVX2Smoke SkellMagicSmoke)
+    target_compile_features(SkellMagicAVX2Smoke PRIVATE cxx_std_17)
+    target_include_directories(SkellMagicAVX2Smoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(SkellMagicAVX2Smoke PRIVATE SKELLY_EXPECT_AVX2=1)
+    if(MSVC)
+      target_compile_options(SkellMagicAVX2Smoke PRIVATE /W4 /WX /fp:strict ${magic_avx2_flag})
+    else()
+      target_compile_options(SkellMagicAVX2Smoke PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-fast-math -ffp-contract=off ${magic_avx2_flag})
+    endif()
+    add_test(NAME SkellMagicAVX2Smoke COMMAND SkellMagicAVX2Smoke)
+  endif()
+endif()

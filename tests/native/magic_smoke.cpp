@@ -23,7 +23,18 @@ static float shape(float s,float d,float b,float m) noexcept {
 static bool hand(float* p,std::size_t n,float d,float b,float m) noexcept {
     if((!p&&n)||!std::isfinite(d)||!std::isfinite(b)||!std::isfinite(m))return false;
     std::size_t i=0;
-#if TEST_SSE2 && !defined(SKELLY_RUNE_SCALAR)
+#if defined(__AVX2__) && !defined(SKELLY_RUNE_SCALAR)
+    const auto sign=_mm256_set1_ps(-0.f),limit=_mm256_set1_ps(std::numeric_limits<float>::max());
+    const auto drive=_mm256_set1_ps(d),bias=_mm256_set1_ps(b),mix=_mm256_set1_ps(m),q=_mm256_set1_ps(.25f);
+    for(;n-i>=8;i+=8){
+        const auto raw=_mm256_loadu_ps(p+i);
+        const auto s=_mm256_and_ps(raw,_mm256_cmp_ps(_mm256_andnot_ps(sign,raw),limit,_CMP_LE_OQ));
+        const auto x=_mm256_add_ps(_mm256_mul_ps(s,drive),bias);
+        const auto wet=_mm256_sub_ps(x,_mm256_mul_ps(_mm256_mul_ps(x,_mm256_andnot_ps(sign,x)),q));
+        const auto y=_mm256_add_ps(s,_mm256_mul_ps(mix,_mm256_sub_ps(wet,s)));
+        _mm256_storeu_ps(p+i,_mm256_and_ps(y,_mm256_cmp_ps(_mm256_andnot_ps(sign,y),limit,_CMP_LE_OQ)));
+    }
+#elif TEST_SSE2 && !defined(SKELLY_RUNE_SCALAR)
     const auto sign=_mm_set1_ps(-0.f),limit=_mm_set1_ps(std::numeric_limits<float>::max());
     const auto drive=_mm_set1_ps(d),bias=_mm_set1_ps(b),mix=_mm_set1_ps(m),q=_mm_set1_ps(.25f);
     for(;n-i>=4;i+=4){
@@ -61,6 +72,9 @@ static double bench(Kernel fn,const char* label){
     return checksum;
 }
 int main(){
+#ifdef SKELLY_EXPECT_AVX2
+    static_assert(skelly_magic::lanes==8);
+#endif
     std::array<float,1029> a{},b{},c{};
     std::uint32_t rng=0x534b454c;
     auto next=[&](){rng=rng*1664525u+1013904223u;return rng;};
@@ -77,5 +91,5 @@ int main(){
     if(!skelly_magic::sk_color(nullptr,0,1,0,1)||skelly_magic::sk_color(nullptr,1,1,0,1))return 4;
     const auto x=bench(skelly_magic::sk_color,"Magic generated fused"),y=bench(hand,"handwritten equivalent C++");
     if(!std::isfinite(x)||x!=y)return 5;
-    std::printf("PASS: 131712 sample cases; bitwise scalar/C++ parity; SSE2=%d\n",int(skelly_magic::accelerated));
+    std::printf("PASS: 131712 sample cases; bitwise scalar/C++ parity; lanes=%zu\n",skelly_magic::lanes);
 }
