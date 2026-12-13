@@ -361,3 +361,7 @@ if(SKELLY_HOST_AVX2)
   endif()
   add_test(NAME SkellMagicPreparedAVX2Smoke COMMAND SkellMagicPreparedAVX2Smoke)
 endif()
+
+add_executable(SkellMagicPreparedDispatchSmoke magic_prepared_dispatch_smoke.cpp)
+target_link_libraries(SkellMagicPreparedDispatchSmoke PRIVATE SkellMagicAuto)
+add_test(NAME SkellMagicPreparedDispatchSmoke COMMAND SkellMagicPreparedDispatchSmoke)

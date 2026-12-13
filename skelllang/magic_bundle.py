@@ -20,6 +20,7 @@ def compile_bundle(source):
     kernel=kernel.replace("} // namespace skelly_magic","} // namespace SKELLY_MAGIC_NAMESPACE")
     kernel=kernel.replace("#if !defined(SKELLY_RUNE_SCALAR) && defined(__AVX2__)","#if !defined(SKELLY_RUNE_SCALAR) && !defined(SKELLY_MAGIC_BASELINE) && defined(__AVX2__)")
     exports=[]
+    prepared=[]
     for key in m.exports:
         f=next(f for f in m.functions if f.name==key)
         name=symbol(key)
@@ -28,7 +29,8 @@ def compile_bundle(source):
         types=", ".join(["float*","std::size_t"]+["float"]*len(extra))
         values=", ".join(["samples","frames"]+extra)
         exports.append((name,args,types,values))
-    h=["#pragma once","#include <cstddef>","namespace skelly_magic_auto {",
+        if rune_magic.schedule(m,key) is not None:prepared.append((name,extra))
+    h=["#pragma once","#include <cstddef>","#include <memory>","namespace skelly_magic_auto {",
        "enum class Policy { automatic, baseline, scalar };",
        "enum class Architecture { scalar, sse2, avx2 };",
        "struct Plan final {","    Architecture architecture=Architecture::scalar;"]
@@ -36,10 +38,39 @@ def compile_bundle(source):
         h.append(f"    bool (*{name})({types}) noexcept=nullptr;")
     h+=["};","// Prepare off the audio callback; immutable Plan can be copied by value.",
         "Plan prepare(Policy policy=Policy::automatic) noexcept;",
-        "bool avx2Available() noexcept;","}",""]
+        "bool avx2Available() noexcept;",
+        "// Construction/destruction off-callback; caller synchronizes control changes.",
+        "template<class... Args> class PreparedHandle final {",
+        "    using Destroy=void(*)(void*) noexcept;",
+        "    using Configure=bool(*)(void*,Args...) noexcept;",
+        "    using Process=bool(*)(const void*,float*,std::size_t) noexcept;",
+        "    using Automated=bool(*)(void*,float*,std::size_t,Args...) noexcept;",
+        "public:",
+        "    PreparedHandle(Architecture arch,void* state,Destroy destroy,Configure config,Process process,Automated automated) noexcept",
+        "        : state_(state,destroy),config_(config),process_(process),automated_(automated),arch_(arch) {}",
+        "    PreparedHandle(PreparedHandle&&) noexcept=default;",
+        "    PreparedHandle& operator=(PreparedHandle&&) noexcept=default;",
+        "    PreparedHandle(const PreparedHandle&)=delete;",
+        "    PreparedHandle& operator=(const PreparedHandle&)=delete;",
+        "    explicit operator bool() const noexcept {return bool(state_);}",
+        "    Architecture architecture() const noexcept {return arch_;}",
+        "    bool configure(Args... args) noexcept {return state_ && config_(state_.get(),args...);}",
+        "    bool process(float* samples,std::size_t frames) const noexcept {return state_ && process_(state_.get(),samples,frames);}",
+        "    bool processAutomated(float* samples,std::size_t frames,Args... args) noexcept {",
+        "        return state_ && automated_(state_.get(),samples,frames,args...);",
+        "    }",
+        "private:",
+        "    std::unique_ptr<void,Destroy> state_;",
+        "    Configure config_; Process process_; Automated automated_;",
+        "    Architecture arch_;",
+        "};"]
+    for name,extra in prepared:
+        h+=["using Prepared_"+name+" = PreparedHandle<"+", ".join("float" for _ in extra)+">;",
+            "Prepared_"+name+" prepare_"+name+"(Policy policy=Policy::automatic) noexcept;"]
+    h+=["}",""]
     files={"kernel.hpp":kernel,"dispatch.hpp":"\n".join(h)}
     for arch in ("scalar","baseline","avx2"):
-        body=['#include "dispatch.hpp"']
+        body=['#include "dispatch.hpp"','#include <new>']
         if arch=="scalar":body+=["#define SKELLY_RUNE_SCALAR 1"]
         if arch=="baseline":body+=["#define SKELLY_MAGIC_BASELINE 1"]
         if arch=="avx2":body+=["#if !defined(__AVX2__)","#error AVX2 object must use an AVX2 compiler target","#endif"]
@@ -48,6 +79,25 @@ def compile_bundle(source):
             body+=["Architecture baselineArchitecture() noexcept { return skelly_magic_baseline::lanes==4?Architecture::sse2:Architecture::scalar; }"]
         for name,args,_,values in exports:
             body.append(f"bool {arch}_{name}({args}) noexcept {{ return skelly_magic_{arch}::{name}({values}); }}")
+        for name,extra in prepared:
+            cls="skelly_magic_"+arch+"::Prepared_"+name
+            params=", ".join("float "+k for k in extra)
+            args=", ".join(extra)
+            suffix=", "+params if params else ""
+            arch_value={"scalar":"Architecture::scalar","baseline":"baselineArchitecture()","avx2":"Architecture::avx2"}[arch]
+            body += [
+                "Prepared_"+name+" "+arch+"_prepare_"+name+"() noexcept {",
+                "    using State="+cls+";",
+                "    return {"+arch_value+",new(std::nothrow) State{},",
+                "        +[](void* p) noexcept {delete static_cast<State*>(p);},",
+                "        +[](void* p"+suffix+") noexcept {return static_cast<State*>(p)->configure("+args+");},",
+                "        +[](const void* p,float* samples,std::size_t frames) noexcept {return static_cast<const State*>(p)->process(samples,frames);},",
+                "        +[](void* p,float* samples,std::size_t frames"+suffix+") noexcept {",
+                "            if(!samples && frames)return false;",
+                "            auto* s=static_cast<State*>(p);",
+                "            return s->configure("+args+") && s->process(samples,frames);",
+                "        }};",
+                "}"]
         files[arch+".cpp"]="\n".join(body+["}",""])
     d=['#include "dispatch.hpp"',
        "#if defined(__AVX__) || defined(__AVX2__)","#error Compile dispatcher without AVX flags","#endif",
@@ -56,6 +106,7 @@ def compile_bundle(source):
     for arch in ("scalar","baseline","avx2"):
         if arch=="avx2":d.append("#ifdef SKELLY_MAGIC_HAS_AVX2")
         for name,args,_,_ in exports:d.append(f"bool {arch}_{name}({args}) noexcept;")
+        for name,_ in prepared:d.append("Prepared_"+name+" "+arch+"_prepare_"+name+"() noexcept;")
         if arch=="avx2":d.append("#endif")
     d+=["}","bool avx2Available() noexcept {","#ifndef SKELLY_MAGIC_HAS_AVX2","    return false;",
         "#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))",
@@ -73,7 +124,16 @@ def compile_bundle(source):
         "    if(policy==Policy::automatic && avx2Available()) return {Architecture::avx2, "+", ".join("avx2_"+x[0] for x in exports)+"};",
         "#endif",
         "    return {baselineArchitecture(), "+", ".join("baseline_"+x[0] for x in exports)+"};",
-        "}","}",""]
+        "}"]
+    for name,_ in prepared:
+        d += ["Prepared_"+name+" prepare_"+name+"(Policy policy) noexcept {",
+              "    using namespace detail;",
+              "    if(policy==Policy::scalar)return scalar_prepare_"+name+"();",
+              "#ifdef SKELLY_MAGIC_HAS_AVX2",
+              "    if(policy==Policy::automatic && avx2Available())return avx2_prepare_"+name+"();",
+              "#endif",
+              "    return baseline_prepare_"+name+"();","}"]
+    d+=["}",""]
     files["dispatch.cpp"]="\n".join(d)
     return files
 
