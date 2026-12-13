@@ -6,7 +6,13 @@ OPS={"add":"+","sub":"-","mul":"*","div":"/","eq":"==","ne":"!=",
 
 def emit(module):
     lines=["// Generated Skell Rune realtime; caller-owned output.",
-           "#pragma once","#include <cmath>","namespace skelly_rune_rt {","namespace detail {"]
+           "#pragma once","#include <cmath>","namespace skelly_rune_rt {","namespace detail {",
+           "inline double checked_div(double a, double b, bool& status) noexcept {",
+           "    if (b == 0.0) { status = false; return 0.0; }",
+           "    const double v = a / b;",
+           "    if (!std::isfinite(v)) { status = false; return 0.0; }",
+           "    return v;",
+           "}"]
     for f in module.functions:
         args=[TYPES[t]+" "+symbol(k) for k,t in f.inputs]
         lines.append("inline "+TYPES[f.result]+" impl_"+symbol(f.name)+"(bool& status"+
@@ -59,11 +65,13 @@ def emit(module):
                 if e.op=="root": fail_if(a[0]+" < 0.0",indent)
                 value=("std::abs" if e.op=="abs" else "std::sqrt")+"("+a[0]+")"
             else:
-                if e.op=="div": fail_if(a[1]+" == 0.0",indent)
-                value="("+a[0]+" "+OPS[e.op]+" "+a[1]+")"
+                if e.op=="div":
+                    value="checked_div("+", ".join(a)+", status)"
+                else:
+                    value="("+a[0]+" "+OPS[e.op]+" "+a[1]+")"
             put("const "+TYPES[e.kind]+" "+result+" = "+value+";",indent)
-            if e.op=="call": put("if (!status) return {};",indent)
-            if e.op in ("add","sub","mul","div","root"):
+            if e.op in ("call","div"): put("if (!status) return {};",indent)
+            if e.op in ("add","sub","mul","root"):
                 fail_if("!std::isfinite("+result+")",indent)
             return result
         for k,e in f.locals:

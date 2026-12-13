@@ -63,3 +63,10 @@ awaken
         self.assertFalse(opt.functions[0].returns.value)
         self.assertEqual(opt.functions[1].returns.op,"and")
         self.assertEqual(opt,optimize(opt))
+
+    def test_realtime_zero_division_uses_checked_helper(self):
+        source=Path(__file__).resolve().parents[1].joinpath("examples/RuneAudio.skell").read_text(encoding="utf-8")
+        for optimize in (False,True):
+            rt=compile_rune(source,"realtime",optimize).decode()
+            self.assertIn("checked_div(1.0, 0.0, status)",rt)
+            self.assertNotIn("1.0 / 0.0",rt)
