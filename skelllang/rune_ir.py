@@ -150,6 +150,69 @@ def parse(source):
     if active or not ended or not exports: fail("close functions, reveal at least one and awaken")
     return Module(tuple(funcs.values()),tuple(exports))
 
+def verify(module):
+    """Independently check the typed IR at the backend boundary."""
+    def require(ok):
+        if not ok: raise SkellLangError("invalid typed Rune IR")
+    require(isinstance(module,Module) and 1<=len(module.functions)<=32)
+    known={}
+    costs={}
+    def check(e,scope,depth=0):
+        require(isinstance(e,Expr) and e.kind in KINDS and depth<=64)
+        args=e.args
+        require(isinstance(args,tuple))
+        if e.op=="const":
+            require(not args and ((e.kind=="number" and type(e.value) is float and math.isfinite(e.value)) or
+                                  (e.kind=="truth" and type(e.value) is bool)))
+        elif e.op=="local":
+            require(not args and isinstance(e.value,str) and scope.get(e.value)==e.kind)
+        else:
+            for a in args: check(a,scope,depth+1)
+            kinds=tuple(a.kind for a in args)
+            if e.op=="call":
+                require(isinstance(e.value,str) and e.value in known)
+                target=known[e.value]
+                require(kinds==tuple(t for _,t in target.inputs) and e.kind==target.result)
+            else:
+                require(e.value is None)
+                if e.op in ("add","sub","mul","div"):
+                    require(kinds==("number","number") and e.kind=="number")
+                elif e.op in ("neg","abs","root"):
+                    require(kinds==("number",) and e.kind=="number")
+                elif e.op=="not":
+                    require(kinds==("truth",) and e.kind=="truth")
+                elif e.op in ("and","or"):
+                    require(len(args)>=2 and all(t=="truth" for t in kinds) and e.kind=="truth")
+                elif e.op in ("eq","ne","lt","le","gt","ge"):
+                    require(len(args)==2 and kinds[0]==kinds[1] and e.kind=="truth" and
+                            (kinds[0]=="number" or e.op in ("eq","ne")))
+                elif e.op=="choose":
+                    require(kinds==("truth",e.kind,e.kind))
+                else: require(False)
+        return 1+sum(work(a) for a in args)+(costs[e.value] if e.op=="call" else 0)
+    def work(e):
+        return 1+sum(work(a) for a in e.args)+(costs[e.value] if e.op=="call" else 0)
+    for f in module.functions:
+        require(isinstance(f,Function) and f.name not in known and f.result in KINDS and
+                len(f.inputs)<=8 and len(f.locals)<=32)
+        symbol(f.name)
+        scope={}
+        for key,kind in f.inputs:
+            symbol(key); require(key not in scope and kind in KINDS)
+            scope[key]=kind
+        total=0
+        for key,e in f.locals:
+            symbol(key); require(key not in scope)
+            total+=check(e,scope)
+            scope[key]=e.kind
+        total+=check(f.returns,scope)
+        require(f.returns.kind==f.result and total<=100000)
+        known[f.name]=f
+        costs[f.name]=total
+    require(bool(module.exports) and len(set(module.exports))==len(module.exports) and
+            all(k in known for k in module.exports))
+    return module
+
 def optimize(module):
     """Fold finite constants and statically selected branches; never erase traps."""
     def fold(e):
@@ -201,7 +264,7 @@ def emit_text(module,web):
         if e.op=="call": return symbol(e.value)+"("+", ".join(a)+")"
         if e.op=="choose": return "("+a[0]+" ? "+a[1]+" : "+a[2]+")"
         if e.op in ("and","or"): return "("+(" && " if e.op=="and" else " || ").join(a)+")"
-        if e.op in ("not","neg"): return "("+("!" if e.op=="not" else "-")+a[0]+")"
+        if e.op in ("not","neg"): return "("+("!" if e.op=="not" else "-")+"("+a[0]+"))"
         op={"add":"+","sub":"-","mul":"*","div":"/","eq":"===" if web else "==","ne":"!==" if web else "!=",
             "lt":"<","le":"<=","gt":">","ge":">="}.get(e.op)
         if e.op in ("abs","root"): return ("Math.abs" if web and e.op=="abs" else "std::abs" if e.op=="abs" else "rune_root")+"("+a[0]+")"

@@ -1,0 +1,18 @@
+skelly rune 2
+skell recipe gain with sample as number, level as number yields number
+    skell return sample * level
+skell end
+
+skell recipe mix with dry as number, wet as number, amount as number yields number
+    skell return dry + amount * (wet - dry)
+skell end
+
+skell recipe chain with sample as number, level as number yields number
+    skell let x = gain(sample, level)
+    skell return -abs(x) + 0.25
+skell end
+
+reveal gain
+reveal mix
+reveal chain
+awaken

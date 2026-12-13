@@ -190,6 +190,22 @@ def compile_encrypted_codex(blob: bytes, key_resolver: Callable[[str], bytes]) -
         raise CipherError("Authenticated Codex source failed validation; diagnostics withheld") from None
 
 
+def compile_encrypted_rune(blob: bytes, key_resolver: Callable[[str], bytes],
+                           target: str = "wasm") -> bytes:
+    """Authenticate first; generated code is sensitive, returned only in memory."""
+    raw = decrypt_source(blob, key_resolver)
+    from .rune import compile_rune
+    try:
+        return compile_rune(raw.decode("utf-8-sig"), target)
+    except Exception:
+        raise CipherError("Authenticated Rune source failed validation; diagnostics withheld") from None
+
+
+def compile_encrypted_rune_file(path: Path, key_resolver: Callable[[str], bytes],
+                                target: str = "wasm") -> bytes:
+    return compile_encrypted_rune(_read(path, ".skellenc", MAX_ENVELOPE), key_resolver, target)
+
+
 def compile_encrypted_talk(blob: bytes, key_resolver: Callable[[str], bytes]) -> str:
     raw = decrypt_source(blob, key_resolver)
     from .talk import compile_talk
@@ -258,6 +274,9 @@ def encrypt_file(source_path: Path, destination: Path, key_id: str,
         elif first in ("skelly codex 1", "skelly codex 2"):
             from .codex import compile_codex
             compile_codex(source)
+        elif first in ("skelly rune 1", "skelly rune 2"):
+            from .rune import compile_rune
+            compile_rune(source)
         elif first.split()[:2] == ["skelly", "talk"]:
             from .talk import compile_talk
             compile_talk(source)
