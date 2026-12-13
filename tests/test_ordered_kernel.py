@@ -35,3 +35,8 @@ class OrderedKernelTests(unittest.TestCase):
         self.assertIn(b"float sk_coefficient, std::size_t rune_count",code)
         self.assertIn(b"sk_state[rune_i] = sk_advance(sk_state[rune_i], sk_target[rune_i], sk_coefficient);",code)
         self.assertEqual(code,compile_rune(S,"kernel-f32-array",False))
+
+    def test_explicit_wide_backend(self):
+        code=compile_rune(S,"kernel-f32-array")
+        for token in (b"__AVX512F__",b"__AVX2__",b"_mm512_mul_ps",b"_mm256_mul_ps",b"sk_advance_array_wide(",b"sk_advance_array_wide_uniform_last(",b"rune_count-rune_i>=v::lanes"):
+            self.assertIn(token,code)

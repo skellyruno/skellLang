@@ -23,6 +23,10 @@ int main(){
         skelly_kernel_f32_array::sk_advance_array(a.data()+off,b.data()+off,c.data()+off,n);
         if(std::memcmp(a.data(),x.data(),sizeof(a)))return 1;
         compared+=n;
+        x=a;
+        for(std::size_t i=off;i<off+n;++i)x[i]=skelly_kernel_f32::sk_advance(x[i],b[i],c[i]);
+        skelly_kernel_f32_array::sk_advance_array_wide(a.data()+off,b.data()+off,c.data()+off,n);
+        if(std::memcmp(a.data(),x.data(),sizeof(a)))return 3;
         // Test a held scalar coefficient, including signed zero and tails.
         const float held=j%7==0 ? -0.f : c[off];
         x=a;
@@ -30,8 +34,15 @@ int main(){
         skelly_kernel_f32_array::sk_advance_array_uniform_last(a.data()+off,b.data()+off,held,n);
         if(std::memcmp(a.data(),x.data(),sizeof(a)))return 2;
         uniformCompared+=n;
+        x=a;
+        for(std::size_t i=off;i<off+n;++i)x[i]=skelly_kernel_f32::sk_advance(x[i],b[i],held);
+        skelly_kernel_f32_array::sk_advance_array_wide_uniform_last(a.data()+off,b.data()+off,held,n);
+        if(std::memcmp(a.data(),x.data(),sizeof(a)))return 4;
     }
     skelly_kernel_f32_array::sk_advance_array(nullptr,nullptr,nullptr,0);
     skelly_kernel_f32_array::sk_advance_array_uniform_last(nullptr,nullptr,-0.f,0);
+    skelly_kernel_f32_array::sk_advance_array_wide(nullptr,nullptr,nullptr,0);
+    skelly_kernel_f32_array::sk_advance_array_wide_uniform_last(nullptr,nullptr,-0.f,0);
+    std::printf("Explicit ordered SIMD lanes: %zu\n",skelly_kernel_f32wide::lanes);
     std::printf("PASS: %zu ordered array and %zu uniform-control updates; untouched tails and offsets\n",compared,uniformCompared);
 }

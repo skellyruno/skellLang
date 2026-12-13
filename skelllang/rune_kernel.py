@@ -85,7 +85,7 @@ inline V abs(V a) noexcept {for(int i=0;i<4;++i)a.v[i]=std::abs(a.v[i]);return a
 #undef SKELLY_KERNEL_X4_SSE2
 """
 
-def emit_four(module):
+def emit_four(module,preamble=FOUR_PREAMBLE):
     def expr(e):
         if e.kind!="number":raise SkellLangError("four-lane kernel requires numeric expressions")
         if e.op=="const":
@@ -99,7 +99,7 @@ def emit_four(module):
             return e.op+"("+", ".join(a)+")"
         if e.op=="call":return symbol(e.value)+"("+", ".join(a)+")"
         raise SkellLangError("unsupported ordered four-lane operation")
-    lines=[FOUR_PREAMBLE]
+    lines=[preamble]
     for f in module.functions:
         if f.result!="number" or any(t!="number" for _,t in f.inputs):
             raise SkellLangError("four-lane kernel requires numeric inputs and output")
@@ -109,6 +109,37 @@ def emit_four(module):
         lines.extend(["    return "+expr(f.returns)+";","}"])
     return "\n".join(lines+["}",""])
 
+
+def wide_preamble():
+    """Compile-time ISA specialization. Never use wide flags on generic binaries."""
+    def native(width):
+        p="_mm"+str(width*32)
+        typ="__m"+str(width*32)
+        lines=["#include <immintrin.h>","namespace skelly_kernel_f32wide {",
+               "static_assert(sizeof(float)==4 && std::numeric_limits<float>::is_iec559);",
+               "using V="+typ+";",
+               "inline constexpr std::size_t lanes="+str(width)+";",
+               "inline V load(const float* p) noexcept {return "+p+"_loadu_ps(p);}",
+               "inline void store(float* p,V v) noexcept {"+p+"_storeu_ps(p,v);}",
+               "inline V splat(float v) noexcept {return "+p+"_set1_ps(v);}"]
+        for op in OPS:
+            lines.append("inline V "+op+"(V a,V b) noexcept {return "+p+"_"+op+"_ps(a,b);}")
+        if width==16:
+            # AVX-512F integer bit operations avoid requiring AVX-512DQ.
+            for op,intrinsic in (("neg","xor"),("abs","andnot")):
+                args="bits,sign" if op=="neg" else "sign,bits"
+                lines.append("inline V "+op+"(V a) noexcept {const auto bits=_mm512_castps_si512(a),sign=_mm512_set1_epi32(-2147483647-1);return _mm512_castsi512_ps(_mm512_"+intrinsic+"_si512("+args+"));}")
+        else:
+            lines.extend(["inline V neg(V a) noexcept {return _mm256_xor_ps(a,_mm256_set1_ps(-0.f));}",
+                          "inline V abs(V a) noexcept {return _mm256_andnot_ps(_mm256_set1_ps(-0.f),a);}"])
+        return "\n".join(lines)
+    fallback=FOUR_PREAMBLE.replace("namespace skelly_kernel_f32x4 {","namespace skelly_kernel_f32wide {\ninline constexpr std::size_t lanes=4;",1)
+    return "\n".join(["// Explicit wide ISA path, selected by translation-unit flags.",
+                      "#pragma once","#include <cstddef>","#include <cmath>","#include <limits>",
+                      "#if !defined(SKELLY_KERNEL_SCALAR) && defined(__AVX512F__)",native(16),
+                      "#elif !defined(SKELLY_KERNEL_SCALAR) && defined(__AVX2__)",native(8),
+                      "#else",fallback,"#endif"])
+
 def emit_array(module):
     """Bulk ordered recurrence with caller-owned, disjoint contiguous arrays.
 
@@ -116,7 +147,7 @@ def emit_array(module):
     optimizing native backend choose its vector width without a fixed ISA.
     """
     scalar=emit(module,"f32").replace("namespace skelly_kernel_f32 {","namespace skelly_kernel_f32_array {",1)
-    lines=[scalar,"#include <cstddef>",
+    lines=[scalar,emit_four(module,wide_preamble()),"#include <cstddef>",
            "#if defined(_MSC_VER)","#define SKELLY_ARRAY_RESTRICT __restrict",
            "#elif defined(__GNUC__) || defined(__clang__)","#define SKELLY_ARRAY_RESTRICT __restrict__",
            "#else","#define SKELLY_ARRAY_RESTRICT","#endif",
@@ -140,5 +171,26 @@ def emit_array(module):
                       "inline void "+symbol(name)+"_array_uniform_last("+", ".join(params[:-1]+["float "+held,"std::size_t rune_count"])+") noexcept {",
                       "    for(std::size_t rune_i=0;rune_i<rune_count;++rune_i)",
                       "        "+args[0]+"[rune_i] = "+symbol(name)+"("+", ".join([a+"[rune_i]" for a in args[:-1]]+[held])+");",
+                      "}"]
+
+        # Explicit SIMD path complements (not replaces) the autovectorized ABI.
+        # A caller can select its measured winner at build/dispatch time.
+        for uniform in (False,True):
+            if uniform and len(args)<2:continue
+            name_suffix="_array_wide_uniform_last" if uniform else "_array_wide"
+            sig=params[:-1]+["float "+args[-1]] if uniform else params
+            loads=["v::load("+a+"+rune_i)" for a in (args[:-1] if uniform else args)]
+            scalar_args=[a+"[rune_i]" for a in (args[:-1] if uniform else args)]
+            if uniform:
+                loads.append("rune_uniform")
+                scalar_args.append(args[-1])
+            lines += ["inline void "+symbol(name)+name_suffix+"("+", ".join(sig+["std::size_t rune_count"])+") noexcept {",
+                      "    namespace v=skelly_kernel_f32wide;",
+                      "    std::size_t rune_i=0;"]
+            if uniform:lines.append("    const auto rune_uniform=v::splat("+args[-1]+");")
+            lines += ["    for(;rune_count-rune_i>=v::lanes;rune_i+=v::lanes)",
+                      "        v::store("+args[0]+"+rune_i,v::"+symbol(name)+"("+", ".join(loads)+"));",
+                      "    for(;rune_i<rune_count;++rune_i)",
+                      "        "+args[0]+"[rune_i] = "+symbol(name)+"("+", ".join(scalar_args)+");",
                       "}"]
     return "\n".join(lines+["}","#undef SKELLY_ARRAY_RESTRICT",""])

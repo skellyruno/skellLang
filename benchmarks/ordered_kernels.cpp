@@ -15,3 +15,7 @@ extern "C" void lang_kernel(float* __restrict state,const float* __restrict targ
 extern "C" void lang_array(float* __restrict state,const float* __restrict target,const float* __restrict coeff,std::size_t n) noexcept {
     skelly_kernel_f32_array::sk_advance_array(state,target,coeff,n);
 }
+
+extern "C" void lang_wide(float* __restrict state,const float* __restrict target,const float* __restrict coeff,std::size_t n) noexcept {
+    skelly_kernel_f32_array::sk_advance_array_wide(state,target,coeff,n);
+}
