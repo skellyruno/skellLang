@@ -104,3 +104,19 @@ awaken
         self.assertIn("#if !defined(_MSC_VER) || SKELLY_MAGIC_LANES == 1",emit(m))
         self.assertNotIn("#if !defined(_MSC_VER) || SKELLY_MAGIC_LANES == 1",emit(m,scheduled=True))
         self.assertNotIn("magic_v_",emit(m,scheduled=False))
+
+    def test_prepared_api_hoists_work_out_of_process(self):
+        from skelllang.rune_magic import emit
+        from skelllang.rune_ir import parse
+        from pathlib import Path
+        source=(ROOT/"examples/MagicSchedule.skell").read_text()
+        code=emit(parse(source))
+        prepared=code[code.index("class Prepared_sk_color"):code.index("class Prepared_sk_zero")]
+        setup,process=prepared.split("bool process(",1)
+        self.assertIn("const float inv_",setup)
+        self.assertIn("O::splat(",setup)
+        self.assertNotIn("O::splat(",process)
+        self.assertNotIn("const float inv_",process)
+        self.assertIn("if (!ready_",process)
+        self.assertIn("class Prepared_sk_constant",code)
+        self.assertNotIn("class Prepared_",emit(parse(source),scheduled=False))

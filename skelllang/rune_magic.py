@@ -127,6 +127,79 @@ def emit_scheduled(f,plan):
     lines+=["        samples[i]=S::clean("+scalar[result]+");","    }","    return true;","}"]
     return lines
 
+def emit_prepared(f,plan):
+    """Precompute invariant scalar and SIMD values on control changes.
+
+    No changes to the legacy block function or its floating-point semantics.
+    The class is ISA-local; never pass its layout across compiled ISA objects.
+    """
+    nodes,live,result=plan
+    names=[symbol(k) for k,_ in f.inputs[1:]]
+    needed={j for i in live if nodes[i][3] for j in nodes[i][1] if not nodes[j][3]}
+    if not nodes[result][3]:needed.add(result)
+    inv={}
+    scalar={}
+    vec={}
+    def calc(op,args,kind):return kind+"::"+op+"("+", ".join(args)+")"
+    lines=["// Prepare only on the owning thread or before publishing an immutable copy.",
+           "class Prepared_"+symbol(f.name)+" final {","    using S=detail::Scalar;",
+           "#if SKELLY_MAGIC_LANES > 1","    using O=detail::Simd;","#endif",
+           "public:",
+           "    bool configure("+", ".join("float "+k for k in names)+") noexcept {"]
+    if names:lines.append("        if ("+" || ".join("!std::isfinite("+k+")" for k in names)+") return false;")
+    for i in live:
+        op,args,value,varying=nodes[i]
+        if varying:continue
+        if op=="const":inv[i]=literal(struct.unpack("!d",value)[0])
+        elif op=="input":inv[i]=names[value-1]
+        else:
+            var="inv_"+str(i)
+            lines.append("        const float "+var+" = "+calc(op,[inv[j] for j in args],"S")+";")
+            inv[i]=var
+    for j in sorted(needed):
+        name="scalar_"+str(j)+"_"
+        value=inv[j] if nodes[result][3] else "S::clean("+inv[j]+")"
+        lines.append("        "+name+" = "+value+";")
+        scalar[j]=name
+    lines.append("#if SKELLY_MAGIC_LANES > 1")
+    for j in sorted(needed):
+        name="vector_"+str(j)+"_"
+        lines.append("        "+name+" = O::splat("+scalar[j]+");")
+        vec[j]=name
+    lines+=["#endif","        ready_=true; return true;","    }",
+            "    bool process(float* samples,std::size_t frames) const noexcept {",
+            "        if (!ready_ || (!samples && frames)) return false;",
+            "        std::size_t i=0;",
+            "#if SKELLY_MAGIC_LANES > 1",
+            "        for(;frames-i>=lanes;i+=lanes){"]
+    for j in live:
+        op,args,_,varying=nodes[j]
+        if not varying:continue
+        name="v_"+str(j)
+        value="O::clean(O::load(samples+i))" if op=="input" else calc(op,[vec[k] for k in args],"O")
+        lines.append("            const auto "+name+" = "+value+";")
+        vec[j]=name
+    out=vec[result]
+    if nodes[result][3]:out="O::clean("+out+")"
+    lines+=["            O::store(samples+i,"+out+");","        }","#endif",
+            "        for(;i<frames;++i){"]
+    for j in live:
+        op,args,_,varying=nodes[j]
+        if not varying:continue
+        name="s_"+str(j)
+        value="S::clean(samples[i])" if op=="input" else calc(op,[scalar[k] for k in args],"S")
+        lines.append("            const float "+name+" = "+value+";")
+        scalar[j]=name
+    out=scalar[result]
+    if nodes[result][3]:out="S::clean("+out+")"
+    lines+=["            samples[i]="+out+";","        }","        return true;","    }","private:",
+            "    bool ready_=false;"]
+    for j in sorted(needed):lines.append("    float scalar_"+str(j)+"_=0.f;")
+    lines.append("#if SKELLY_MAGIC_LANES > 1")
+    for j in sorted(needed):lines.append("    O::V vector_"+str(j)+"_{};")
+    lines+=["#endif","};"]
+    return lines
+
 def manifest(module):
     validate_module(module)
     exports=[]
@@ -134,7 +207,7 @@ def manifest(module):
         f=next(f for f in module.functions if f.name==name)
         exports.append({"name":name,"buffer":f.inputs[0][0],
                         "scalar_parameters":[k for k,_ in f.inputs[1:]],
-                        "abi":"in-place-f32","nonfinite_input":"zero","nonfinite_output":"zero"})
+                        "abi":"in-place-f32","prepared":schedule(module,name) is not None,"nonfinite_input":"zero","nonfinite_output":"zero"})
     return json.dumps({"schema":"skelly-magic-ir-1","lane_widths":[1,4,8],
                        "fp_contract":"no-contraction","schedule_policy":"reference-msvc-simd; scheduled-otherwise; bounded-fallback","exports":exports,
                        "module":asdict(module),"optimization":{k:plan_stats(schedule(module,k)) for k in module.exports}},indent=2,sort_keys=True,allow_nan=False)+"\n"
@@ -215,4 +288,10 @@ def emit(module, *, scheduled=None):
                 "    return true;"]
         if guarded:lines.append("#endif")
         lines.append("}")
+    # Prepared API is additive and deliberately absent from the explicit reference.
+    if scheduled is not False:
+        for name in module.exports:
+            f=next(f for f in module.functions if f.name==name)
+            plan=schedule(module,name)
+            if plan is not None:lines.extend(emit_prepared(f,plan))
     return "\n".join(lines+["} // namespace skelly_magic","#undef SKELLY_MAGIC_LANES",""])
