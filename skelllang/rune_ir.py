@@ -215,7 +215,9 @@ def verify(module):
 
 def optimize(module):
     """Fold finite constants and statically selected branches; never erase traps."""
+    constants={}
     def fold(e):
+        if e.op=="local" and e.value in constants: return constants[e.value]
         if e.op=="choose":
             cond=fold(e.args[0])
             if cond.op=="const": return fold(e.args[1] if cond.value else e.args[2])
@@ -249,8 +251,28 @@ def optimize(module):
             if e.kind=="number" and not math.isfinite(result): return e
             return Expr("const",e.kind,value=result)
         except (ValueError,ZeroDivisionError,OverflowError): return e
-    return Module(tuple(replace(f,locals=tuple((k,fold(e)) for k,e in f.locals),
-                                returns=fold(f.returns)) for f in module.functions),module.exports)
+    optimized=[]
+    for f in module.functions:
+        constants.clear()
+        locals_=[]
+        for k,e in f.locals:
+            e=fold(e)
+            locals_.append((k,e))
+            if e.op=="const": constants[k]=e
+        result=fold(f.returns)
+        used=set()
+        def collect(e):
+            if e.op=="local": used.add(e.value)
+            for a in e.args: collect(a)
+        collect(result)
+        kept=[]
+        for k,e in reversed(locals_):
+            # Literal assignments cannot trap; other unused expressions can.
+            if e.op=="const" and k not in used: continue
+            kept.append((k,e))
+            collect(e)
+        optimized.append(replace(f,locals=tuple(reversed(kept)),returns=result))
+    return Module(tuple(optimized),module.exports)
 
 def manifest(module):
     return json.dumps({"schema":"skelly-rune-ir-1",**asdict(module)},sort_keys=True,indent=2,allow_nan=False)+"\n"

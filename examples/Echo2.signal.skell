@@ -1,0 +1,7 @@
+skelly signal 2 echo
+listen stereo
+through gain with lift
+through delay with time and feedback
+through blend with mix
+send stereo
+awaken

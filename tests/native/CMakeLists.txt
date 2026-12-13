@@ -130,3 +130,23 @@ foreach(target RuneVectorSmoke RuneVectorScalarSmoke)
 endforeach()
 add_dependencies(RuneVectorScalarSmoke RuneVectorSmoke)
 target_compile_definitions(RuneVectorScalarSmoke PRIVATE SKELLY_RUNE_SCALAR=1)
+
+foreach(graph Echo2 Contour2)
+  add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${graph}.hpp"
+    COMMAND "${CMAKE_COMMAND}" -E rm -f "${CMAKE_CURRENT_BINARY_DIR}/${graph}.hpp"
+    COMMAND "${Python3_EXECUTABLE}" -B -m skelllang.signal2
+      "${root}/examples/${graph}.signal.skell" "${root}/examples/${graph}.controls.skell"
+      "${CMAKE_CURRENT_BINARY_DIR}/${graph}.hpp"
+    WORKING_DIRECTORY "${root}"
+    DEPENDS "${root}/skelllang/signal2.py" "${root}/skelllang/talk.py" "${root}/skelllang/native_controls.py"
+      "${root}/examples/${graph}.signal.skell" "${root}/examples/${graph}.controls.skell" VERBATIM)
+endforeach()
+add_executable(Signal2Smoke signal2_smoke.cpp "${CMAKE_CURRENT_BINARY_DIR}/Echo2.hpp" "${CMAKE_CURRENT_BINARY_DIR}/Contour2.hpp")
+target_compile_features(Signal2Smoke PRIVATE cxx_std_17)
+target_include_directories(Signal2Smoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+if(MSVC)
+  target_compile_options(Signal2Smoke PRIVATE /W4 /WX /fp:strict)
+else()
+  target_compile_options(Signal2Smoke PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-fast-math -ffp-contract=off)
+endif()
+add_test(NAME Signal2Smoke COMMAND Signal2Smoke)

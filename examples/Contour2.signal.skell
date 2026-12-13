@@ -1,0 +1,8 @@
+skelly signal 2 contour
+listen mono
+through lowpass with shade
+through highpass with edge
+through soften with drive
+through envelope with attack and release
+send mono
+awaken

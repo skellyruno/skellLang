@@ -10,7 +10,8 @@ class RuneTests(unittest.TestCase):
     def test_shared_ir_and_optimization(self):
         before=parse(SOURCE)
         after=optimize(before)
-        self.assertEqual(after.functions[1].locals[0][1].value,20.0)
+        self.assertEqual(after.functions[1].locals[0][1].args[1].value,20.0)
+        self.assertEqual(len(after.functions[1].locals),1)
         self.assertEqual(after.functions[-2].returns.value,42.0)
         self.assertEqual(after.functions[-1].locals[0][1].op,"div")
         self.assertEqual(after,optimize(after))
@@ -70,3 +71,19 @@ awaken
             rt=compile_rune(source,"realtime",optimize).decode()
             self.assertIn("checked_div(1.0, 0.0, status)",rt)
             self.assertNotIn("1.0 / 0.0",rt)
+
+    def test_constant_propagation_preserves_traps(self):
+        s="""skelly rune 2
+skell recipe demo with x as number yields number
+    skell let scale = 2 + 3
+    skell let unused = 10
+    skell let invalid = 1 / x
+    skell return scale * 4
+skell end
+reveal demo
+awaken
+"""
+        m=optimize(parse(s))
+        self.assertEqual(m.functions[0].returns.value,20.0)
+        self.assertEqual([k for k,_ in m.functions[0].locals],["invalid"])
+        self.assertEqual(optimize(m),m)
