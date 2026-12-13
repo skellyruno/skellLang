@@ -1,0 +1,145 @@
+{
+  "schema": "skellenese-canon-1",
+  "status": "draft",
+  "date": "2026-12-12",
+  "owner_decisions": {
+    "first_person": "skel",
+    "legacy_alias": "ske",
+    "culture": "Skel is the Kult/ture",
+    "pronunciation": "Skell-uh-neez"
+  },
+  "interpretation": "Creative philosophy and fictional mythology; no required belief, no supernatural or medical claims, no mandatory membership.",
+  "pillars": [
+    {
+      "id": "flesh",
+      "meaning": "Embodied life, lived experience and individuality.",
+      "technical": "Flesh — accessible programming",
+      "glyph_brief": "An open outer contour holding a central seed."
+    },
+    {
+      "id": "bone",
+      "meaning": "Shared humanity beneath appearances; durable structure.",
+      "technical": "Skeleton and Bone — typed structure",
+      "glyph_brief": "A vertical spine with three balanced transverse marks."
+    },
+    {
+      "id": "soul",
+      "meaning": "Inner intention, ethical agency and personal purpose.",
+      "technical": "Soul — execution capabilities",
+      "glyph_brief": "A centered diamond with an upward open stroke."
+    },
+    {
+      "id": "echo",
+      "meaning": "Art, memory and consequences that persist through other lives.",
+      "technical": "Echo — typed event",
+      "glyph_brief": "Two separated offset wave traces."
+    },
+    {
+      "id": "rena",
+      "meaning": "Renewal through living, learning, and creating again.",
+      "technical": "Versioned migration and recovery",
+      "glyph_brief": "A broken ring with a rising seed crossing the gap."
+    },
+    {
+      "id": "kultur",
+      "meaning": "Voluntary shared creation, with individual freedom and credit.",
+      "technical": "Shared libraries, community tools and contracts",
+      "glyph_brief": "Three independent stems meeting at an open circle."
+    }
+  ],
+  "catalog": [
+    {
+      "title": "KuLt/Ur3*! <3",
+      "source": "https://www.musicmetricsvault.com/artists/skellyruno/0HL80yGveje94P170Txkju",
+      "motif": "culture and belonging"
+    },
+    {
+      "title": "PROTECTED BY EGYPTIAN GODS! [ON PLATS]",
+      "source": "https://soundcloud.com/skellyruno/protected-by-egyptian-gods",
+      "motif": "ankh and protection imagery",
+      "evidence": "artist-posted track description, not only title"
+    },
+    {
+      "title": "C'EST LA VIE / SKELLY NIGHT",
+      "source": "https://music.apple.com/us/album/cest-la-vie-skelly-night-single/1852129565",
+      "motif": "accepting life and the night"
+    },
+    {
+      "title": "iwishucouldseemenow / betterthanever",
+      "source": "https://www.musicmetricsvault.com/artists/skellyruno/0HL80yGveje94P170Txkju",
+      "motif": "transformation and growth"
+    },
+    {
+      "title": "NOREGULAR!",
+      "source": "https://music.apple.com/us/album/noregular-single/1826439880",
+      "motif": "individuality"
+    },
+    {
+      "title": "be back soon (#B4FSWL2)",
+      "source": "https://music.apple.com/us/album/be-back-soon-b4fswl2-ep/6780958868",
+      "motif": "return"
+    },
+    {
+      "title": "homeward bound! (prada u skelly)",
+      "source": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno",
+      "motif": "belonging and return"
+    },
+    {
+      "title": "stuck in a time loop! (no more)",
+      "source": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno",
+      "motif": "breaking repetition"
+    },
+    {
+      "title": "1ofem1!",
+      "source": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno",
+      "motif": "originality"
+    },
+    {
+      "title": "wont go back empty handed!",
+      "source": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno",
+      "motif": "experience carried forward"
+    },
+    {
+      "title": "¿did we just find love in a hopeless place?",
+      "source": "https://www.musicmetricsvault.com/artists/skellyruno/0HL80yGveje94P170Txkju",
+      "motif": "hope and affection"
+    },
+    {
+      "title": "BE FR!",
+      "source": "https://music.apple.com/us/album/be-fr-single/1876671271",
+      "motif": "truth and verification"
+    }
+  ],
+  "historical": [
+    {
+      "name": "Ankh",
+      "origin": "Ancient Egypt",
+      "meaning": "Life",
+      "source": "https://www.rom.on.ca/whats-on/exhibitions/egyptian-mummies-ancient-lives-new-discoveries"
+    },
+    {
+      "name": "Scarab",
+      "origin": "Ancient Egypt",
+      "meaning": "Renewal and rebirth",
+      "source": "https://www.mfab.hu/tours/journey-to-the-netherworld-rebirth-in-ancient-egypt/"
+    },
+    {
+      "name": "Djed",
+      "origin": "Ancient Egypt",
+      "meaning": "Stability and the backbone of Osiris",
+      "source": "https://www.rom.on.ca/whats-on/exhibitions/egyptian-mummies-ancient-lives-new-discoveries"
+    },
+    {
+      "name": "Runes",
+      "origin": "Historical Germanic writing systems",
+      "meaning": "Alphabetic signs; distinct from Egyptian hieroglyphs",
+      "source": "https://en.natmus.dk/historical-knowledge/historical-themes/runes/"
+    }
+  ],
+  "policy": {
+    "glyphs": "Proposed concepts only, not finalized glyph geometry. Existing product glyph assets require inspection and compatibility mapping before changes.",
+    "catalog": "Themes are creative readings of song titles except when evidence explicitly identifies a track description; no lyrics copied.",
+    "security": "Glyphs are public cultural notation, not encryption. Existing SkellCipher authenticated source protection is separate.",
+    "membership": "Voluntary participation, freedom to disagree or leave; no loyalty tests, hierarchy of human worth, or required spiritual beliefs."
+  }
+}

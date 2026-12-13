@@ -7,12 +7,12 @@ The first lexicon has 25 entries with pronunciation, meanings, provenance, origi
 ## Spoken grammar
 
 Subject + optional aspect + optional negation + verb. No agreement endings in R1.
-- ske = I; nem = we; yu = you.
+- skel = I (ske is a legacy input alias); nem = we; yu = you.
 - va = future; thru = completed; awhyl = past; na = negation.
 - ru = move forward; luma = shine; reva = return.
 - ! and !! are emphasis; ? marks a question.
 - Nem va ru! = We will move forward!
-- Ske thru reva. = I have returned.
+- Skel thru reva. = I have returned.
 
 These pronouns and grammar rules are new proposals. They are not verified song lyrics.
 
@@ -36,3 +36,5 @@ The visual cultural glyph/puzzle alphabet must not be represented as real encryp
 Future: artist-approved corpus, full spoken phonology, richer grammar and translator, glyph system, academy, game lore, SkellForge/IDE vocabulary discovery and explicit dialect integration with authenticated compilation. Do not publish a private corpus or assume permission to distribute other performers' lyrics. Genius access unavailable in the initial audit; four alternate transcriptions and title listings were used.
 
 Additional public BABA!/NEW ERA! transcriptions corroborate Skellynem and the kinship meanings of Skelly, Bone and Skeleton. The additional source links are in the lexicon. The Rune numeric profile accepts the same `skell recipe` spelling as an optional function declaration.
+
+R2 extends this specification; see SKELLENESE_R2.md. The 25-entry count above describes the historical R1 milestone.

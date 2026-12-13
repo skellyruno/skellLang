@@ -56,6 +56,36 @@
       "kind": "transcription",
       "title": "BABALINSKI",
       "url": "https://lyricsweb.com/song/jaxx-new-era/jaxx-new-era-babalinski"
+    },
+    "spotify_catalog": {
+      "kind": "title",
+      "title": "skellyruno Spotify-linked catalog index",
+      "url": "https://www.musicmetricsvault.com/artists/skellyruno/0HL80yGveje94P170Txkju"
+    },
+    "soundcloud_ankh": {
+      "kind": "artist-track-description",
+      "title": "PROTECTED BY EGYPTIAN GODS! [ON PLATS]",
+      "url": "https://soundcloud.com/skellyruno/protected-by-egyptian-gods"
+    },
+    "current_catalog": {
+      "kind": "title",
+      "title": "skellyruno public release catalog",
+      "url": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno"
+    },
+    "egypt_museum": {
+      "kind": "historical-reference",
+      "title": "Journey to the Netherworld – Rebirth in Ancient Egypt",
+      "url": "https://www.mfab.hu/tours/journey-to-the-netherworld-rebirth-in-ancient-egypt/"
+    },
+    "rune_museum": {
+      "kind": "historical-reference",
+      "title": "Runes",
+      "url": "https://en.natmus.dk/historical-knowledge/historical-themes/runes/"
+    },
+    "gen5": {
+      "kind": "title",
+      "title": "GEN 5!",
+      "url": "https://music.apple.com/us/album/gen-5-single/1868146639"
     }
   },
   "entries": [
@@ -172,16 +202,19 @@
       "revision": "2026-12-12"
     },
     {
-      "word": "ske",
-      "pronunciation": "skee",
+      "word": "skel",
+      "pronunciation": "skell",
       "pos": "pronoun",
-      "meaning": "I or me",
-      "status": "proposed",
+      "meaning": "I; first-person singular subject",
+      "status": "owner-approved",
       "source": null,
-      "example": "Ske ru.",
+      "example": "Skel ru.",
       "technical": "speaker",
-      "credit": "Skellenese R1 draft",
-      "revision": "2026-12-12"
+      "credit": "Skelly — owner decision, 2026-12-12",
+      "revision": "2026-12-12",
+      "aliases": [
+        "ske"
+      ]
     },
     {
       "word": "yu",
@@ -214,7 +247,7 @@
       "meaning": "shine or flourish",
       "status": "inspired",
       "source": "thru",
-      "example": "Ske luma.",
+      "example": "Skel luma.",
       "technical": "visual state",
       "credit": "Skellenese R1 draft",
       "revision": "2026-12-12"
@@ -238,7 +271,7 @@
       "meaning": "completed or experienced action marker",
       "status": "inspired",
       "source": "thru",
-      "example": "Ske thru reva.",
+      "example": "Skel thru reva.",
       "technical": "completed action",
       "credit": "Skellenese R1 draft",
       "revision": "2026-12-12"
@@ -262,7 +295,7 @@
       "meaning": "negation before a verb",
       "status": "proposed",
       "source": null,
-      "example": "Ske na ru.",
+      "example": "Skel na ru.",
       "technical": "negation",
       "credit": "Skellenese R1 draft",
       "revision": "2026-12-12"
@@ -319,13 +352,16 @@
       "word": "ankh",
       "pronunciation": "ahnk",
       "pos": "noun",
-      "meaning": "life motif; creative protection imagery, not a security guarantee",
+      "meaning": "Life; the ankh is a documented Egyptian symbol and a recurring Skelly creative motif, not literal protection.",
       "status": "inspired",
-      "source": "lore",
+      "source": "soundcloud_ankh",
       "example": "Ankh motif.",
       "technical": "visual symbol",
       "credit": "Skellenese R1 draft",
-      "revision": "2026-12-12"
+      "revision": "2026-12-12",
+      "additional_sources": [
+        "egypt_museum"
+      ]
     },
     {
       "word": "skelly",
@@ -368,6 +404,192 @@
       "technical": "typed record",
       "credit": "BABA!/skellyruno (public transcription; verify with artist)",
       "revision": "2026-12-12"
+    },
+    {
+      "word": "kultur",
+      "pronunciation": "kul-toor",
+      "pos": "noun",
+      "meaning": "The voluntary creative culture built around Skel, individuality, and shared artistic renewal.",
+      "status": "inspired",
+      "source": "spotify_catalog",
+      "example": "Kult/ture welcomes different voices.",
+      "technical": "community identity",
+      "aliases": [
+        "kult/ture",
+        "kult/ur3"
+      ],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "rena",
+      "pronunciation": "reh-nah",
+      "pos": "verb",
+      "meaning": "To renew oneself or begin a new creative era.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skel va rena.",
+      "technical": "renewal",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "mora",
+      "pronunciation": "moh-rah",
+      "pos": "noun",
+      "meaning": "Mortality; awareness that our time and bodies are finite.",
+      "status": "proposed",
+      "source": null,
+      "example": "Mora gives time meaning.",
+      "technical": "lore",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "flesh",
+      "pronunciation": "flesh",
+      "pos": "noun",
+      "meaning": "The temporary, living form and individual expression.",
+      "status": "proposed",
+      "source": null,
+      "example": "Flesh carries experience.",
+      "technical": "beginner language layer",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "soul",
+      "pronunciation": "sohl",
+      "pos": "noun",
+      "meaning": "Inner identity or animating purpose; a philosophical metaphor.",
+      "status": "proposed",
+      "source": null,
+      "example": "Soul carries intention.",
+      "technical": "execution context",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "awaken",
+      "pronunciation": "uh-way-ken",
+      "pos": "verb",
+      "meaning": "To become aware or start living with intention.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skel awaken.",
+      "technical": "entry point",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "mend",
+      "pronunciation": "mend",
+      "pos": "verb",
+      "meaning": "To repair or recover without erasing one's history.",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem mend.",
+      "technical": "error recovery",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "carve",
+      "pronunciation": "karv",
+      "pos": "verb",
+      "meaning": "To shape something through deliberate creative action.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skel carve.",
+      "technical": "typed mutation",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "echo",
+      "pronunciation": "eh-koh",
+      "pos": "noun",
+      "meaning": "An effect, memory or influence that continues after its origin.",
+      "status": "proposed",
+      "source": null,
+      "example": "An echo remains.",
+      "technical": "typed event",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "relic",
+      "pronunciation": "rel-ik",
+      "pos": "noun",
+      "meaning": "A preserved creation, artifact or memory from an earlier era.",
+      "status": "proposed",
+      "source": null,
+      "example": "Preserve the relic.",
+      "technical": "pinned dependency",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "sigil",
+      "pronunciation": "sij-il",
+      "pos": "noun",
+      "meaning": "A meaningful sign or a declared commitment; not a supernatural guarantee.",
+      "status": "proposed",
+      "source": null,
+      "example": "A sigil names its purpose.",
+      "technical": "interface contract",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "gen",
+      "pronunciation": "jen",
+      "pos": "noun",
+      "meaning": "A generation or successive creative era.",
+      "status": "inspired",
+      "source": "gen5",
+      "example": "A new gen begins.",
+      "technical": "version label",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "homeward",
+      "pronunciation": "hohm-werd",
+      "pos": "noun",
+      "meaning": "The return toward a place or community of belonging.",
+      "status": "inspired",
+      "source": "current_catalog",
+      "example": "Homeward is a return.",
+      "technical": "navigation motif",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "oneofem",
+      "pronunciation": "wun-ov-em",
+      "pos": "adjective",
+      "meaning": "An individual who cannot be reduced to a copy of another.",
+      "status": "inspired",
+      "source": "current_catalog",
+      "example": "Oneofem style.",
+      "technical": "originality",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
     }
-  ]
+  ],
+  "revision": "R2"
 }

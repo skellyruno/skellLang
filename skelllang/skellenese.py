@@ -1,4 +1,4 @@
-"""Skellenese R1: separate cultural vocabulary and explicit Codex lingo dialect.
+"""Skellenese R2: separate cultural vocabulary and explicit Codex lingo dialect.
 
 No secret-message security claim. The translation grammar is intentionally small.
 The Codex alias layer never changes ordinary .skell programs.
@@ -11,9 +11,10 @@ from importlib.resources import files
 from pathlib import Path
 from . import SkellLangError
 
-PRONOUNS={"ske":"I","nem":"we","yu":"you"}
+PRONOUNS={"skel":"I","ske":"I","nem":"we","yu":"you"}
 VERBS={"ru":("move forward","moved forward"),"luma":("shine","shone"),
-       "reva":("return","returned")}
+       "reva":("return","returned"),"rena":("renew oneself","renewed oneself"),
+       "awaken":("awaken","awakened"),"mend":("mend","mended"),"carve":("create","created")}
 ASPECT={"va":"future","thru":"complete","awhyl":"past"}
 ALIASES={"skell recipe ":"skell function ","skell timeloop ":"skell repeat "}
 MAX_BYTES=32768
@@ -23,10 +24,10 @@ def vocabulary():
 
 def lookup(word):
     key=word.strip().casefold()
-    return next((entry for entry in vocabulary()["entries"] if entry["word"]==key),None)
+    return next((entry for entry in vocabulary()["entries"] if key==entry["word"] or key in entry.get("aliases",[])),None)
 
 def translate(sentence):
-    """Controlled R1 grammar: SUBJECT [ASPECT] [na] VERB[!] [!] / [?].
+    """Controlled R2 grammar: SUBJECT [ASPECT] [na] VERB[!] [!] / [?].
     Returns an English gloss, not arbitrary natural-language translation.
     """
     if not isinstance(sentence,str) or len(sentence)>256:
@@ -44,15 +45,22 @@ def translate(sentence):
     if len(words)!=1 or words[0] not in VERBS:
         raise SkellLangError("unknown verb or invalid grammar")
     present,past=VERBS[words[0]]
+    if words[0]=="rena":
+        reflexive={"I":"myself","we":"ourselves","you":"yourself"}[subject]
+        present,past="renew "+reflexive,"renewed "+reflexive
     if aspect=="future": predicate=("will not " if negative else "will ")+present
-    elif aspect=="complete": predicate=("have not " if negative else "have ")+{"ru":"moved forward","luma":"shone","reva":"returned"}[words[0]]
+    elif aspect=="complete": predicate=("have not " if negative else "have ")+past
     elif aspect=="past": predicate=("did not "+present) if negative else past
     else: predicate=("do not " if negative else "")+present
     if m[2]=="?":
         if aspect=="future": return "Will "+subject+(" not " if negative else " ")+present+"?"
-        if aspect=="complete": return "Have "+subject+(" not " if negative else " ")+{"ru":"moved forward","luma":"shone","reva":"returned"}[words[0]]+"?"
+        if aspect=="complete": return "Have "+subject+(" not " if negative else " ")+past+"?"
         return ("Did " if aspect=="past" else "Do ")+subject+(" not " if negative else " ")+present+"?"
     return subject[:1].upper()+subject[1:]+" "+predicate+(m[2] or ".")
+
+def canon():
+    """Return the public cultural registry, not a security or religious authority."""
+    return json.loads(files("skelllang").joinpath("data/skellenese_canon.json").read_text(encoding="utf-8"))
 
 def lower_lingo(source):
     """Explicit line-leading aliases only. Quoted text and comments untouched."""
@@ -84,7 +92,8 @@ def main():
     word.add_argument("word")
     phrase=subs.add_parser("translate")
     phrase.add_argument("sentence")
-    listing=subs.add_parser("dictionary")
+    subs.add_parser("dictionary")
+    subs.add_parser("canon")
     code=subs.add_parser("compile")
     code.add_argument("source",type=Path)
     code.add_argument("output",type=Path)
@@ -99,6 +108,8 @@ def main():
             print(json.dumps(vocabulary(),indent=2,ensure_ascii=True))
         elif args.command=="translate":
             print(translate(args.sentence))
+        elif args.command=="canon":
+            print(json.dumps(canon(),indent=2,ensure_ascii=True))
         else:
             from .native_controls import read_source
             result=compile_lingo(read_source(args.source),args.target)

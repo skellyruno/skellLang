@@ -21,4 +21,4 @@ skelllang = "skelllang.__main__:main"
 include = ["skelllang*"]
 
 [tool.setuptools.package-data]
-skelllang = ["data/skellenese.json"]
+skelllang = ["data/skellenese.json", "data/skellenese_canon.json"]
