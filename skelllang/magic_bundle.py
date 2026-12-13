@@ -30,7 +30,7 @@ def compile_bundle(source):
         values=", ".join(["samples","frames"]+extra)
         exports.append((name,args,types,values))
         if rune_magic.schedule(m,key) is not None:prepared.append((name,extra))
-    h=["#pragma once","#include <cstddef>","#include <memory>","namespace skelly_magic_auto {",
+    h=["#pragma once","#include <cstddef>","#include <memory>","#include <array>","#include <cstdint>","#include <cstring>","#include <utility>","namespace skelly_magic_auto {",
        "enum class Policy { automatic, baseline, scalar };",
        "enum class Architecture { scalar, sse2, avx2 };",
        "struct Plan final {","    Architecture architecture=Architecture::scalar;"]
@@ -67,6 +67,42 @@ def compile_bundle(source):
     for name,extra in prepared:
         h+=["using Prepared_"+name+" = PreparedHandle<"+", ".join("float" for _ in extra)+">;",
             "Prepared_"+name+" prepare_"+name+"(Policy policy=Policy::automatic) noexcept;"]
+    h += [
+        "// Optional adaptive entry point: raw on changed controls, prepared after a repeated tuple.",
+        "// State is instance-local; construct/destroy off callback and synchronize callers.",
+        "template<class... Args> class AdaptiveHandle final {",
+        "    using Raw=bool(*)(float*,std::size_t,Args...) noexcept;",
+        "    using Key=std::array<std::uint32_t,sizeof...(Args)>;",
+        "    static std::uint32_t bits(float x) noexcept {std::uint32_t b; std::memcpy(&b,&x,4);return b;}",
+        "public:",
+        "    AdaptiveHandle(Raw raw,PreparedHandle<Args...>&& prepared) noexcept",
+        "        : raw_(raw),prepared_(std::move(prepared)) {}",
+        "    AdaptiveHandle(AdaptiveHandle&&) noexcept=default;",
+        "    AdaptiveHandle& operator=(AdaptiveHandle&&) noexcept=default;",
+        "    AdaptiveHandle(const AdaptiveHandle&)=delete;",
+        "    AdaptiveHandle& operator=(const AdaptiveHandle&)=delete;",
+        "    explicit operator bool() const noexcept {return raw_ && bool(prepared_);}",
+        "    Architecture architecture() const noexcept {return prepared_.architecture();}",
+        "    bool usingPrepared() const noexcept {return ready_ && bool(prepared_);}",
+        "    bool process(float* samples,std::size_t frames,Args... args) noexcept {",
+        "        if(!raw_ || !prepared_ || (!samples && frames))return false;",
+        "        const Key key{{bits(args)...}};",
+        "        if(!seen_ || key!=last_){",
+        "            if(!raw_(samples,frames,args...))return false;",
+        "            last_=key;seen_=true;ready_=false;return true;",
+        "        }",
+        "        if(!ready_){if(!prepared_.configure(args...))return false;ready_=true;}",
+        "        return prepared_.process(samples,frames);",
+        "    }",
+        "private:",
+        "    Raw raw_; PreparedHandle<Args...> prepared_; Key last_{};",
+        "    bool seen_=false,ready_=false;",
+        "};"]
+    for name,extra in prepared:
+        h+=["using Adaptive_"+name+" = AdaptiveHandle<"+", ".join("float" for _ in extra)+">;",
+            "inline Adaptive_"+name+" prepare_adaptive_"+name+"(Policy policy=Policy::automatic) noexcept {",
+            "    return {prepare(policy)."+name+",prepare_"+name+"(policy)};",
+            "}"]
     h+=["}",""]
     files={"kernel.hpp":kernel,"dispatch.hpp":"\n".join(h)}
     for arch in ("scalar","baseline","avx2"):

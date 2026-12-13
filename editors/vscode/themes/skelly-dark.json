@@ -2,18 +2,24 @@
   "name": "Skelly Dark",
   "type": "dark",
   "colors": {
-    "editor.background": "#101612",
-    "editor.foreground": "#DDE8DF",
-    "editorLineNumber.foreground": "#627568",
-    "editorCursor.foreground": "#74E69B",
-    "editor.selectionBackground": "#314A38",
-    "editor.lineHighlightBackground": "#18221A",
-    "editorIndentGuide.background1": "#2B372E"
+    "editor.background": "#080B09",
+    "editor.foreground": "#F3F7F4",
+    "editorLineNumber.foreground": "#859089",
+    "editorCursor.foreground": "#49FF08",
+    "editor.selectionBackground": "#243D1D",
+    "editor.lineHighlightBackground": "#10190F",
+    "editorIndentGuide.background1": "#29372B",
+    "editorError.foreground": "#FF858D",
+    "editorWarning.foreground": "#86D9FF",
+    "editorBracketMatch.border": "#49FF08",
+    "focusBorder": "#49FF08",
+    "activityBarBadge.background": "#49FF08",
+    "activityBarBadge.foreground": "#080B09"
   },
   "tokenColors": [
     {
       "settings": {
-        "foreground": "#DDE8DF"
+        "foreground": "#F3F7F4"
       }
     },
     {
@@ -21,7 +27,7 @@
         "comment"
       ],
       "settings": {
-        "foreground": "#87988C",
+        "foreground": "#929D95",
         "fontStyle": "italic"
       }
     },
@@ -31,7 +37,7 @@
         "storage"
       ],
       "settings": {
-        "foreground": "#74E69B",
+        "foreground": "#49FF08",
         "fontStyle": ""
       }
     },
@@ -40,7 +46,7 @@
         "storage.type"
       ],
       "settings": {
-        "foreground": "#80D8E8",
+        "foreground": "#86D9FF",
         "fontStyle": ""
       }
     },
@@ -50,7 +56,7 @@
         "support.function"
       ],
       "settings": {
-        "foreground": "#B8AEFF",
+        "foreground": "#C8A6FF",
         "fontStyle": ""
       }
     },
@@ -59,7 +65,7 @@
         "constant.numeric"
       ],
       "settings": {
-        "foreground": "#E9BB76",
+        "foreground": "#86D9FF",
         "fontStyle": ""
       }
     },
@@ -68,7 +74,7 @@
         "string"
       ],
       "settings": {
-        "foreground": "#D9DDA0",
+        "foreground": "#FF858D",
         "fontStyle": ""
       }
     },
@@ -77,7 +83,7 @@
         "constant.language.boolean"
       ],
       "settings": {
-        "foreground": "#E8A4BB",
+        "foreground": "#C8A6FF",
         "fontStyle": ""
       }
     },
@@ -86,7 +92,7 @@
         "keyword.operator"
       ],
       "settings": {
-        "foreground": "#B9C5BB",
+        "foreground": "#F3F7F4",
         "fontStyle": ""
       }
     }

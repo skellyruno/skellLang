@@ -9,3 +9,6 @@ The vscode folder is a declarative local extension, not a published Marketplace 
 
 ## Scope and validation
 Starter coverage spans representative Rune, Codex, Talk, Signal and declarative plugin source. Structural XML/JSON and consistency tests are automated; visual import/inspection in Notepad++ and VS Code remains outstanding. No autocomplete, semantic diagnostics, debugger, marketplace distribution, or SkellForge integration yet. Source-of-truth compiler rules always override editor coloring.
+
+## Signature palette
+Skelly Dark uses Signal green `#49FF08` for keywords and the cursor, near-black `#080B09` for the background, bone-white `#F3F7F4` for ordinary text, red `#FF858D` for strings and errors, light blue `#86D9FF` for numbers and types, and purple `#C8A6FF` for functions and booleans. Both editor definitions share these tokens. Automated contrast checks require at least 4.5:1 against the editor background; physical editor import and visual inspection remain separate.

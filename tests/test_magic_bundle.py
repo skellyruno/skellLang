@@ -38,3 +38,11 @@ class BundleTests(unittest.TestCase):
             self.assertIn("delete static_cast<State*>(p)",b[arch+".cpp"])
         self.assertNotIn("new(std::nothrow)",b["dispatch.cpp"])
         self.assertIn("avx2_prepare_sk_color()",b["dispatch.cpp"])
+
+    def test_adaptive_factory(self):
+        h=compile_bundle(SOURCE)["dispatch.hpp"]
+        self.assertIn("prepare_adaptive_sk_color",h)
+        self.assertIn("key!=last_",h)
+        self.assertIn("std::memcpy(&b,&x,4)",h)
+        self.assertIn("if(!raw_(samples,frames,args...))return false;",h)
+        self.assertIn("last_=key;seen_=true;ready_=false",h)

@@ -90,5 +90,65 @@ int main(){
         std::printf("Automated dispatch block=%zu instances=%zu arch=%d raw=%.6f separate=%.6f fused=%.6f ns/sample hash=%08x\n",
                     n,instances,int(moved.architecture()),times[0][2],times[1][2],times[2][2],static_cast<unsigned>(expected));
     }
+    // Adaptive path: exact signed-zero keys, invalid calls preserve the last
+    // successful tuple, and every transition agrees with raw/forced scalar.
+    auto adaptive=prepare_adaptive_sk_color();
+    if(!adaptive||adaptive.usingPrepared())return 14;
+    for(unsigned j=0;j<1024;++j){
+        const float d=float((j/4)%9)/4.f,bias=j%8<4?0.f:-0.f,m=.625f;
+        const std::size_t n=j%257;
+        for(auto& v:x){auto bits=next();std::memcpy(&v,&bits,4);}
+        y=x;
+        if(!adaptive.process(x.data(),n,d,bias,m)||!raw.sk_color(y.data(),n,d,bias,m)||
+            std::memcmp(x.data(),y.data(),sizeof(x)))return 15;
+        if(adaptive.usingPrepared()!=(j%4!=0))return 16;
+        const bool before=adaptive.usingPrepared();
+        z=x;
+        if(adaptive.process(x.data(),n,d,bias,std::numeric_limits<float>::quiet_NaN())||
+           adaptive.process(nullptr,1,d,bias,m)||adaptive.usingPrepared()!=before||
+           std::memcmp(x.data(),z.data(),sizeof(x)))return 17;
+        compared+=n;
+    }
+    // Compare three modes on identical short-buffer workloads. Preparation,
+    // cache checks and dispatch are included in the timing.
+    std::vector<Adaptive_sk_color> adaptivePlans;
+    adaptivePlans.reserve(instances);
+    for(std::size_t k=0;k<instances;++k){
+        adaptivePlans.emplace_back(prepare_adaptive_sk_color());
+        if(!adaptivePlans.back())return 18;
+    }
+    for(std::size_t hold:{1u,4u,32u}){
+        for(std::size_t k=0;k<blocks;++k)for(std::size_t i=0;i<instances;++i){
+            const auto seed=static_cast<unsigned>((k/hold)*instances+i);
+            controls[k*instances+i]={float(seed%97u)/48.f,float(seed%23u)/48.f-.25f,.625f};
+        }
+        for(std::size_t n:{16u,64u,128u}){
+            std::vector<float> source(n*blocks*instances),out(source.size());
+            for(auto& v:source)v=float(int(next()%2049u)-1024)/1024.f;
+            std::array<std::array<double,5>,3> times{};
+            std::uint32_t expected=0;
+            for(std::size_t j=0;j<5;++j)for(std::size_t k=0;k<3;++k){
+                const std::size_t mode=(j+k)%3;
+                Result r{};
+                if(mode<2)r=trial(raw,plans,controls,source,out,n,mode==0?0:2);
+                else{
+                    out=source;
+                    const auto start=Clock::now();
+                    for(std::size_t block=0;block<blocks;++block)for(std::size_t i=0;i<instances;++i){
+                        const auto& c=controls[block*instances+i];
+                        if(!adaptivePlans[i].process(out.data()+(block*instances+i)*n,n,c.drive,c.bias,c.mix))return 19;
+                    }
+                    r={std::chrono::duration<double,std::nano>(Clock::now()-start).count()/double(out.size()),digest(out)};
+                }
+                if(r.ns<=0||!std::isfinite(r.ns))return 20;
+                if(j==0&&k==0)expected=r.hash;
+                if(r.hash!=expected)return 21;
+                times[mode][j]=r.ns;
+            }
+            for(auto& v:times)std::sort(v.begin(),v.end());
+            std::printf("Adaptive block=%zu hold=%zu raw=%.6f fused=%.6f adaptive=%.6f ns/sample hash=%08x\n",
+                n,hold,times[0][2],times[1][2],times[2][2],static_cast<unsigned>(expected));
+        }
+    }
     std::printf("PASS: %zu arbitrary-input comparisons; 16 instances x 1024 callbacks per block size per trial\n",compared);
 }

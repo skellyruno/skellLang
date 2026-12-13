@@ -39,3 +39,23 @@ class EditorPackTests(unittest.TestCase):
         for s in lang.findall("./Styles/WordsStyle"):
             self.assertRegex(s.attrib["fgColor"],r"^[0-9A-F]{6}$")
             self.assertRegex(s.attrib["bgColor"],r"^[0-9A-F]{6}$")
+
+    def test_signature_palette_and_readability(self):
+        theme=json.loads((ROOT/"vscode/themes/skelly-dark.json").read_text())
+        self.assertEqual(theme["colors"]["editorCursor.foreground"],"#49FF08")
+        bg=theme["colors"]["editor.background"]
+        self.assertEqual(bg,"#080B09")
+        def luminance(value):
+            c=[int(value[i:i+2],16)/255 for i in (1,3,5)]
+            c=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in c]
+            return sum(a*b for a,b in zip(c,(.2126,.7152,.0722)))
+        foregrounds={r["settings"]["foreground"] for r in theme["tokenColors"]}
+        self.assertTrue({"#49FF08","#F3F7F4","#FF858D","#86D9FF","#C8A6FF"}.issubset(foregrounds))
+        for fg in foregrounds:
+            self.assertGreaterEqual((luminance(fg)+.05)/(luminance(bg)+.05),4.5)
+        udl=ET.parse(ROOT/"notepadpp/skelllang.udl.xml")
+        styles=udl.getroot().findall(".//WordsStyle")
+        self.assertTrue({"49FF08","F3F7F4","FF858D","86D9FF","C8A6FF"}.issubset({s.attrib["fgColor"] for s in styles}))
+        for s in styles:
+            self.assertEqual(s.attrib["bgColor"],bg[1:])
+            self.assertGreaterEqual((luminance("#"+s.attrib["fgColor"])+.05)/(luminance(bg)+.05),4.5)
