@@ -290,3 +290,38 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     message(STATUS "Cross-language diagnostic omitted: installed rustc and node required")
   endif()
 endif()
+
+set(scheduled "${CMAKE_CURRENT_BINARY_DIR}/MagicScheduled.hpp")
+set(reference "${CMAKE_CURRENT_BINARY_DIR}/MagicReference.hpp")
+add_custom_command(OUTPUT "${scheduled}" "${reference}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${scheduled}" "${reference}"
+  COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${root}" "${Python3_EXECUTABLE}" -B
+    "${root}/tests/native/generate_magic_schedule.py" "${root}/examples/MagicSchedule.skell" "${scheduled}" "${reference}"
+  WORKING_DIRECTORY "${root}"
+  DEPENDS "${root}/tests/native/generate_magic_schedule.py" "${root}/examples/MagicSchedule.skell"
+    "${root}/skelllang/rune_magic.py" "${root}/skelllang/rune_ir.py" "${root}/skelllang/rune_parser.py" VERBATIM)
+foreach(target SkellMagicScheduleSmoke SkellMagicScheduleScalarSmoke)
+  add_executable(${target} magic_schedule_smoke.cpp "${scheduled}" "${reference}")
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /WX /fp:strict)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-fast-math -ffp-contract=off)
+  endif()
+  add_test(NAME ${target} COMMAND ${target})
+endforeach()
+add_dependencies(SkellMagicScheduleScalarSmoke SkellMagicScheduleSmoke)
+target_compile_definitions(SkellMagicScheduleScalarSmoke PRIVATE SKELLY_RUNE_SCALAR=1)
+if(SKELLY_HOST_AVX2)
+  add_executable(SkellMagicScheduleAVX2Smoke magic_schedule_smoke.cpp "${scheduled}" "${reference}")
+  add_dependencies(SkellMagicScheduleAVX2Smoke SkellMagicScheduleSmoke)
+  target_compile_features(SkellMagicScheduleAVX2Smoke PRIVATE cxx_std_17)
+  target_include_directories(SkellMagicScheduleAVX2Smoke PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  if(MSVC)
+    target_compile_options(SkellMagicScheduleAVX2Smoke PRIVATE /W4 /WX /fp:strict ${magic_avx2_flag})
+  else()
+    target_compile_options(SkellMagicScheduleAVX2Smoke PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-fast-math -ffp-contract=off ${magic_avx2_flag})
+  endif()
+  add_test(NAME SkellMagicScheduleAVX2Smoke COMMAND SkellMagicScheduleAVX2Smoke)
+endif()

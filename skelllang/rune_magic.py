@@ -27,6 +27,106 @@ def validate_module(module):
         validate(f.returns)
     return module
 
+
+class PlanLimit(Exception):
+    pass
+
+def schedule(module,export):
+    """Ordered f32 DAG. CSE keys preserve operand order and signed zero."""
+    functions={f.name:f for f in module.functions}
+    nodes=[]
+    index={}
+    calls={}
+    def intern(op,args=(),value=None,varying=False):
+        key=(op,args,value)
+        if key not in index:
+            if len(nodes)>=8192:raise PlanLimit()
+            index[key]=len(nodes)
+            nodes.append((op,args,value,varying))
+        return index[key]
+    def invoke(f,values):
+        key=(f.name,values)
+        if key in calls:return calls[key]
+        if len(calls)>=8192:raise PlanLimit()
+        scope=dict(zip((k for k,_ in f.inputs),values))
+        def visit(e):
+            if e.op=="local":return scope[e.value]
+            if e.op=="const":return intern("const",value=struct.pack("!d",e.value))
+            args=tuple(visit(a) for a in e.args)
+            if e.op=="call":return invoke(functions[e.value],args)
+            return intern(e.op,args,varying=any(nodes[i][3] for i in args))
+        for name,e in f.locals:scope[name]=visit(e)
+        result=visit(f.returns)
+        calls[key]=result
+        return result
+    f=functions[export]
+    try:
+        inputs=tuple(intern("input",value=i,varying=i==0) for i in range(len(f.inputs)))
+        result=invoke(f,inputs)
+    except (PlanLimit,RecursionError):
+        return None
+    live=set()
+    stack=[result]
+    while stack:
+        i=stack.pop()
+        if i not in live:
+            live.add(i)
+            stack.extend(nodes[i][1])
+    return nodes,sorted(live),result
+
+def plan_stats(plan):
+    if plan is None:return {"mode":"reference-budget-fallback"}
+    nodes,live,_=plan
+    ops=[nodes[i] for i in live if nodes[i][0] not in ("input","const")]
+    return {"mode":"scheduled","invariant_operations":sum(not n[3] for n in ops),
+            "per_sample_operations":sum(n[3] for n in ops),"live_nodes":len(live)}
+
+def emit_scheduled(f,plan):
+    nodes,live,result=plan
+    names=[symbol(k) for k,_ in f.inputs[1:]]
+    invariant={}
+    scalar={}
+    vec={}
+    lines=["    using S=detail::Scalar;"]
+    def calculation(op,args,kind):
+        return kind+"::"+op+"("+", ".join(args)+")"
+    for i in live:
+        op,args,value,varying=nodes[i]
+        if varying:continue
+        if op=="const":invariant[i]=literal(struct.unpack("!d",value)[0])
+        elif op=="input":invariant[i]=names[value-1]
+        else:
+            name="magic_inv_"+str(i)
+            lines.append("    const float "+name+" = "+calculation(op,[invariant[j] for j in args],"S")+";")
+            invariant[i]=name
+    lines+=["    std::size_t i=0;","#if SKELLY_MAGIC_LANES > 1","    using O=detail::Simd;"]
+    # Broadcast only values consumed by varying nodes (or constant output).
+    needed={j for i in live if nodes[i][3] for j in nodes[i][1] if not nodes[j][3]}
+    if not nodes[result][3]:needed.add(result)
+    for j in sorted(needed):
+        name="magic_broadcast_"+str(j)
+        lines.append("    const auto "+name+" = O::splat("+invariant[j]+");")
+        vec[j]=name
+    lines.append("    for(;frames-i>=lanes;i+=lanes){")
+    for j in live:
+        op,args,_,varying=nodes[j]
+        if not varying:continue
+        name="magic_v_"+str(j)
+        value="O::clean(O::load(samples+i))" if op=="input" else calculation(op,[vec[k] for k in args],"O")
+        lines.append("        const auto "+name+" = "+value+";")
+        vec[j]=name
+    lines+=["        O::store(samples+i,O::clean("+vec[result]+"));","    }","#endif","    for(;i<frames;++i){"]
+    scalar.update(invariant)
+    for j in live:
+        op,args,_,varying=nodes[j]
+        if not varying:continue
+        name="magic_s_"+str(j)
+        value="S::clean(samples[i])" if op=="input" else calculation(op,[scalar[k] for k in args],"S")
+        lines.append("        const float "+name+" = "+value+";")
+        scalar[j]=name
+    lines+=["        samples[i]=S::clean("+scalar[result]+");","    }","    return true;","}"]
+    return lines
+
 def manifest(module):
     validate_module(module)
     exports=[]
@@ -37,9 +137,9 @@ def manifest(module):
                         "abi":"in-place-f32","nonfinite_input":"zero","nonfinite_output":"zero"})
     return json.dumps({"schema":"skelly-magic-ir-1","lane_widths":[1,4,8],
                        "fp_contract":"no-contraction","exports":exports,
-                       "module":asdict(module)},indent=2,sort_keys=True,allow_nan=False)+"\n"
+                       "module":asdict(module),"optimization":{k:plan_stats(schedule(module,k)) for k in module.exports}},indent=2,sort_keys=True,allow_nan=False)+"\n"
 
-def emit(module):
+def emit(module, *, scheduled=True):
     validate_module(module)
     lines=["// Generated Skell Magic: fused float32 block kernels",
            "#pragma once","#include <cmath>","#include <cstddef>","#include <limits>",
@@ -92,8 +192,12 @@ def emit(module):
         args=["float* samples","std::size_t frames"]+["float "+k for k in rest]
         lines.append("inline bool "+symbol(name)+"("+", ".join(args)+") noexcept {")
         invalid=["(!samples && frames)"]+["!std::isfinite("+k+")" for k in rest]
-        lines+=["    if ("+" || ".join(invalid)+") return false;",
-                "    std::size_t i=0;","#if SKELLY_MAGIC_LANES > 1","    using O=detail::Simd;"]
+        lines+=["    if ("+" || ".join(invalid)+") return false;","    if (frames==0) return true;"]
+        plan=schedule(module,name) if scheduled else None
+        if plan is not None:
+            lines.extend(emit_scheduled(f,plan))
+            continue
+        lines+=["    std::size_t i=0;","#if SKELLY_MAGIC_LANES > 1","    using O=detail::Simd;"]
         for j,k in enumerate(rest):lines.append(f"    const auto p{j}=O::splat({k});")
         vecargs=", ".join(["O::clean(O::load(samples+i))"]+[f"p{j}" for j in range(len(rest))])
         lines+=["    for(;frames-i>=lanes;i+=lanes){",

@@ -35,7 +35,7 @@ class MagicTests(unittest.TestCase):
         self.assertEqual(a,compile_rune(lower(SOURCE),"magic-f32"))
         self.assertEqual(a,compile_rune(SOURCE,"magic-f32",False))
         self.assertIn(b"_mm_mul_ps",a)
-        self.assertIn(b"impl_sk_shape<O>",a)
+        self.assertIn(b"magic_v_",a)
         for bad in ("sample / drive + bias","root(sample)","when no cap then sample otherwise drive"):
             with self.assertRaises(SkellLangError):compile_rune(SOURCE.replace("sample * drive + bias",bad),"magic-f32")
         with self.assertRaises(SkellLangError):compile_rune(TRUTH,"magic-f32")
@@ -68,3 +68,31 @@ awaken
 """
         self.assertIn(b"sk_cap",compile_rune(source,"cpp"))
         with self.assertRaises(SkellLangError):compile_rune(source.replace("rune 2","rune 2 kult"),"cpp")
+
+    def test_ordered_hoisting_and_signed_zero(self):
+        from skelllang.rune_magic import schedule,plan_stats
+        from skelllang.rune_ir import parse
+        s="""skelly rune 2
+skell recipe helper with a as number, b as number yields number
+    skell return a * b + a * b
+skell end
+skell recipe demo with sample as number, drive as number yields number
+    skell let gain = helper(drive, 2)
+    skell let unused = sample * 3
+    skell return sample * gain + sample * gain
+skell end
+reveal demo
+awaken
+"""
+        stats=plan_stats(schedule(parse(s),"demo"))
+        self.assertEqual(stats["invariant_operations"],2)
+        self.assertEqual(stats["per_sample_operations"],2)
+        code=compile_rune(s,"magic-f32").decode()
+        body=code[code.index("inline bool sk_demo"):]
+        self.assertEqual(body.count("S::mul("),2)
+        self.assertLess(body.index("magic_inv_"),body.index("for(;frames"))
+        self.assertEqual(body.count("O::mul("),1)
+        # Negative zero is preserved as an arithmetic node, never algebraically
+        # folded or merged with positive zero.
+        z=s.replace("sample * gain + sample * gain","sample * 0.0 - sample * -0.0")
+        self.assertIn("O::neg(",compile_rune(z,"magic-f32").decode())
