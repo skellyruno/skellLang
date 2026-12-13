@@ -150,7 +150,7 @@
     "security": "Glyphs are public cultural notation, not encryption. Existing SkellCipher authenticated source protection is separate.",
     "membership": "Voluntary participation, freedom to disagree or leave; no loyalty tests, hierarchy of human worth, or required spiritual beliefs."
   },
-  "revision": "R6-draft",
+  "revision": "R7-draft",
   "mythology": {
     "status": "original fiction",
     "character": {
@@ -583,6 +583,335 @@
       "legacy_count": 40,
       "total_count": 64,
       "policy": "Candidate bindings to existing authored motifs only; no claim of approved product art."
+    }
+  },
+  "world_bible": {
+    "schema": "skellworld-road-1",
+    "status": "draft",
+    "title": "The Road to Skellyville",
+    "premise": "The First Returned travels to recover the lost Runos and restore Skellytown. Skellyville is the legendary destination, but its nature and location are not resolved.",
+    "continuity": {
+      "preserve": [
+        "The First Returned carried another person's rune.",
+        "The Great Silence remains unexplained.",
+        "The fate of the missing Runos remains unknown.",
+        "Runo is a personal or historical identity, not a combat rank.",
+        "Ru literally means move forward; philosophical evolution is an additional proposed reading."
+      ],
+      "era": "renaissance",
+      "era_label": "New Era (a proposed name for the unfolding Age of Runa, not a sixth historical age)"
+    },
+    "places": [
+      {
+        "id": "skellytown",
+        "name": "Skellytown",
+        "kind": "fictional hometown",
+        "description": "A neglected town built over forgotten roads and ruins. The town needs rebuilding, not abandonment. Its fictional poverty is not a claim about the real Texas community.",
+        "reference": "https://www.tshaonline.org/handbook/entries/skellytown-tx"
+      },
+      {
+        "id": "underground",
+        "name": "The Underground",
+        "kind": "expedition",
+        "description": "Buried archives and forgotten workshops; recover memory-runes and restore local infrastructure."
+      },
+      {
+        "id": "long-road",
+        "name": "The Long Road",
+        "kind": "journey",
+        "description": "An uncertain network of routes, roadside sanctuaries, travelers, settlements and competing schools."
+      },
+      {
+        "id": "veil",
+        "name": "The Veil",
+        "kind": "boundary",
+        "description": "A fictional boundary crossed by the First Returned. Its mechanics and origin remain mysteries."
+      },
+      {
+        "id": "skellyville",
+        "name": "Skellyville",
+        "kind": "legendary destination",
+        "description": "The promised city of refuge and abundance. Some believe it is a place, others a way of living, others something that must be built. No answer is canonical yet."
+      }
+    ],
+    "groups": [
+      {
+        "id": "road-runos",
+        "name": "Road Runos",
+        "role": "Wandering travelers seeking missing Runos and carrying messages. Nomads can belong without settling."
+      },
+      {
+        "id": "street-runos",
+        "name": "Street Runos",
+        "role": "Local pathfinders who know Skellytown's streets, rebuild its workshops and protect its residents."
+      },
+      {
+        "id": "new-egyptians",
+        "name": "New Egyptians",
+        "role": "Fictional school preserving ancient-inspired symbolism, archives and fictional life-cycle magic. Not a claim of ancestry or an actual Egyptian religious institution."
+      },
+      {
+        "id": "new-midas",
+        "name": "New Midas",
+        "role": "Fictional school of transformation and repair. Its highest test is whether wealth serves life rather than consuming it."
+      },
+      {
+        "id": "necromancers",
+        "name": "Necromancers",
+        "role": "Fictional practitioners who study Echoes, reconstruct temporary forms and seek the lost. Permanent restoration remains mysterious; real-world spiritual practices are not gameplay instructions."
+      }
+    ],
+    "music_motifs": [
+      {
+        "title": "Skelly Magic",
+        "motif": "The name of the fictional magical arts",
+        "group": null,
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "New Midas",
+        "motif": "Transforming scarcity into usefulness without mistaking gold for value",
+        "group": "new-midas",
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "New Egyptians",
+        "motif": "Rediscovering knowledge and ancient-inspired art in a new age",
+        "group": "new-egyptians",
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "Luh Ru",
+        "motif": "A proposed poetic reading: affection for the journey and for becoming",
+        "group": null,
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "Necromancer",
+        "artist_spelling_reported": "necormancer",
+        "motif": "The keeper of forgotten names",
+        "group": "necromancers",
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "Necromancy",
+        "motif": "Fictional memory magic and temporary restoration; not evidence of real supernatural abilities",
+        "group": "necromancers",
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "New Era",
+        "motif": "The ongoing renaissance of Skellytown and recovered knowledge",
+        "group": null,
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      }
+    ],
+    "tags": [
+      {
+        "text": "Lock in Skelly",
+        "use": "Proposed gameplay focus cue; practice and deliberate action.",
+        "status": "artist-reported"
+      },
+      {
+        "text": "You're turning in to a skeleton",
+        "use": "Proposed fictional awakening cue, visual transformation without requiring actual bodily harm.",
+        "status": "artist-reported"
+      },
+      {
+        "text": "If you're not Skelly die",
+        "use": "Preserved as artist-reported provocative artistic tag. Not a law, instruction, membership test, or real-world threat. Do not use as an automatic onboarding or community message.",
+        "status": "artist-reported"
+      }
+    ],
+    "inspirations": [
+      {
+        "name": "Pure Land Buddhism / Amitabha",
+        "source": "https://academic.oup.com/reference/62340/reference-article-abstract/554141793?login=false",
+        "note": "Amitabha is associated with Sukhavati, a Pure Land. Inspiration for refuge and aspiration, not an equation of Skellyville with Sukhavati."
+      },
+      {
+        "name": "Daoism",
+        "source": "https://plato.stanford.edu/entries/daoism/index.html",
+        "note": "Dao as way/path inspires a journey motif. Ru is an original fictional concept, not a translation of Dao."
+      },
+      {
+        "name": "Wuxia and xianxia",
+        "source": "https://journals.sagepub.com/doi/10.1177/20594364251364733",
+        "note": "Wandering heroes and cultivation narratives inspire progression, training and competing schools."
+      },
+      {
+        "name": "Midas",
+        "source": "https://chaucer.fas.harvard.edu/pages/tale-midas",
+        "note": "The ancient golden-touch story warns against confusing wealth with what sustains life."
+      },
+      {
+        "name": "Ancient Egypt",
+        "source": "https://www.mfab.hu/tours/journey-to-the-netherworld-rebirth-in-ancient-egypt/",
+        "note": "Life, memory and renewal imagery; respect the difference between historical religion and invented SkellWorld lore."
+      }
+    ],
+    "power": {
+      "name": "The Seven Realms of Ru",
+      "status": "unbalanced fictional gameplay proposal",
+      "steps_per_realm": 9,
+      "resources": [
+        {
+          "id": "marrow",
+          "meaning": "Available magical energy; replenishable through rest and ordinary recovery in the game."
+        },
+        {
+          "id": "resonance",
+          "meaning": "Control over learned techniques, rhythm and coordination; spent when shaping an Echo."
+        },
+        {
+          "id": "anchor",
+          "meaning": "Stability of identity and memory during fictional transformation; restored through safe recovery and story connections."
+        }
+      ],
+      "realms": [
+        {
+          "id": "fleshbound",
+          "name": "Fleshbound",
+          "meaning": "Learn attention, movement, breath and ordinary tools."
+        },
+        {
+          "id": "bone-awake",
+          "name": "Bone Awake",
+          "meaning": "Sense structure and establish a stable inner rhythm."
+        },
+        {
+          "id": "marrowforged",
+          "name": "Marrowforged",
+          "meaning": "Store and deliberately release energy; learn basic transformation."
+        },
+        {
+          "id": "runeweaver",
+          "name": "Runeweaver",
+          "meaning": "Read and combine learned signs; reconstruct temporary Echo forms."
+        },
+        {
+          "id": "veilwalker",
+          "name": "Veilwalker",
+          "meaning": "Navigate unstable fictional passages while maintaining an identity Anchor."
+        },
+        {
+          "id": "returnbound",
+          "name": "Returnbound",
+          "meaning": "Guide others through recovered passages without erasing their distinct names."
+        },
+        {
+          "id": "eraweaver",
+          "name": "Eraweaver",
+          "meaning": "Coordinate many arts and rebuild lasting institutions; not omnipotence or immortality."
+        }
+      ],
+      "laws": [
+        "Ru is the path, not a fuel.",
+        "Every art has a cost, limit and failure state.",
+        "Preserve another person's distinct identity; an Echo is not proof that someone has returned.",
+        "Recovery is part of cultivation; no bodily death, self-injury or real occult practice required.",
+        "Rank measures fictional learned ability, not human worth. Noncombat roles can reach mastery.",
+        "No paid relic or plugin license confers gameplay power."
+      ],
+      "techniques": [
+        {
+          "id": "lock-in",
+          "name": "Lock in Skelly",
+          "school": "road-runos",
+          "min_realm": 0,
+          "cost": [
+            5,
+            0,
+            0
+          ],
+          "effect": "Focus and stabilize for the next action."
+        },
+        {
+          "id": "bone-sense",
+          "name": "Bone Sense",
+          "school": "street-runos",
+          "min_realm": 1,
+          "cost": [
+            10,
+            5,
+            0
+          ],
+          "effect": "Reveal a hidden structural weakness or inscription."
+        },
+        {
+          "id": "midas-touch",
+          "name": "New Midas",
+          "school": "new-midas",
+          "min_realm": 2,
+          "cost": [
+            25,
+            15,
+            0
+          ],
+          "effect": "Repair or reshape a limited inanimate object; no unlimited wealth."
+        },
+        {
+          "id": "echo-raising",
+          "name": "Skelly Magic: Echo Raising",
+          "school": "necromancers",
+          "min_realm": 3,
+          "cost": [
+            30,
+            20,
+            15
+          ],
+          "effect": "Reconstruct a temporary fictional Echo; not permanent resurrection."
+        },
+        {
+          "id": "veil-step",
+          "name": "Veil Step",
+          "school": "road-runos",
+          "min_realm": 4,
+          "cost": [
+            35,
+            25,
+            20
+          ],
+          "effect": "Cross an unlocked fictional passage; cannot bypass story gates."
+        },
+        {
+          "id": "name-keeping",
+          "name": "The Name Keeper",
+          "school": "new-egyptians",
+          "min_realm": 5,
+          "cost": [
+            40,
+            30,
+            10
+          ],
+          "effect": "Stabilize another willing fictional character's Anchor."
+        },
+        {
+          "id": "new-era",
+          "name": "New Era",
+          "school": "street-runos",
+          "min_realm": 6,
+          "cost": [
+            50,
+            40,
+            20
+          ],
+          "effect": "Coordinate a major restoration project; requires independent quest completion."
+        }
+      ]
+    },
+    "gameplay": [
+      "Restore Skellytown workshop by workshop; visible recovery is a separate measure from combat rank.",
+      "Journey through the Long Road and trade knowledge rather than buying power.",
+      "Recover inscriptions and memory-runes in Underground, then verify them against the Codex.",
+      "Learn from different schools; no exclusive bloodline requirement.",
+      "Seek the lost Runos, without automatically revealing the First Returned's mystery."
+    ],
+    "integration": {
+      "canonical_registry": "SkellLang skellenese_canon.json",
+      "consumer_policy": "Optional story data only; existing 22-plugin relic_network stays unchanged.",
+      "manuscript": "One authoritative manuscript; historical editions remain untouched. New narrative material is draft, not yet incorporated into the PDF.",
+      "production": "No game, plugin, website or music publication changed."
     }
   }
 }
