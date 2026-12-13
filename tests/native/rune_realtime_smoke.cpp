@@ -4,7 +4,7 @@
 #undef skelly_rune_rt
 #include <cmath>
 #include <limits>
-#include <iostream>
+#include <cstdio>
 #include <utility>
 
 static_assert(noexcept(skelly_rune_rt::sk_scale(1,1,std::declval<double&>())));
@@ -35,5 +35,5 @@ int main() {
     }
     a=123;
     if(skelly_rune_rt::sk_roots(-1,a)||a!=123) return 7;
-    std::cout<<"PASS: 16386 optimized/raw realtime input combinations and fault transaction\n";
+    std::puts("PASS: 16386 optimized/raw realtime input combinations and fault transaction");
 }
