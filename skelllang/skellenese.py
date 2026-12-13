@@ -1,4 +1,4 @@
-"""Skellenese R2: separate cultural vocabulary and explicit Codex lingo dialect.
+"""Skellenese R3: separate cultural vocabulary and explicit Codex lingo dialect.
 
 No secret-message security claim. The translation grammar is intentionally small.
 The Codex alias layer never changes ordinary .skell programs.
@@ -11,10 +11,11 @@ from importlib.resources import files
 from pathlib import Path
 from . import SkellLangError
 
-PRONOUNS={"skel":"I","ske":"I","nem":"we","yu":"you"}
+PRONOUNS={"skell":"I","skel":"I","ske":"I","nem":"we","yu":"you","skella":"they"}
 VERBS={"ru":("move forward","moved forward"),"luma":("shine","shone"),
-       "reva":("return","returned"),"rena":("renew oneself","renewed oneself"),
-       "awaken":("awaken","awakened"),"mend":("mend","mended"),"carve":("create","created")}
+       "reva":("return","returned"),"runa":("renew oneself","renewed oneself"),"rena":("renew oneself","renewed oneself"),
+       "awaken":("awaken","awakened"),"mend":("mend","mended"),"carve":("create","created"),
+       "renem":("reunite","reunited"),"viva":("live","lived"),"sava":("preserve","preserved"),"vera":("seek truth","sought truth")}
 ASPECT={"va":"future","thru":"complete","awhyl":"past"}
 ALIASES={"skell recipe ":"skell function ","skell timeloop ":"skell repeat "}
 MAX_BYTES=32768
@@ -27,7 +28,7 @@ def lookup(word):
     return next((entry for entry in vocabulary()["entries"] if key==entry["word"] or key in entry.get("aliases",[])),None)
 
 def translate(sentence):
-    """Controlled R2 grammar: SUBJECT [ASPECT] [na] VERB[!] [!] / [?].
+    """Controlled R3 grammar: SUBJECT [ASPECT] [na] VERB[!] [!] / [?].
     Returns an English gloss, not arbitrary natural-language translation.
     """
     if not isinstance(sentence,str) or len(sentence)>256:
@@ -45,8 +46,8 @@ def translate(sentence):
     if len(words)!=1 or words[0] not in VERBS:
         raise SkellLangError("unknown verb or invalid grammar")
     present,past=VERBS[words[0]]
-    if words[0]=="rena":
-        reflexive={"I":"myself","we":"ourselves","you":"yourself"}[subject]
+    if words[0] in ("runa","rena"):
+        reflexive={"I":"myself","we":"ourselves","you":"yourself","they":"themselves"}[subject]
         present,past="renew "+reflexive,"renewed "+reflexive
     if aspect=="future": predicate=("will not " if negative else "will ")+present
     elif aspect=="complete": predicate=("have not " if negative else "have ")+past

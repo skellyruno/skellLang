@@ -3,10 +3,17 @@
   "status": "draft",
   "date": "2026-12-12",
   "owner_decisions": {
-    "first_person": "skel",
+    "first_person": "skell",
     "legacy_alias": "ske",
-    "culture": "Skel is the Kult/ture",
-    "pronunciation": "Skell-uh-neez"
+    "culture": "Skell is the Kult/ture",
+    "pronunciation": "Skell-uh-neez",
+    "legacy_aliases": [
+      "skel",
+      "ske"
+    ],
+    "renewal": "runa",
+    "renewal_alias": "rena",
+    "status": "R3 working proposal from artist discussion"
   },
   "interpretation": "Creative philosophy and fictional mythology; no required belief, no supernatural or medical claims, no mandatory membership.",
   "pillars": [
@@ -35,7 +42,7 @@
       "glyph_brief": "Two separated offset wave traces."
     },
     {
-      "id": "rena",
+      "id": "runa",
       "meaning": "Renewal through living, learning, and creating again.",
       "technical": "Versioned migration and recovery",
       "glyph_brief": "A broken ring with a rising seed crossing the gap."
@@ -137,9 +144,47 @@
     }
   ],
   "policy": {
-    "glyphs": "Proposed concepts only, not finalized glyph geometry. Existing product glyph assets require inspection and compatibility mapping before changes.",
+    "glyphs": "Draft versioned Skell glyph alphabet and six semantic seals; no existing product glyph assets changed.",
     "catalog": "Themes are creative readings of song titles except when evidence explicitly identifies a track description; no lyrics copied.",
     "security": "Glyphs are public cultural notation, not encryption. Existing SkellCipher authenticated source protection is separate.",
     "membership": "Voluntary participation, freedom to disagree or leave; no loyalty tests, hierarchy of human worth, or required spiritual beliefs."
+  },
+  "revision": "R3",
+  "mythology": {
+    "status": "original fiction",
+    "character": {
+      "name": "Skellyruno",
+      "title": "The First Returned / King of the Skeletons",
+      "meaning": "Runo is one and the founding title; Runa is renewal accessible to everyone.",
+      "rule": "Kingship is stewardship of the open gate, not control of real people."
+    },
+    "eras": [
+      {
+        "id": "flesh",
+        "name": "Age of Flesh",
+        "meaning": "The living world and the formation of identity."
+      },
+      {
+        "id": "silence",
+        "name": "The Great Silence",
+        "meaning": "A mythic passage in which names and status fall away."
+      },
+      {
+        "id": "return",
+        "name": "The First Return",
+        "meaning": "Runo returns in fictional myth with memory and a duty to preserve life."
+      },
+      {
+        "id": "renaissance",
+        "name": "The Age of Runa",
+        "meaning": "The gates open to new creations; people may renew themselves in life."
+      },
+      {
+        "id": "kulture",
+        "name": "Kult/ture",
+        "meaning": "A shared world created by independent voices."
+      }
+    ],
+    "rule": "No factual claim of resurrection or afterlife; no suggestion that real death is necessary for renewal."
   }
 }

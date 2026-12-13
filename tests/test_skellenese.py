@@ -13,7 +13,7 @@ class SkelleneseTests(unittest.TestCase):
         self.assertEqual(v["schema"],"skellenese-lexicon-1")
         keys=[x["word"] for x in v["entries"]]
         self.assertEqual(len(keys),len(set(keys)))
-        self.assertEqual(len(keys),39)
+        self.assertEqual(len(keys),54)
         for entry in v["entries"]:
             if entry["status"] not in ("proposed","owner-approved"):
                 self.assertIn(entry["source"],v["sources"])
@@ -22,10 +22,10 @@ class SkelleneseTests(unittest.TestCase):
         self.assertEqual(lookup("nem")["status"],"proposed")
 
     def test_grammar(self):
-        for subject in ("skel","ske","nem","yu"):
+        for subject in ("skell","skel","ske","nem","yu","skella"):
             for aspect in ("","va ","thru ","awhyl "):
                 for negative in ("","na "):
-                    for verb in ("ru","luma","reva","rena","awaken","mend","carve"):
+                    for verb in ("ru","luma","reva","runa","rena","awaken","mend","carve","renem","viva","sava","vera"):
                         for punctuation in ("","!","!!","?"):
                             self.assertTrue(translate(f"{subject} {aspect}{negative}{verb}{punctuation}"))
         self.assertEqual(translate("Nem va ru!"),"We will move forward!")
@@ -43,7 +43,7 @@ class SkelleneseTests(unittest.TestCase):
         with self.assertRaises(SkellLangError): compile_lingo(SAMPLE.replace("timeloop 3","timeloop 10001"))
 
     def test_r2_canon_and_legacy_alias(self):
-        self.assertEqual(lookup("Skel")["word"],"skel")
+        self.assertEqual(lookup("Skel")["word"],"skell")
         self.assertEqual(lookup("ske"),lookup("skel"))
         self.assertEqual(lookup("Kult/ture")["word"],"kultur")
         self.assertEqual(translate("Skel va rena!"),"I will renew myself!")
@@ -51,7 +51,7 @@ class SkelleneseTests(unittest.TestCase):
         self.assertEqual(translate("Yu na awaken?"),"Do you not awaken?")
         self.assertEqual(translate("Skel thru reva."),translate("Ske thru reva."))
         c=canon()
-        self.assertEqual(c["owner_decisions"]["first_person"],"skel")
+        self.assertEqual(c["owner_decisions"]["first_person"],"skell")
         ids=[p["id"] for p in c["pillars"]]
         self.assertEqual(len(ids),len(set(ids)))
         self.assertTrue(all(lookup(p["id"]) for p in c["pillars"]))
@@ -60,3 +60,15 @@ class SkelleneseTests(unittest.TestCase):
         aliases=[a for e in vocabulary()["entries"] for a in e.get("aliases",[])]
         self.assertFalse(set(names)&set(aliases))
         self.assertEqual(len(aliases),len(set(aliases)))
+
+    def test_r3_renewal_and_myth(self):
+        self.assertEqual(lookup("skell"),lookup("ske"))
+        self.assertEqual(lookup("runa"),lookup("rena"))
+        self.assertEqual(translate("Skell va runa!"),"I will renew myself!")
+        self.assertEqual(translate("Nem thru runa."),"We have renewed ourselves.")
+        self.assertEqual(translate("Skella va runa."),"They will renew themselves.")
+        self.assertEqual(translate("Skell va runa."),translate("Skel va rena."))
+        self.assertEqual(translate("Skell vera?"),"Do I seek truth?")
+        self.assertEqual(canon()["mythology"]["character"]["name"],"Skellyruno")
+        self.assertEqual(len(canon()["mythology"]["eras"]),5)
+        with self.assertRaises(SkellLangError): translate("Skell va runo.")
