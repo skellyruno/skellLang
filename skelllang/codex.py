@@ -242,6 +242,16 @@ def inspect_expressions(source,target="cpp",relics=None):
     return {"schema":"skelly-codex-expression-ir-1",
             "expressions":[{"line":line,"node":asdict(e)} for line,e in c.expression_trace]}
 
+def inspect_ownership(source,relics=None):
+    """Developer lifetime IR; identifiers/type names are source-derived."""
+    from .kult import lower
+    from .soul import analyze_soul
+    source=lower(source)
+    rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
+    if not rows or rows[0][1]!="skelly codex 2":raise SkellLangError("ownership IR requires Codex 2")
+    compiler,_=analyze_soul(rows,"cpp",relics)
+    return compiler.ownership.manifest()
+
 def render(c,version=1,quiet=False,relics=(),parallel=False):
     provenance = ["// Relic " + name + " SHA-256 " + digest for name,digest in relics]
     if c.web:
@@ -285,12 +295,15 @@ def main():
     mode=p.add_mutually_exclusive_group()
     mode.add_argument("--manifest",action="store_true",help="Emit Codex 2 typed contract manifest instead of code")
     mode.add_argument("--typed-ir",action="store_true",help="Emit sensitive typed expression IR for developer inspection")
+    mode.add_argument("--ownership-ir",action="store_true",help="Emit verified lifetime operations and types")
     a=p.parse_args()
     try:
         from .relic import directory_resolver
         resolver = directory_resolver(a.relic_root) if a.relic_root is not None else None
         source=read_source(a.source)
-        if a.typed_ir:
+        if a.ownership_ir:
+            result=json.dumps(inspect_ownership(source,resolver),indent=2,sort_keys=True)+"\n"
+        elif a.typed_ir:
             result=json.dumps(inspect_expressions(source,a.target,resolver),indent=2,sort_keys=True,allow_nan=False)+"\n"
         elif a.manifest:
             if len(source.encode("utf-8"))>32768: raise SkellLangError("Codex source exceeds 32 KiB")

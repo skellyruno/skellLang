@@ -9,6 +9,7 @@ import ast
 from dataclasses import dataclass, field
 import re
 from .codex import Compiler, TYPES, symbol, render
+from .ownership import Ledger, Lifetime, OwnedType, lower as lower_lifetime, verify as verify_lifetime
 
 @dataclass(frozen=True)
 class Signature:
@@ -62,6 +63,12 @@ class SoulCompiler(Compiler):
         self.vaults={}
         self.vault_budget=0
         self.vault_manifest={}
+        self.ownership=Ledger()
+
+    def own(self,op,key,source=None,owned_type=None):
+        event=Lifetime(op,key,self.line,source,owned_type)
+        self.ownership.apply(event)
+        self.main.extend(lower_lifetime(event,self.web))
 
     def fresh(self,key,scope):
         if key in self.phantoms or key in self.retired or key in self.ir.sigils or key in self.ir.echoes or key==self.ir.name or key=="self":
@@ -365,10 +372,7 @@ class SoulCompiler(Compiler):
             self.vaults[key]=self.vault_manifest[key]=spec
             self.vault_budget+=n
             self.names[key]="vault"
-            if self.web:
-                self.main.append("let "+name+" = Array("+str(n)+").fill("+{"number":"0","truth":"false","text":'""'}[kind]+");")
-            else:
-                self.main.append("auto "+name+" = std::make_unique<std::array<"+TYPES[kind]+", "+str(n)+">>();")
+            self.own("create",key,owned_type=OwnedType("vault",kind,n))
             return
         m=re.fullmatch(r"skell store (\w+) at (.+?) = (.+)",line)
         if m:
@@ -391,7 +395,7 @@ class SoulCompiler(Compiler):
                 name=self.fresh(key,self.names)
                 if record not in self.ir.skeletons: self.fail("unknown vessel skeleton")
                 self.names[key]=self.vessels[key]=record
-                self.main.append("let "+name+" = new "+symbol(record)+"();" if self.web else "auto "+name+" = std::make_unique<"+symbol(record)+">();")
+                self.own("create",key,owned_type=OwnedType("vessel",record))
                 return
             m=re.fullmatch(r"inherit (\w+) from (\w+)",line)
             if m:
@@ -402,17 +406,13 @@ class SoulCompiler(Compiler):
                     self.names[key]="vault"
                     del self.names[old]
                     self.retired.add(old)
-                    if self.web: self.main.extend(["let "+name+" = "+symbol(old)+";",symbol(old)+" = null;"])
-                    else: self.main.append("auto "+name+" = std::move("+symbol(old)+");")
+                    self.own("transfer",key,source=old)
                     return
                 if old not in self.vessels: self.fail("inherit requires a live vessel or Vault")
                 self.names[key]=self.vessels[key]=self.vessels.pop(old)
                 del self.names[old]
                 self.retired.add(old)
-                if self.web:
-                    self.main.extend(["let "+name+" = "+symbol(old)+";",symbol(old)+" = null;"])
-                else:
-                    self.main.append("auto "+name+" = std::move("+symbol(old)+");")
+                self.own("transfer",key,source=old)
                 return
             m=re.fullmatch(r"bury (\w+)",line)
             if m:
@@ -420,12 +420,12 @@ class SoulCompiler(Compiler):
                 if key in self.vaults:
                     del self.vaults[key],self.names[key]
                     self.retired.add(key)
-                    self.main.append(symbol(key)+(" = null;" if self.web else ".reset();"))
+                    self.own("release",key)
                     return
                 if key not in self.vessels: self.fail("bury requires a live vessel or Vault")
                 del self.vessels[key],self.names[key]
                 self.retired.add(key)
-                self.main.append(symbol(key)+(" = null;" if self.web else ".reset();"))
+                self.own("release",key)
                 return
             self.fail("invalid vessel lifetime sentence")
         m=re.fullmatch(r"invoke (\w+)\.(\w+)(?: with (.+))?",line)
@@ -474,6 +474,11 @@ def analyze_soul(rows,target,relics=None):
         c.feed(line)
     if not c.ended or c.flow or c.attempts or c.record or c.pulse or c.block or c.signature_block or c.phantoms:
         c.fail("close all declarations and awaken the soul")
+    replay=verify_lifetime(c.ownership.events)
+    expected={k:OwnedType("vessel",v) for k,v in c.vessels.items()}
+    expected.update({k:OwnedType("vault",v.kind,v.count) for k,v in c.vaults.items()})
+    if replay.live!=expected or not replay.retired.issubset(c.retired) or replay.slots!=c.vault_budget:
+        c.fail("internal ownership IR mismatch")
     return c,linked
 
 def compile_soul(rows,target,relics=None):
