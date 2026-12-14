@@ -189,32 +189,46 @@ inline int bound_expression(const Module& m,const Function& f,const Expression& 
     }
     return bounds[e.nodes.size()-1];
 }
-inline std::string bulk_llvm(const Function& f){
-    const auto arity=f.inputs.size();
-    std::string s="define void @skell_batch_"+f.name+"(i64 %count, ptr noalias %out";
-    for(std::size_t j=0;j<arity;++j)s+=", ptr readonly %in"+std::to_string(j);
-    s+=") {\nentry:\n  %empty = icmp sle i64 %count, 0\n  br i1 %empty, label %exit, label %scan\nscan:\n  %i = phi i64 [ 0, %entry ], [ %next, %scan_next ]\n";
-    std::string valid="true";
-    for(std::size_t j=0;j<arity;++j){
-        auto k=std::to_string(j);
+inline std::string bulk_llvm(const Function& f,bool uniform=false){
+    const auto arity=f.inputs.size(),planes=arity-static_cast<std::size_t>(uniform);
+    std::string s="define void @"+std::string(uniform?"skell_uniform_":"skell_batch_")+f.name+"(i64 %count, ptr noalias %out";
+    for(std::size_t j=0;j<planes;++j)s+=", ptr readonly %in"+std::to_string(j);
+    if(uniform)s+=", double %held";
+    s+=") {\nentry:\n  %empty = icmp sle i64 %count, 0\n  br i1 %empty, label %exit, label %setup\nsetup:\n";
+    const std::string limit=llvm_number(std::ldexp(1.,128));
+    if(uniform){
+        s+="  %held_abs = call double @llvm.fabs.f64(double %held)\n";
+        s+="  %held_ok = fcmp ole double %held_abs, "+limit+"\n";
+        s+="  br i1 %held_ok, label %scan, label %slow\n";
+    }else s+="  br label %scan\n";
+    // Reduction rather than data-dependent early exit: LLVM can vectorize the
+    // scan itself. All input cells are valid readable memory by ABI contract.
+    s+="scan:\n  %i = phi i64 [ 0, %setup ], [ %next, %scan ]\n  %good = phi i1 [ true, %setup ], [ %all, %scan ]\n";
+    std::string valid="%good";
+    for(std::size_t j=0;j<planes;++j){
+        const auto k=std::to_string(j);
         s+="  %p"+k+" = getelementptr double, ptr %in"+k+", i64 %i\n";
         s+="  %x"+k+" = load double, ptr %p"+k+", align 8\n";
         s+="  %a"+k+" = call double @llvm.fabs.f64(double %x"+k+")\n";
-        s+="  %ok"+k+" = fcmp ole double %a"+k+", "+llvm_number(std::ldexp(1.,128))+"\n";
-        s+="  %all"+k+" = and i1 "+valid+", %ok"+k+"\n";valid="%all"+k;
+        s+="  %ok"+k+" = fcmp ole double %a"+k+", "+limit+"\n";
+        const auto dest=j+1==planes?std::string("%all"):"%all"+k;
+        s+="  "+dest+" = and i1 "+valid+", %ok"+k+"\n";valid=dest;
     }
-    s+="  br i1 "+valid+", label %scan_next, label %slow\nscan_next:\n  %next = add i64 %i, 1\n  %scanned = icmp eq i64 %next, %count\n  br i1 %scanned, label %fast, label %scan\n";
+    s+="  %next = add i64 %i, 1\n  %scanned = icmp eq i64 %next, %count\n  br i1 %scanned, label %select, label %scan\nselect:\n  br i1 %all, label %fast, label %slow\n";
     for(bool fast:{true,false}){
         const std::string tag=fast?"fast":"slow",idx="%"+tag+"_i";
-        s+=tag+":\n  "+idx+" = phi i64 [ 0, %"+(fast?"scan_next":"scan")+" ], [ %"+tag+"_next, %"+tag+" ]\n";
+        s+=tag+":\n  "+idx+" = phi i64 [ 0, %select ], ";
+        if(!fast&&uniform)s+="[ 0, %setup ], ";
+        s+="[ %"+tag+"_next, %"+tag+" ]\n";
         std::string args;
-        for(std::size_t j=0;j<arity;++j){
+        for(std::size_t j=0;j<planes;++j){
             const auto k=tag+std::to_string(j);
             s+="  %"+k+"p = getelementptr double, ptr %in"+std::to_string(j)+", i64 "+idx+"\n";
             s+="  %"+k+"x = load double, ptr %"+k+"p, align 8\n";
             if(j)args+=", ";
             args+="double %"+k+"x";
         }
+        if(uniform)args+=", double %held";
         s+="  %"+tag+"_value = call double @"+(fast?std::string("skell_proven_"):std::string("sk_"))+f.name+"("+args+")\n";
         s+="  %"+tag+"_out = getelementptr double, ptr %out, i64 "+idx+"\n";
         s+="  store double %"+tag+"_value, ptr %"+tag+"_out, align 8\n";
@@ -294,8 +308,10 @@ good:
             eligible[i]=true;
             LLVMFunction fast(m,f,true);fast.proven=true;
             result+=fast.emit(false);
-            if(!f.inputs.empty()&&std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end())
+            if(!f.inputs.empty()&&std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end()){
                 result+=bulk_llvm(f);
+                if(f.inputs.size()>=2)result+=bulk_llvm(f,true);
+            }
         }
     }
     return result;
