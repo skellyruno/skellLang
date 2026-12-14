@@ -31,7 +31,12 @@ const checkedJS=()=>{for(let i=0;i<n;i++){
  for(let j=0;j<4;j++){const product=v*dt;x=x+product;if(!Number.isFinite(product)||!Number.isFinite(x))throw Error("overflow");}
  q[3][i]=x;
 }};
-const tasks=[()=>old["batch.integrate"](n),()=>flash["batch.integrate"](n),checkedJS];
+const uncheckedJS=()=>{for(let i=0;i<n;i++){
+ const product=q[1][i]*q[2][i];let x=q[0][i];
+ for(let j=0;j<4;j++)x+=product;
+ q[3][i]=x;
+}};
+const tasks=[()=>old["batch.integrate"](n),()=>flash["batch.integrate"](n),checkedJS,uncheckedJS];
 for(let i=0;i<100;i++)for(const f of tasks)f();
 const times=tasks.map(()=>[]);
 for(let trial=0;trial<9;trial++)for(let k=0;k<tasks.length;k++){
@@ -41,6 +46,6 @@ for(let trial=0;trial<9;trial++)for(let k=0;k<tasks.length;k++){
  assert.deepEqual(j===0?p[3]:q[3],expected);
 }
 const med=times.map(x=>x.sort((a,b)=>a-b)[4]);
-console.log("FLASH fused guarded: previous SIMD %d ms, FLASH %d ms, checked JS %d ms",...med);
+console.log("SkellLang fused guarded: baseline SIMD %d ms, integrated SIMD %d ms, checked JS %d ms, unchecked JS %d ms",...med);
 console.log("FLASH speedup: %dx vs previous SIMD, %dx vs checked JS",med[0]/med[1],med[2]/med[1]);
 console.log("PASS: guarded fusion, scalar deoptimization, signed zero, invalid inputs, unused trap, division and capacity");

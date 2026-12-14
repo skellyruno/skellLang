@@ -5,6 +5,7 @@ is always available for inputs outside the guarded domain.
 """
 from dataclasses import replace
 import math
+import struct
 from .typed_ir import Expr
 
 ARITHMETIC=frozenset(("add","sub","mul","div","neg","abs","root"))
@@ -13,18 +14,27 @@ MAX_NODES=512
 MAX_LOCALS=128
 
 
-def fuse(f, functions):
+def fuse(f, functions, *, eliminate_duplicates=True):
     """Inline numeric calls once per occurrence, keeping eager local evaluation."""
     if f.result!="number" or any(t!="number" for _,t in f.inputs):
         return None
     locals_=[]
+    computed={}
     nodes=0
     def save(e):
+        # All operands are immutable SSA locals or literals. Use the exact
+        # binary64 bits, not float equality (which conflates +/- zero).
+        signature=(e.op,tuple((a.op,struct.pack(">d",a.value) if a.op=="const" else a.value)
+                              for a in e.args))
+        if eliminate_duplicates and signature in computed:
+            return computed[signature]
         if len(locals_)>=MAX_LOCALS:
             raise ValueError("fusion budget")
         key="__flash"+str(len(locals_))
         locals_.append((key,e))
-        return Expr("local","number",value=key)
+        result=Expr("local","number",value=key)
+        computed[signature]=result
+        return result
     def expand(e,scope,depth=0):
         nonlocal nodes
         nodes+=1

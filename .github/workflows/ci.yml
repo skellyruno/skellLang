@@ -104,6 +104,6 @@ jobs:
           node tests/native/check_batch_web.mjs batch-raw.wasm batch-opt.wasm batch.wasm
           python -m skelllang.rune examples/RuneBatch.skell batch-simd.wasm --target wasm-simd
           node tests/native/check_simd_web.mjs batch-opt.wasm batch.wasm batch-simd.wasm
-          python -m skelllang.rune examples/RuneFlash.skell flash-old.wasm --target wasm-simd
-          python -m skelllang.rune examples/RuneFlash.skell flash.wasm --target wasm-flash
+          python -m skelllang.rune examples/RuneFlash.skell flash-old.wasm --target wasm-simd-baseline
+          python -m skelllang.rune examples/RuneFlash.skell flash.wasm --target wasm-simd
           node tests/native/check_flash_web.mjs flash-old.wasm flash.wasm

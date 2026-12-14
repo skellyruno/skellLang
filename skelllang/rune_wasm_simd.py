@@ -25,12 +25,18 @@ def pair_loop(f, u, get, iconst, address, *, bound=None):
     def set_(n):return b"\x21"+u(n)
     def tee(n):return b"\x22"+u(n)
     def constant(x):return op(12)+struct.pack("<dd",x,x)
-    scope={key:2+i for i,(key,_) in enumerate(f.inputs)}
-    for key,_ in f.locals:scope[key]=2+len(scope)
-    mask=2+len(scope)
+    arity=len(f.inputs)
+    first_vec=2+arity
+    scope={key:first_vec+i for i,(key,_) in enumerate(f.inputs)}
+    for key,_ in f.locals:scope[key]=first_vec+len(scope)
+    mask=first_vec+len(scope)
     scratch=mask+1
-    # One i32 index, then vectors for inputs, locals, validity mask, scratch.
-    declarations=b"\x02\x01\x7f"+u(len(scope)+2)+b"\x7b"
+    # Hoist all planar base addresses out of the hot pair loop.
+    # local 1=index, locals 2..arity+1=plane bases.
+    declarations=b"\x02"+u(1+arity)+b"\x7f"+u(len(scope)+2)+b"\x7b"
+    def pair_address(plane):
+        offset=get(1)+iconst(3)+b"\x74"
+        return offset if plane==0 else get(1+plane)+offset+b"\x6a"
     max_finite=constant(sys.float_info.max)
     def checked(code):
         return (code+tee(scratch)+op(0xec)+max_finite+op(0x4b)
@@ -41,10 +47,13 @@ def pair_loop(f, u, get, iconst, address, *, bound=None):
         code=b"".join(expr(a) for a in e.args)+op(OPS[e.op])
         return checked(code) if bound is None and e.op in CHECKED else code
     # Loop exits when fewer than two elements remain.
-    code=b"\x02\x40\x03\x40"+get(1)+iconst(1)+b"\x6a"+get(0)+b"\x4f\x0d\x01"
+    code=b""
+    for plane in range(1,arity+1):
+        code+=get(0)+iconst(plane*8)+b"\x6c"+set_(1+plane)
+    code+=b"\x02\x40\x03\x40"+get(1)+iconst(1)+b"\x6a"+get(0)+b"\x4f\x0d\x01"
     code+=op(12)+b"\xff"*16+set_(mask)
     for plane,(key,_) in enumerate(f.inputs):
-        load=address(plane)+op(0)+b"\x03\x00"
+        load=pair_address(plane)+op(0)+b"\x03\x00"
         if bound is None:
             code+=checked(load)+set_(scope[key])
         else:
@@ -58,6 +67,6 @@ def pair_loop(f, u, get, iconst, address, *, bound=None):
     code+=expr(f.returns)+set_(scratch)
     if bound is None:
         code+=get(mask)+op(195)+b"\x45\x04\x40\x00\x0b"
-    code+=address(len(f.inputs))+get(scratch)+op(11)+b"\x03\x00"
+    code+=pair_address(arity)+get(scratch)+op(11)+b"\x03\x00"
     code+=get(1)+iconst(2)+b"\x6a"+set_(1)+b"\x0c\x00\x0b\x0b"
     return declarations,code
