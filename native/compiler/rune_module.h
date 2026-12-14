@@ -64,14 +64,20 @@ inline Kind local_kind(const Function& f,View name){
 inline Expression parse_expression(View source,const Module& m,const Function& f){
     if(source.empty()||source.size()>512)throw std::runtime_error("expression length");
     Token tokens[128];std::size_t count=0;
-    if(lex_rune(source.data(),source.size(),tokens,128,count)!=LexStatus::ok)throw std::runtime_error("invalid expression token");
+    if(lex_rune(source.data(),source.size(),tokens,128,count,true)!=LexStatus::ok)throw std::runtime_error("invalid expression token");
     ArithmeticParser p{source.data(),tokens,count};p.full=true;
     const int root=p.expr();
     if(root<0||p.pos!=count||root!=p.used-1)throw std::runtime_error("invalid expression syntax");
     Expression e;e.source=std::string(source);
     const auto resolve=[&](const ExprNode& n,const Kind* args,bool call){
         const auto name=source.substr(n.token.start,n.token.size);
-        if(!call)return local_kind(f,name);
+        if(!call){
+            const auto resolved=local_kind(f,name);
+            if(resolved==Kind::invalid&&name.find('[')!=View::npos)
+                throw std::runtime_error("unknown collection or index out of bounds at expression column "+
+                                         std::to_string(n.token.start+1));
+            return resolved;
+        }
         const auto i=m.find(name);
         if(i==m.functions.size())return Kind::invalid;
         const auto& target=m.functions[i];
@@ -94,11 +100,46 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
     e.cost=static_cast<std::uint32_t>(cost);
     return e;
 }
-inline Module parse_module(View source){
+// A fixed collection owns eager scalar locals. Its indexed names cannot
+// collide with grammar identifiers. Both backends use existing local slots.
+inline bool collection_name(const Function& f,View name){
+    for(const auto& l:f.locals){
+        const View key=l.symbol.name;
+        if(key.size()>name.size()&&key[name.size()]=='['&&prefix(key,name))return true;
+    }
+    return false;
+}
+inline void collection(Function& f,const Module& m,View name,View items){
+    if(items.size()<3||items.size()>512||items.front()!='['||items.back()!=']')
+        throw std::runtime_error("expected nonempty numbers literal");
+    items.remove_prefix(1);items.remove_suffix(1);
+    std::vector<Local> elements;
+    std::size_t start=0;
+    int depth=0;
+    for(std::size_t i=0;i<=items.size();++i){
+        if(i<items.size()){
+            if(items[i]=='(')++depth;
+            if(items[i]==')'&&--depth<0)throw std::runtime_error("invalid numbers literal");
+            if(items[i]!=','||depth)continue;
+        }
+        if(depth||elements.size()+f.locals.size()>=32)throw std::runtime_error("invalid numbers literal or local limit");
+        auto value=parse_expression(trim(items.substr(start,i-start)),m,f);
+        if(value.types.kinds[value.nodes.size()-1]!=Kind::number)
+            throw std::runtime_error("numbers element must be numeric");
+        auto key=std::string(name)+"["+std::to_string(elements.size())+"]";
+        elements.push_back(Local{Symbol{std::move(key),Kind::number},std::move(value)});
+        start=i+1;
+    }
+    for(auto& l:elements)f.locals.push_back(std::move(l));
+}
+inline Module parse_module(View source,Module m={}){
+    const auto imported=m.functions.size();
+    const auto visible=std::move(m.exports);
+    m.exports.clear();
     if(source.size()>32768)throw std::runtime_error("source exceeds 32 KiB");
     for(unsigned char c:source)if(c>=128||(c<32&&c!='\n'&&c!='\r'&&c!='\t'))
         throw std::runtime_error("standalone compiler accepts canonical ASCII Rune 2");
-    Module m;Function f;bool active=false,header=false,ended=false;
+    Function f;bool active=false,header=false,ended=false;
     std::size_t rows=0,line=0;
     while(!source.empty()){
         ++line;const auto end=source.find('\n');
@@ -112,6 +153,17 @@ inline Module parse_module(View source){
             if(active){
                 if(s=="skell end"){
                     if(f.returns.nodes.empty())throw std::runtime_error("missing return");
+                    if(imported){
+                        const auto verify=[&](const Expression& e){
+                            for(const auto& n:e.nodes)if(n.op==ExprOp::call){
+                                const auto id=m.find(token(e,n));
+                                if(id<imported&&std::find(visible.begin(),visible.end(),id)==visible.end())
+                                    throw std::runtime_error("private dependency recipe");
+                            }
+                        };
+                        for(const auto& l:f.locals)verify(l.expr);
+                        verify(f.returns);
+                    }
                     std::uint64_t total=f.returns.cost;
                     for(const auto& l:f.locals)total+=l.expr.cost;
                     if(total>100000)throw std::runtime_error("expanded work budget");
@@ -123,8 +175,12 @@ inline Module parse_module(View source){
                     const auto declaration=s.substr(0,sep);
                     const auto as=declaration.find(" as ");
                     const auto name=declaration.substr(0,as);
-                    if(!valid_name(name)||f.locals.size()>=32||local_kind(f,name)!=Kind::invalid||m.find(name)!=m.functions.size())
+                    if(!valid_name(name)||collection_name(f,name)||f.locals.size()>=32||local_kind(f,name)!=Kind::invalid||m.find(name)!=m.functions.size())
                         throw std::runtime_error("invalid or duplicate local");
+                    if(as!=View::npos&&declaration.substr(as+4)=="numbers"){
+                        collection(f,m,name,s.substr(sep+3));
+                        continue;
+                    }
                     auto e=parse_expression(s.substr(sep+3),m,f);
                     const Kind t=e.types.kinds[e.nodes.size()-1];
                     if(as!=View::npos&&kind(declaration.substr(as+4))!=t)
@@ -165,7 +221,7 @@ inline Module parse_module(View source){
                 active=true;
             }else if(prefix(s,"reveal ")){
                 const auto i=m.find(s.substr(7));
-                if(i==m.functions.size()||std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end())
+                if(i<imported||i==m.functions.size()||std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end())
                     throw std::runtime_error("unknown or duplicate export");
                 m.exports.push_back(i);
             }else if(s=="awaken")ended=true;

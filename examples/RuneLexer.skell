@@ -11,6 +11,37 @@ skell end
 skell recipe continuation with code as number yields truth
 skell return alpha(code) or digit(code) or code == 95
 skell end
+# Streaming Rune expression scanner. The caller supplies an integer byte
+# and lookahead (-1 at EOF). A positive state consumes one byte.
+# Zero finishes the token without consuming. Minus one rejects the input.
+skell recipe punctuation with c as number yields truth
+skell return (c >= 40 and c <= 45) or c == 47
+skell end
+skell recipe operatorstate with c as number, ahead as number yields number
+skell let compare = c == 60 or c == 62
+skell let equal = c == 61 or c == 33
+skell let pair = (compare or equal) and ahead == 61
+skell return when pair then 4 otherwise when compare or punctuation(c) then 5 otherwise -1
+skell end
+skell recipe starttoken with c as number, ahead as number yields number
+skell let decimal = c == 46 and digit(ahead)
+skell let space = c == 32 or c == 9
+skell let other = when space then 6 otherwise operatorstate(c,ahead)
+skell return when alpha(c) then 1 otherwise when digit(c) then 2 otherwise when decimal then 3 otherwise other
+skell end
+skell recipe scan with mode as number, c as number, ahead as number yields number
+skell let point = c == 46 and digit(ahead)
+skell let integer = when digit(c) then 2 otherwise when point then 3 otherwise 0
+skell let fraction = when digit(c) then 3 otherwise 0
+skell let suffix = when mode == 4 then 5 otherwise 0
+skell let numeric = when mode == 2 then integer otherwise when mode == 3 then fraction otherwise suffix
+skell let ident = when continuation(c) then 1 otherwise when c == 91 then 7 otherwise 0
+skell let close = when mode == 8 and c == 93 then 5 otherwise -1
+skell let index = when digit(c) then 8 otherwise close
+skell let tail = when mode == 7 or mode == 8 then index otherwise numeric
+skell return when mode == 0 then starttoken(c,ahead) otherwise when mode == 1 then ident otherwise tail
+skell end
+reveal scan
 reveal digit
 reveal alpha
 reveal continuation

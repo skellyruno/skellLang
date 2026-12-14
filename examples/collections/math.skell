@@ -1,0 +1,9 @@
+skelly rune 2
+skell recipe twice with x as number yields number
+skell return x+x
+skell end
+skell recipe combine with x as number, y as number yields number
+skell return twice(x)+y
+skell end
+reveal combine
+awaken

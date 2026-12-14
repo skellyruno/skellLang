@@ -12,7 +12,7 @@ inline bool alpha(char c) noexcept {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 }
 inline LexStatus lex_rune(const char* p, std::size_t size, Token* out,
-                          std::size_t capacity, std::size_t& count) noexcept {
+                          std::size_t capacity, std::size_t& count,bool indexed=false) noexcept {
     count = 0;
     std::size_t i = 0;
     while (i < size) {
@@ -28,6 +28,12 @@ inline LexStatus lex_rune(const char* p, std::size_t size, Token* out,
             while (i < size && digit(p[i])) ++i;
         } else if (alpha(c)) {
             while (i < size && (alpha(p[i]) || digit(p[i]) || p[i] == '_')) ++i;
+            if(indexed&&i<size&&p[i]=='['){
+                ++i;
+                if(i==size||!digit(p[i]))return LexStatus::invalid;
+                while(i<size&&digit(p[i]))++i;
+                if(i==size||p[i++]!=']')return LexStatus::invalid;
+            }
         } else if (c == '=' || c == '!') {
             if (i == size || p[i] != '=') return LexStatus::invalid;
             ++i;

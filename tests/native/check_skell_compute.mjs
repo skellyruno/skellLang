@@ -29,6 +29,7 @@ assert.equal(duplicate.textContent,"4");
 listener({target:{closest:()=>({dataset:{skellKey:"unrelated"}})}});
 assert.equal(calls,2);
 click(3);assert.equal(calls,4);assert.equal(duplicate.textContent,"9");assert.deepEqual(computed.map(e=>e.textContent),["9",String(1/3)]);
+click(3);assert.equal(calls,4);
 click(0);assert.deepEqual(computed.map(e=>e.textContent),["0","Calculation failed"]);
 await vm.runInNewContext(read("compute.js"),{document,WebAssembly,fetch:async()=>({ok:false})});
 assert(computed.every(e=>e.textContent==="Calculation unavailable"));

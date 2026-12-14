@@ -242,13 +242,17 @@ inline std::map<std::string,std::string> emit(const Site& s,const Module* math=n
     for (const el of outputs) el.textContent = "Calculation unavailable";
     return;
   }
+  const previous = new Map();
   function update(key) {
     const functions = bySource.get(key);
     if (!functions) return;
+    const input = values.get(key).textContent;
+    if (previous.get(key) === input) return;
+    previous.set(key, input);
     for (const [name, targets] of functions) {
       let text = "Calculation failed";
       try {
-        const value = module[name](Number(values.get(key).textContent));
+        const value = module[name](Number(input));
         if (Number.isFinite(value)) text = String(value);
       } catch (_) { /* Keep the failure scoped to this calculation. */ }
       for (const el of targets) if (el.textContent !== text) el.textContent = text;
@@ -314,13 +318,16 @@ footer{border-top:1px solid var(--line);color:var(--muted)}
     const group = groups.get(button.dataset.skellKey);
     if (!group) continue;
     button.addEventListener("click", () => {
+      const before = group.value;
       switch (button.dataset.skellAction) {
         case "increment": group.value = Math.min(999999999, group.value + 1); break;
         case "decrement": group.value = Math.max(0, group.value - 1); break;
         case "reset": group.value = group.initial; break;
         default: return;
       }
-      for (const el of group.outputs) el.textContent = String(group.value);
+      if (before === group.value) return;
+      const text = String(group.value);
+      for (const el of group.outputs) el.textContent = text;
     });
   }
 })();

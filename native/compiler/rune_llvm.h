@@ -117,7 +117,7 @@ struct LLVMFunction {
         for(const auto& l:function.locals)locals.push_back(expr(l.expr,static_cast<int>(l.expr.nodes.size()-1)));
         auto value=expr(function.returns,static_cast<int>(function.returns.nodes.size()-1));
         line("ret "+llvm_type(function.result)+" "+value);
-        code+="}\n\n";return code;
+        code+="}\n\n";return std::move(code);
     }
 };
 // Conservative inclusive power-of-two bounds, with runtime input guards.
@@ -280,7 +280,7 @@ good:
 )IR";
     const auto keep=reachable(m,m.exports,optimize);
     std::vector<std::string> emitted(m.functions.size()),keys(m.functions.size());
-    std::vector<unsigned char> cached(m.functions.size(),0);
+    std::vector<const std::string*> cached(cache?m.functions.size():0,nullptr);
     // Resolve cache hits before scheduling. Only live misses need workers.
     std::string module_key;
     if(cache)module_key=x86_variants?"x":"p";
@@ -297,7 +297,7 @@ good:
             // Include order, linkage, modes and every live dependency.
             module_key+=std::to_string(keys[i].size())+":"+keys[i];
             const auto it=cache->bodies.find(keys[i]);
-            if(it!=cache->bodies.end()){emitted[i]=it->second;cached[i]=1;continue;}
+            if(it!=cache->bodies.end()){cached[i]=&it->second;continue;}
         }
         if(cache)work.push_back(i);
         nodes+=f.returns.nodes.size();
@@ -308,15 +308,56 @@ good:
         cache->misses=0;
         return cache->module_ir;
     }
+    // Whole-module hits need no temporary copies of individual bodies.
+    for(std::size_t i=0;i<cached.size();++i)if(cached[i])emitted[i]=*cached[i];
     if(!jobs)jobs=nodes>=512?std::max(1u,std::thread::hardware_concurrency()):1;
     const auto count=cache?work.size():m.functions.size();
-    jobs=std::min({jobs,4u,static_cast<unsigned>(count)});
+    jobs=std::max(1u,std::min({jobs,4u,static_cast<unsigned>(count)}));
+    // Establish callee bounds in declaration order before any unchecked
+    // body is emitted. Workers write independent slots in source order.
+    std::vector<bool> eligible(m.functions.size(),false);
+    if(optimize){
+        for(std::size_t i=0;i<m.functions.size();++i){
+            const auto& f=m.functions[i];
+            if(!keep[i]||bound_function(m,f,std::vector<int>(f.inputs.size(),128),0)>1023)continue;
+            bool valid=true;
+            const auto check=[&](const Expression& e){
+                for(const auto& n:e.nodes)if(n.op==ExprOp::call){
+                    auto j=m.find(token(e,n));
+                    if(j<m.functions.size()&&!eligible[j])valid=false;
+                }
+            };
+            for(const auto& l:f.locals)check(l.expr);
+            check(f.returns);
+            if(!valid)continue;
+            eligible[i]=true;
+        }
+    }
+    std::vector<std::string> specialized(m.functions.size());
     const auto lower=[&](unsigned worker){
         for(std::size_t k=worker;k<count;k+=jobs){
             const auto i=cache?work[k]:k;
             if(!keep[i])continue;
-            LLVMFunction f(m,m.functions[i],optimize);
-            emitted[i]=f.emit(exported(i));
+            LLVMFunction checked(m,m.functions[i],optimize);
+            emitted[i]=checked.emit(exported(i));
+        }
+        // A changed dependency can change a cached caller's proof.
+        for(std::size_t i=worker;i<m.functions.size();i+=jobs){
+            if(!eligible[i])continue;
+            const auto& f=m.functions[i];
+            auto& output=specialized[i];
+            LLVMFunction fast(m,f,true);fast.proven=true;
+            output+=fast.emit(false);
+            if(!f.inputs.empty()&&exported(i)){
+                output+=bulk_llvm(f);
+                if(f.inputs.size()>=2){
+                    output+=bulk_llvm(f,true);
+                    if(x86_variants){
+                        output+=bulk_llvm(f,true,"_avx2","+avx,+avx2");
+                        output+=bulk_llvm(f,true,"_avx512","+avx,+avx2,+avx512f");
+                    }
+                }
+            }
         }
     };
     std::vector<std::future<void>> pending;
@@ -338,37 +379,12 @@ good:
         retained=bytes;
         cache->bodies.swap(next); // retain one generation, no disk or global cache
     }
+    std::size_t bytes=result.size();
+    for(const auto& code:emitted)bytes+=code.size();
+    for(const auto& code:specialized)bytes+=code.size();
+    result.reserve(bytes);
     for(const auto& code:emitted)result+=code;
-    if(optimize){
-        std::vector<bool> eligible(m.functions.size(),false);
-        for(std::size_t i=0;i<m.functions.size();++i){
-            const auto& f=m.functions[i];
-            if(!keep[i]||bound_function(m,f,std::vector<int>(f.inputs.size(),128),0)>1023)continue;
-            bool valid=true;
-            const auto check=[&](const Expression& e){
-                for(const auto& n:e.nodes)if(n.op==ExprOp::call){
-                    auto j=m.find(token(e,n));
-                    if(j<m.functions.size()&&!eligible[j])valid=false;
-                }
-            };
-            for(const auto& l:f.locals)check(l.expr);
-            check(f.returns);
-            if(!valid)continue;
-            eligible[i]=true;
-            LLVMFunction fast(m,f,true);fast.proven=true;
-            result+=fast.emit(false);
-            if(!f.inputs.empty()&&std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end()){
-                result+=bulk_llvm(f);
-                if(f.inputs.size()>=2){
-                    result+=bulk_llvm(f,true);
-                    if(x86_variants){
-                        result+=bulk_llvm(f,true,"_avx2","+avx,+avx2");
-                        result+=bulk_llvm(f,true,"_avx512","+avx,+avx2,+avx512f");
-                    }
-                }
-            }
-        }
-    }
+    for(const auto& code:specialized)result+=code;
     if(cache){
         cache->module_key.clear();
         cache->module_ir.clear();

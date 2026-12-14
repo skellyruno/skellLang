@@ -4,39 +4,61 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+namespace {
+std::string read_source(const std::string& path,std::size_t limit){
+    if(path.size()<6||path.substr(path.size()-6)!=".skell")
+        throw std::runtime_error("plaintext .skell required");
+    std::ifstream input(path,std::ios::binary);
+    if(!input)throw std::runtime_error("cannot open source");
+    std::string source(limit+1,'\0');
+    input.read(source.data(),static_cast<std::streamsize>(source.size()));
+    if(input.bad())throw std::runtime_error("source read failed");
+    source.resize(static_cast<std::size_t>(input.gcount()));
+    if(source.size()>limit)throw std::runtime_error("source exceeds byte budget");
+    return source;
+}
+skell::Module link_sources(const std::string& root,int count,char** paths){
+    skell::Module result;
+    std::size_t remaining=32768-root.size();
+    for(int i=0;i<count;i+=2){
+        try{
+            auto source=read_source(paths[i+1],remaining);
+            remaining-=source.size();
+            auto previous=result.exports;
+            result=skell::parse_module(source,std::move(result));
+            result.exports.insert(result.exports.end(),previous.begin(),previous.end());
+        }catch(const std::runtime_error& e){
+            throw std::runtime_error("dependency "+std::to_string(i/2+1)+": "+e.what());
+        }
+    }
+    return skell::parse_module(root,std::move(result));
+}
+}
 int main(int argc,char** argv){
     try{
-        if(argc<3)throw std::runtime_error("usage: skell web SOURCE.skell OUTPUT_DIRECTORY [--wasm MODULE.skell] | skell check SOURCE.skell | skell compile SOURCE.skell OUTPUT.wasm|OUTPUT.ll [--no-opt|--x86-variants] | skell build SOURCE.skell OUTPUT --clang ABSOLUTE_PATH [--no-opt]");
+        if(argc<3)throw std::runtime_error("usage: skell web SOURCE.skell OUTPUT_DIRECTORY [--wasm MODULE.skell] | skell check SOURCE.skell | skell compile SOURCE.skell OUTPUT.wasm|OUTPUT.ll [--no-opt|--x86-variants] | skell build SOURCE.skell OUTPUT --clang ABSOLUTE_PATH [--no-opt] (append --module LIB.skell in dependency order)");
         const std::string action=argv[1],path=argv[2];
-        if(path.size()<6||path.substr(path.size()-6)!=".skell")throw std::runtime_error("plaintext .skell required");
+        const int end=argc;
+        while(argc>=5&&std::string(argv[argc-2])=="--module")argc-=2;
+        const int extra=end-argc;
+        if(extra>16)throw std::runtime_error("at most eight dependency modules");
         const bool check=action=="check"&&argc==3;
         const bool variants=action=="compile"&&argc==5&&std::string(argv[4])=="--x86-variants";
         const bool compile=action=="compile"&&(argc==4||(argc==5&&(std::string(argv[4])=="--no-opt"||variants)));
         const bool build=action=="build"&&(argc==6||(argc==7&&std::string(argv[6])=="--no-opt"))&&std::string(argv[4])=="--clang";
         const bool web=action=="web"&&(argc==4||(argc==6&&std::string(argv[4])=="--wasm"));
         if(!check&&!compile&&!build&&!web)throw std::runtime_error("invalid command");
-        std::ifstream input(path,std::ios::binary);
-        if(!input)throw std::runtime_error("cannot open source");
-        std::string source(web?131073:32769,'\0');input.read(&source[0],static_cast<std::streamsize>(source.size()));
-        if(input.bad())throw std::runtime_error("source read failed");
-        source.resize(static_cast<std::size_t>(input.gcount()));
+        if(web&&argc==4&&extra)throw std::runtime_error("web dependencies require --wasm");
+        const auto source=read_source(path,web?131072:32768);
         if(web){
             if(argc==4)skell::web::build(source,argv[3]);
             else{
-                const std::string path2=argv[5];
-                if(path2.size()<6||path2.substr(path2.size()-6)!=".skell")throw std::runtime_error("plaintext WASM module required");
-                std::ifstream module_file(path2,std::ios::binary);
-                if(!module_file)throw std::runtime_error("cannot open WASM source");
-                std::string module_source(32769,'\0');
-                module_file.read(&module_source[0],static_cast<std::streamsize>(module_source.size()));
-                if(module_file.bad())throw std::runtime_error("WASM source read failed");
-                module_source.resize(static_cast<std::size_t>(module_file.gcount()));
-                const auto module=skell::parse_module(module_source);
+                const auto module=link_sources(read_source(argv[5],32768),extra,argv+argc);
                 skell::web::build(source,argv[3],&module);
             }
             return 0;
         }
-        auto m=skell::parse_module(source);
+        auto m=link_sources(source,extra,argv+argc);
         if(check){std::cout<<"Valid Rune 2 module\n";return 0;}
         const std::string dest=argv[3];
         if(build){skell::build_application(m,dest,argv[5],argc==6);return 0;}

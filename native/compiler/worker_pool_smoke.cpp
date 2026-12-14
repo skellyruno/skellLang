@@ -14,6 +14,14 @@ int main(){
     if(!failed)return 2;
     pool.dispatch(4,[&](std::size_t i){++sums[i];});
     for(std::size_t i=0;i<4;++i)if(sums[i]!=1001-static_cast<int>(i)*250)return 3;
+    for(std::size_t nested=0;nested<4;++nested){
+        try{
+            pool.dispatch(4,[&](std::size_t i){
+                if(i==nested)pool.dispatch(1,[](std::size_t){});
+            });
+            return 8;
+        }catch(const std::logic_error&){}
+    }
     using namespace skell::runtime;
     const auto square=[](std::int64_t n,double* out,const double* in){
         for(std::int64_t i=0;i<n;++i)out[i]=in[i]*in[i];

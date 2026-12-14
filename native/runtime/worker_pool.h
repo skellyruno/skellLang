@@ -20,6 +20,15 @@ class WorkerPool {
     std::size_t generation_=0,active_=0,remaining_=0;
     bool stopping_=false;
     unsigned capacity_=1;
+    inline static thread_local const WorkerPool* executing_=nullptr;
+    std::exception_ptr invoke(std::size_t index) noexcept{
+        const auto previous=executing_;
+        executing_=this;
+        std::exception_ptr failed;
+        try{task_(index);}catch(...){failed=std::current_exception();}
+        executing_=previous;
+        return failed;
+    }
     void worker(std::size_t index){
         std::size_t seen=0;
         std::unique_lock<std::mutex> lock(mutex_);
@@ -29,8 +38,7 @@ class WorkerPool {
             seen=generation_;
             if(index>=active_)continue;
             lock.unlock();
-            std::exception_ptr failed;
-            try{task_(index);}catch(...){failed=std::current_exception();}
+            const auto failed=invoke(index);
             lock.lock();
             if(failed&&!failure_)failure_=failed;
             if(--remaining_==0)done_.notify_one();
@@ -55,13 +63,13 @@ public:
     // No nested dispatch on this same pool; destruction must not race dispatch.
     void dispatch(std::size_t count,std::function<void(std::size_t)> task){
         if(!count||count>size()||!task)throw std::invalid_argument("invalid worker dispatch");
+        if(executing_==this)throw std::logic_error("recursive worker dispatch");
         std::lock_guard<std::mutex> submission(submission_);
         std::unique_lock<std::mutex> lock(mutex_);
         task_=std::move(task);active_=remaining_=count;failure_=nullptr;++generation_;
         if(count>1)wake_.notify_all();
         lock.unlock();
-        std::exception_ptr failed;
-        try{task_(0);}catch(...){failed=std::current_exception();}
+        const auto failed=invoke(0);
         lock.lock();
         if(failed&&!failure_)failure_=failed;
         --remaining_;
