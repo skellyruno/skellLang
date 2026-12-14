@@ -74,6 +74,39 @@ skell let c as numbers = allocate 1048576
 skell let d as numbers = allocate 1048576
 skell return innerbudget()
 skell end
+skell recipe borrowed with x as number yields number
+skell let data as numbers = allocate 4
+skell put data at 2 = x
+skell let first as numbers = borrow data
+skell let second as numbers = borrow data
+skell let a = lookup first at 2
+skell let b = lookup second at 2
+skell endborrow first
+skell endborrow second
+skell resize data to 8
+skell put data at 3 = a+b
+skell return lookup data at 3
+skell end
+skell recipe implicitborrow with x as number yields number
+skell let data as numbers = allocate 1
+skell put data at 0 = x
+skell let alias as numbers = borrow data
+skell return lookup alias at 0
+skell end
+skell recipe heaptext with count as number, code as number yields number
+skell let label as text = allocate count
+skell put label at 0 = code
+skell let view as text = borrow label
+skell let first = lookup view at 0
+skell endborrow view
+skell resize label to count+1
+skell let moved as text = move label
+skell let tail = lookup moved at count
+skell return first + tail
+skell end
+reveal borrowed
+reveal implicitborrow
+reveal heaptext
 reveal resized
 reveal transferred
 reveal shrinkzero

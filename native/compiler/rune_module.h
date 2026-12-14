@@ -84,19 +84,38 @@ inline bool has_length(const Function& f,View name){
 inline std::string fill_key(View name){return std::string(name)+".#fill";}
 inline std::size_t fill_slot(const Function& f,View name){return local_index(f,fill_key(name));}
 inline bool has_fill(const Function& f,View name){return fill_slot(f,name)<f.inputs.size()+f.locals.size();}
-inline bool has_heap(const Function& f,View name){
+inline ExprOp heap_kind(const Function& f,View name){
     const auto slot=length_slot(f,name);
-    return slot>=f.inputs.size()&&slot<f.inputs.size()+f.locals.size()&&
-        (f.locals[slot-f.inputs.size()].expr.nodes.back().op==ExprOp::heap_alloc||
-         f.locals[slot-f.inputs.size()].expr.nodes.back().op==ExprOp::heap_move);
+    if(slot>=f.inputs.size()&&slot<f.inputs.size()+f.locals.size())
+        return f.locals[slot-f.inputs.size()].expr.nodes.back().op;
+    return ExprOp::literal;
 }
-// A name remains reserved after transfer or release. Parsing sees only
-// preceding statements; lowering can still identify earlier accesses.
+inline bool is_borrow_op(ExprOp op){return op==ExprOp::heap_borrow||op==ExprOp::heap_text_borrow;}
+inline bool is_move_op(ExprOp op){return op==ExprOp::heap_move||op==ExprOp::heap_text_move;}
+inline bool is_alloc_op(ExprOp op){return op==ExprOp::heap_alloc||op==ExprOp::heap_text_alloc;}
+inline bool has_heap(const Function& f,View name){
+    const auto op=heap_kind(f,name);
+    return is_alloc_op(op)||is_move_op(op)||is_borrow_op(op);
+}
+inline bool heap_text(const Function& f,View name){
+    const auto op=heap_kind(f,name);
+    return op==ExprOp::heap_text_alloc||op==ExprOp::heap_text_move||op==ExprOp::heap_text_borrow;
+}
 inline bool heap_live(const Function& f,View name){
     if(!has_heap(f,name))return false;
     for(const auto& l:f.locals){
         const auto& n=l.expr.nodes.back();
-        if((n.op==ExprOp::heap_move||n.op==ExprOp::heap_release)&&token(l.expr,n)==name)return false;
+        if((is_move_op(n.op)||n.op==ExprOp::heap_release||n.op==ExprOp::heap_endborrow)&&token(l.expr,n)==name)return false;
+    }
+    return true;
+}
+inline bool heap_writable(const Function& f,View name){
+    if(!heap_live(f,name)||is_borrow_op(heap_kind(f,name)))return false;
+    for(const auto& l:f.locals){
+        const auto& n=l.expr.nodes.back();
+        if(!is_borrow_op(n.op)||token(l.expr,n)!=name)continue;
+        const auto alias=View(l.symbol.name).substr(0,l.symbol.name.size()-8);
+        if(heap_live(f,alias))return false;
     }
     return true;
 }
@@ -106,7 +125,7 @@ inline Expression heap_statement(ExprOp op,View name){
     e.types.kinds[0]=Kind::number;e.cost=1;return e;
 }
 inline bool uses_heap(const Function& f){
-    for(const auto& l:f.locals)if(l.expr.nodes.back().op==ExprOp::heap_alloc)return true;
+    for(const auto& l:f.locals)if(is_alloc_op(l.expr.nodes.back().op))return true;
     return false;
 }
 inline bool uses_heap(const Module& m){
@@ -282,9 +301,9 @@ inline void repeat_collection(Function& f,const Module& m,View name,View value){
 }
 // Heap owners are private to one recipe invocation. They cannot appear in
 // scalar parameters or returns, cannot alias, and cannot be copied.
-inline void allocate_collection(Function& f,const Module& m,View name,View count_source){
+inline void allocate_collection(Function& f,const Module& m,View name,View count_source,bool text=false){
     std::size_t owners=0;
-    for(const auto& l:f.locals)if(l.expr.nodes.back().op==ExprOp::heap_alloc)++owners;
+    for(const auto& l:f.locals)if(is_alloc_op(l.expr.nodes.back().op))++owners;
     if(owners>=4||f.locals.size()>=32)throw std::runtime_error("heap owner budget");
     auto e=parse_expression(count_source,m,f);
     if(e.types.kinds[e.nodes.size()-1]!=Kind::number||e.nodes.size()>=64)
@@ -292,7 +311,7 @@ inline void allocate_collection(Function& f,const Module& m,View name,View count
     const int child=static_cast<int>(e.nodes.size()-1);
     const auto offset=e.source.size()+1;
     e.source+=" ";e.source+=name;
-    ExprNode n{};n.op=ExprOp::heap_alloc;n.token={offset,name.size()};n.args[0]=child;n.argc=1;
+    ExprNode n{};n.op=text?ExprOp::heap_text_alloc:ExprOp::heap_alloc;n.token={offset,name.size()};n.args[0]=child;n.argc=1;
     e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);++e.cost;
     f.locals.push_back({{length_key(name),Kind::number},std::move(e)});
 }
@@ -301,7 +320,7 @@ inline void put_collection(Function& f,const Module& m,View statement){
     const auto eq=at==View::npos?View::npos:statement.find(" = ",at+4);
     if(at==View::npos||eq==View::npos||f.locals.size()>=32)throw std::runtime_error("expected put OWNER at INDEX = VALUE");
     const auto name=statement.substr(0,at);
-    if(!valid_name(name)||!heap_live(f,name))throw std::runtime_error("put requires a live heap owner");
+    if(!valid_name(name)||!heap_writable(f,name))throw std::runtime_error("put requires an unborrowed live heap owner");
     auto index=parse_expression(statement.substr(at+4,eq-at-4),m,f);
     auto value=parse_expression(statement.substr(eq+3),m,f);
     if(index.types.kinds[index.nodes.size()-1]!=Kind::number||value.types.kinds[value.nodes.size()-1]!=Kind::number||
@@ -321,21 +340,32 @@ inline void put_collection(Function& f,const Module& m,View statement){
     index.types.kinds[index.nodes.size()]=Kind::number;index.nodes.push_back(n);index.cost+=value.cost+1;
     f.locals.push_back({{std::string(name)+".#put"+std::to_string(f.locals.size()),Kind::number},std::move(index)});
 }
-inline void move_collection(Function& f,View destination,View source){
-    if(!valid_name(source)||!heap_live(f,source)||f.locals.size()>=32)
-        throw std::runtime_error("move requires live heap owner");
-    f.locals.push_back({{length_key(destination),Kind::number},heap_statement(ExprOp::heap_move,source)});
+inline void move_collection(Function& f,View destination,View source,bool text=false){
+    if(!valid_name(source)||!heap_writable(f,source)||heap_text(f,source)!=text||f.locals.size()>=32)
+        throw std::runtime_error("move requires matching unborrowed live heap owner");
+    f.locals.push_back({{length_key(destination),Kind::number},heap_statement(text?ExprOp::heap_text_move:ExprOp::heap_move,source)});
+}
+inline void borrow_collection(Function& f,View destination,View source,bool text=false){
+    if(!valid_name(source)||!heap_live(f,source)||is_borrow_op(heap_kind(f,source))||
+       heap_text(f,source)!=text||f.locals.size()>=32)
+        throw std::runtime_error("borrow requires matching live heap owner");
+    f.locals.push_back({{length_key(destination),Kind::number},heap_statement(text?ExprOp::heap_text_borrow:ExprOp::heap_borrow,source)});
+}
+inline void end_borrow(Function& f,View name){
+    if(!valid_name(name)||!heap_live(f,name)||!is_borrow_op(heap_kind(f,name))||f.locals.size()>=32)
+        throw std::runtime_error("endborrow requires live borrow");
+    f.locals.push_back({{std::string(name)+".#endborrow",Kind::number},heap_statement(ExprOp::heap_endborrow,name)});
 }
 inline void release_collection(Function& f,View name){
-    if(!valid_name(name)||!heap_live(f,name)||f.locals.size()>=32)
-        throw std::runtime_error("release requires live heap owner");
+    if(!valid_name(name)||!heap_writable(f,name)||f.locals.size()>=32)
+        throw std::runtime_error("release requires unborrowed live heap owner");
     f.locals.push_back({{std::string(name)+".#release",Kind::number},heap_statement(ExprOp::heap_release,name)});
 }
 inline void resize_collection(Function& f,const Module& m,View statement){
     const auto split=statement.find(" to ");
     if(split==View::npos||f.locals.size()>=32)throw std::runtime_error("expected resize OWNER to COUNT");
     const auto name=statement.substr(0,split);
-    if(!valid_name(name)||!heap_live(f,name))throw std::runtime_error("resize requires live heap owner");
+    if(!valid_name(name)||!heap_writable(f,name))throw std::runtime_error("resize requires unborrowed live heap owner");
     auto e=parse_expression(statement.substr(split+4),m,f);
     if(e.types.kinds[e.nodes.size()-1]!=Kind::number||e.nodes.size()>=64)
         throw std::runtime_error("resize requires numeric length");
@@ -444,7 +474,12 @@ inline Module parse_module(View source,Module m={}){
                         throw std::runtime_error("invalid or duplicate local");
                     const auto annotation=as==View::npos?View{}:declaration.substr(as+4);
                     if(annotation=="text"){
-                        text_literal(f,m,name,s.substr(sep+3));continue;
+                        const auto value=s.substr(sep+3);
+                        if(prefix(value,"allocate "))allocate_collection(f,m,name,value.substr(9),true);
+                        else if(prefix(value,"move "))move_collection(f,name,value.substr(5),true);
+                        else if(prefix(value,"borrow "))borrow_collection(f,name,value.substr(7),true);
+                        else text_literal(f,m,name,value);
+                        continue;
                     }
                     if(annotation=="numbers"||annotation=="record"){
                         const auto value=s.substr(sep+3);
@@ -452,6 +487,7 @@ inline Module parse_module(View source,Module m={}){
                         else if(annotation=="numbers"&&prefix(value,"repeat "))repeat_collection(f,m,name,value);
                         else if(annotation=="numbers"&&prefix(value,"allocate "))allocate_collection(f,m,name,value.substr(9));
                         else if(annotation=="numbers"&&prefix(value,"move "))move_collection(f,name,value.substr(5));
+                        else if(annotation=="numbers"&&prefix(value,"borrow "))borrow_collection(f,name,value.substr(7));
                         else collection(f,m,name,value,annotation=="record");
                         continue;
                     }
@@ -464,6 +500,8 @@ inline Module parse_module(View source,Module m={}){
                     put_collection(f,m,s.substr(10));
                 }else if(prefix(s,"skell resize ")){
                     resize_collection(f,m,s.substr(13));
+                }else if(prefix(s,"skell endborrow ")){
+                    end_borrow(f,s.substr(16));
                 }else if(prefix(s,"skell release ")){
                     release_collection(f,s.substr(14));
                 }else if(prefix(s,"skell return ")){

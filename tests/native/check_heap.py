@@ -28,7 +28,17 @@ def main():
                         source.replace("skell resize moved to 16","skell put data at 2 = x"),
                         source.replace("skell return result\nskell end\nskell recipe shrinkzero","skell return length final\nskell end\nskell recipe shrinkzero"),
                         source.replace("skell release final","skell release final\nskell release final"),
-                        source.replace("skell let final as numbers = move moved","skell let final as numbers = move data")):
+                        source.replace("skell let final as numbers = move moved","skell let final as numbers = move data"),
+                        source.replace("skell endborrow first\nskell endborrow second","skell endborrow first"),
+                        source.replace("skell let a = lookup first at 2","skell put first at 2 = x\nskell let a = lookup first at 2"),
+                        source.replace("skell let a = lookup first at 2","skell put data at 2 = x\nskell let a = lookup first at 2"),
+                        source.replace("skell endborrow first","skell release data\nskell endborrow first"),
+                        source.replace("skell endborrow first","skell let stolen as numbers = move data\nskell endborrow first"),
+                        source.replace("skell endborrow first","skell endborrow first\nskell let stale = lookup first at 2"),
+                        source.replace("skell endborrow first","skell endborrow first\nskell endborrow first"),
+                        source.replace("skell let second as numbers = borrow data","skell let second as numbers = borrow first"),
+                        source.replace("skell let moved as text = move label","skell let moved as numbers = move label"),
+                        source.replace("skell let view as text = borrow label","skell let view as numbers = borrow label")):
             bad=p/"bad.skell";bad.write_text(invalid);call("check",bad,ok=False)
         for optimize in (False,True):
             flags=[] if optimize else ["--no-opt"]
@@ -56,7 +66,7 @@ def main():
                 subprocess.run([clang,"-O0","-ffp-contract=off","-DSKELL_WRAP_ALLOC",
                     str(ir),str(root/"tests/native/heap.cpp"),"-Wl,--wrap=calloc,--wrap=free","-lm","-o",str(exe)],check=True,timeout=90)
             subprocess.run([str(exe)],cwd=p,check=True,timeout=30)
-            faults=["negative","fraction","limit","empty","bounds","index","nan","resize","budget"]+(["oom"] if wrap else [])
+            faults=["negative","fraction","limit","empty","bounds","index","nan","resize","budget","surrogate","text_range","text_fraction"]+(["oom"] if wrap else [])
             for fault in faults:
                 code=subprocess.run([str(exe),fault],cwd=p,capture_output=True,timeout=10).returncode
                 if code==0 or code==3:raise AssertionError("missing native trap: "+fault)

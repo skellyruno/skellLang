@@ -83,13 +83,13 @@ struct LLVMFunction {
         if(n.op==ExprOp::truth)return token(e,n)=="true"?"1":"0";
         if(n.op==ExprOp::name)return locals.at(local_index(function,token(e,n)));
         if(n.op==ExprOp::positive)return arg(0);
-        if(n.op==ExprOp::heap_alloc){
+        if(is_alloc_op(n.op)){
             const auto count=arg(0),name=std::string(token(e,n));
             heap.emplace(name,allocate_owner(count));allocations.push_back(name);
             return count;
         }
         if(n.op==ExprOp::heap_length)return heap.at(std::string(token(e,n))).length;
-        if(n.op==ExprOp::heap_move){
+        if(is_move_op(n.op)){
             const auto source=std::string(token(e,n));
             // The move is a top-level local initializer; emit() supplies its
             // destination. No allocation or byte copy occurs.
@@ -98,6 +98,14 @@ struct LLVMFunction {
             heap.emplace(destination,owner);
             for(auto& name:allocations)if(name==source)name=destination;
             return owner.length;
+        }
+        if(is_borrow_op(n.op)){
+            const auto owner=heap.at(std::string(token(e,n)));
+            heap.emplace(active_owner,owner);
+            return owner.length;
+        }
+        if(n.op==ExprOp::heap_endborrow){
+            heap.erase(std::string(token(e,n)));return llvm_number(0.);
         }
         if(n.op==ExprOp::heap_release){
             const auto name=std::string(token(e,n));
@@ -121,6 +129,12 @@ struct LLVMFunction {
             const auto index=arg(0);
             const auto ptr=heap_address(token(e,n),index);
             const auto value=arg(1);
+            if(heap_text(function,token(e,n))){
+                const auto scalar=checked_integer(value,llvm_number(1114111.),true);
+                const auto before=instruction("icmp ult i64 "+scalar+", 55296");
+                const auto after=instruction("icmp ugt i64 "+scalar+", 57343");
+                require(instruction("or i1 "+before+", "+after));
+            }
             line("store double "+value+", ptr "+ptr+", align 8");
             return llvm_number(0.);
         }
@@ -235,7 +249,7 @@ struct LLVMFunction {
             else line("call void @skell_checked_truth(i32 "+locals[i]+")");
         }
         for(const auto& l:function.locals){
-            if(l.expr.nodes.back().op==ExprOp::heap_move)active_owner=l.symbol.name.substr(0,l.symbol.name.size()-8);
+            if(is_move_op(l.expr.nodes.back().op)||is_borrow_op(l.expr.nodes.back().op))active_owner=l.symbol.name.substr(0,l.symbol.name.size()-8);
             locals.push_back(expr(l.expr,static_cast<int>(l.expr.nodes.size()-1)));
         }
         auto value=expr(function.returns,static_cast<int>(function.returns.nodes.size()-1));

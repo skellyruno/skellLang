@@ -65,3 +65,7 @@ Exact-head 7/7 CI passed: https://github.com/skellyruno/skellLang/actions/runs/4
 ## Follow-up after a29c4ce
 
 Stage 1 CI 6/7: https://github.com/skellyruno/skellLang/actions/runs/49236025708. Windows heap checks passed; Linux stopped at unoptimized native link (undefined trunc, missing libm) before allocation accounting and ASan. This revision fixes POSIX libm linking and adds source-level resize, move, release, static use-after-transfer rejection and a module-wide atomic 64 MiB heap budget. Exact-head CI pending. No complete borrow checker, heap strings, process-wide multi-module accounting, WASM allocator or realtime heap support. Main untouched.
+
+## Follow-up after 5d8edbc
+
+Exact-head 7/7 CI passed: https://github.com/skellyruno/skellLang/actions/runs/49238008042. Linux wrapped allocation accounting reported 58,243 allocations and matching frees in each mode; ASan qualification and Windows native heap passed. Added explicit shared read-only borrows, endborrow, owner mutation guards, resizable Unicode scalar heap text, typed move/borrow enforcement and a bounded preallocated numerical pool with generation handles. New exact-head validation pending. Full borrow checker, UTF-8 source heap ABI, process-wide budget, WASM allocator, pool integration and physical audio-thread qualification remain open. No production merge.
