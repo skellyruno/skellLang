@@ -1,6 +1,59 @@
 # SkellLang handoff — 2026-12-14 🩻
 
-## Current checkpoint • mutable control flow and private WebAssembly heaps
+## Phase II • range proofs, storage and source solvers
+
+Code `20afa52d889b9c313c373fd70b257f933bca993d` builds on
+`c2c1cc3cc29fa7be3a788f1b144da9ac9b3d3bd7`. Continue on
+`feat/legacy-native-controls-20261212`. Fetch first. Check [draft PR 7](https://github.com/skellyruno/skellLang/pull/7)
+for the pushed SHA, Linux timings, historical replay and exact Actions status.
+Keep main untouched. Read both AGENTS files as described below.
+
+- `native/compiler/rune_ranges.h` tracks exact integer intervals through
+  addition, subtraction and multiplication within ±2^52. Branches take
+  the union. A single unconditional constant step or reflection permits a
+  bounded loop invariant. Other writes lose their facts and loop exits
+  invalidate all modified slots. Guards refine values only on success.
+  No relaxed floating point. LLVM and WASM use the same node proofs.
+- `skell inspect examples/collections/flow.skell` reports static proof sites
+  per recipe. Heat has two induction variables, 15 proven and three retained
+  axis/heap checks, 17 proven finite operations and one stack buffer.
+  Counts exclude loop, allocation and input checks and do not predict elapsed
+  time. Unbounded oscillator inputs still require finite checks.
+- Native structured recipes can place exact positive numeric allocations
+  up to 512 doubles on the stack. Resize disables this and heap size proofs.
+  Four owners per recipe bound the new stack storage at 16 KiB per frame.
+  WASM tracks alias roots through moves and borrows. Whole regions can be
+  reused after last use because births stay outside blocks and references
+  cannot escape. Resize reserves 8 MiB per resizable numeric root, validates
+  the length and clears newly visible bytes. The regression fixture saves
+  8 MiB of reservations. Revisit these proofs before adding callbacks,
+  escaping references, allocation inside blocks or shared mutable memory.
+- [Source solvers](examples/collections/solvers.skell) include a 31-unknown
+  matrix-free screened Poisson iteration using two rows (528 payload bytes)
+  and a small two-layer square-activation network with online backpropagation
+  over three samples. The 1536 and 1023 update caps exceeded the work budget.
+  Kept 768, with a held-out prediction within 0.00004 of 0.3125.
+  Residuals below 1e-12 and numerical gradients are checked in both modes.
+
+Run `node tests/native/check_ranges.mjs COMPILER`, `node tests/native/check_flow.mjs COMPILER`
+and `node tests/native/bench_ranges.mjs COMPILER PREVIOUS_COMPILER` from the root.
+Windows Release passed CTest 9/9, Forge 5/5, 176 Python tests with five skips,
+Credential Manager recovery and the private filename scan. Local Node medians
+for heat across nine rounds after three warmups, 2000 calls per round,
+were 50.843 µs at c2c1cc3 and 21.241 µs now, matching checksums.
+The module shrank from 2954 to 2257 bytes. JS measured 7.308 µs unchecked
+and 7.788 µs with domain checks. Timings are machine-specific.
+
+The [398.146×](https://github.com/skellyruno/skellLang/actions/runs/49248937766)
+and [151.339×](https://github.com/skellyruno/skellLang/actions/runs/49294159998)
+Python results came from separate runners. Include `[replay-bindings]` in a
+PR head commit subject to compile both pinned revisions and replay the same
+benchmark on one Linux runner. Compare absolute times and generated hashes.
+The next priorities are tighter loop exit ranges, dynamic tensor extents and
+borrowed slice parameters with escape tests. No new crypto, automatic device
+selection, full self-hosting or general foreign imports in this checkpoint.
+
+## Phase I • mutable control flow and private WebAssembly heaps
 
 Continue [draft PR 7](https://github.com/skellyruno/skellLang/pull/7) on
 `feat/legacy-native-controls-20261212`. Fetch first and check Actions on the
