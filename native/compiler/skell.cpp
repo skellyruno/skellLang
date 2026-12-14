@@ -1,6 +1,7 @@
 #include "native_build.h"
 #include "web_site.h"
 #include "rune_batch.h"
+#include "native_bindings.h"
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -117,7 +118,7 @@ void inspect(const skell::Module& m){
 }
 int main(int argc,char** argv){
     try{
-        if(argc<3)throw std::runtime_error("usage: skell web SOURCE.skell OUTPUT_DIRECTORY [--wasm MODULE.skell] | skell check|inspect SOURCE.skell | skell compile SOURCE.skell OUTPUT.wasm|OUTPUT.ll|OUTPUT.mjs [--no-opt|--debug|--x86-variants] | skell build SOURCE.skell OUTPUT --clang ABSOLUTE_PATH [--no-opt] (append --module LIB.skell in dependency order or --package MANIFEST.skell)");
+        if(argc<3)throw std::runtime_error("usage: skell web SOURCE.skell OUTPUT_DIRECTORY [--wasm MODULE.skell] | skell check|inspect SOURCE.skell | skell bindings SOURCE.skell OUTPUT.h|OUTPUT.rs|OUTPUT.py | skell compile SOURCE.skell OUTPUT.wasm|OUTPUT.ll|OUTPUT.mjs [--no-opt|--debug|--x86-variants] | skell build SOURCE.skell OUTPUT --clang ABSOLUTE_PATH [--no-opt] (append --module LIB.skell in dependency order or --package MANIFEST.skell)");
         const std::string action=argv[1],path=argv[2];
         const int end=argc;
         while(argc>=5&&(std::string(argv[argc-2])=="--module"||std::string(argv[argc-2])=="--package"))argc-=2;
@@ -129,7 +130,8 @@ int main(int argc,char** argv){
         const bool compile=action=="compile"&&(argc==4||(argc==5&&(std::string(argv[4])=="--no-opt"||debug||variants)));
         const bool build=action=="build"&&(argc==6||(argc==7&&std::string(argv[6])=="--no-opt"))&&std::string(argv[4])=="--clang";
         const bool web=action=="web"&&(argc==4||(argc==6&&std::string(argv[4])=="--wasm"));
-        if(!check&&!compile&&!build&&!web)throw std::runtime_error("invalid command");
+        const bool bindings=action=="bindings"&&argc==4;
+        if(!check&&!compile&&!build&&!web&&!bindings)throw std::runtime_error("invalid command");
         if(web&&argc==4&&extra)throw std::runtime_error("web dependencies require --wasm");
         const auto source=read_source(path,web?131072:32768);
         if(web){
@@ -148,12 +150,16 @@ int main(int argc,char** argv){
         const bool wasm=dest.size()>=5&&dest.substr(dest.size()-5)==".wasm";
         const bool llvm=dest.size()>=3&&dest.substr(dest.size()-3)==".ll";
         const bool batch=dest.size()>=4&&dest.substr(dest.size()-4)==".mjs";
-        if(!wasm&&!llvm&&!batch)throw std::runtime_error("output must be .wasm, .ll or .mjs");
+        if(!bindings&&!wasm&&!llvm&&!batch)throw std::runtime_error("output must be .wasm, .ll or .mjs");
         if(batch&&argc!=4)throw std::runtime_error("batch module does not accept lowering flags");
         if(debug&&!wasm)throw std::runtime_error("debug names require WASM output");
         if(variants&&!llvm)throw std::runtime_error("x86 variants require LLVM output");
         skell::Bytes bytes;
-        if(batch){
+        if(bindings){
+            const auto ext=std::filesystem::path(dest).extension().string();
+            const auto code=skell::native_bindings(m,ext.empty()?std::string{}:ext.substr(1));
+            bytes.assign(code.begin(),code.end());
+        }else if(batch){
             const auto js=skell::emit_batch_module(m);
             bytes.assign(js.begin(),js.end());
         }else if(wasm)bytes=skell::emit_wasm_exports(m,m.exports,argc==4,debug);

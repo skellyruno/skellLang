@@ -104,6 +104,25 @@ skell let moved as text = move label
 skell let tail = lookup moved at count
 skell return first + tail
 skell end
+skell recipe exclusive with x as number yields number
+skell let data as numbers = allocate 4
+skell let alias as numbers = borrowmut data
+skell put alias at 2 = x
+skell let before = lookup alias at 2
+skell endborrow alias
+skell resize data to 8
+skell let after = lookup data at 2
+skell return before+after
+skell end
+skell recipe exclusive_text with code as number yields number
+skell let data as text = allocate 2
+skell let alias as text = borrowmut data
+skell put alias at 1 = code
+skell endborrow alias
+skell return lookup data at 1
+skell end
+reveal exclusive
+reveal exclusive_text
 reveal borrowed
 reveal implicitborrow
 reveal heaptext

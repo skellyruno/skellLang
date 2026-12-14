@@ -16,6 +16,8 @@ extern "C" double sk_overbudget();
 extern "C" double sk_borrowed(double);
 extern "C" double sk_implicitborrow(double);
 extern "C" double sk_heaptext(double,double);
+extern "C" double sk_exclusive(double);
+extern "C" double sk_exclusive_text(double);
 #ifdef SKELL_WRAP_ALLOC
 extern "C" void* __real_calloc(std::size_t,std::size_t);
 extern "C" void __real_free(void*);
@@ -39,6 +41,7 @@ int main(int argc,char** argv){
         else if(std::strcmp(argv[1],"index")==0)(void)sk_zeroed(4,1.5);
         else if(std::strcmp(argv[1],"resize")==0)(void)sk_resized(0,1);
         else if(std::strcmp(argv[1],"budget")==0)(void)sk_overbudget();
+        else if(std::strcmp(argv[1],"mut_text_surrogate")==0)(void)sk_exclusive_text(55296);
         else if(std::strcmp(argv[1],"surrogate")==0)(void)sk_heaptext(1,55296);
         else if(std::strcmp(argv[1],"text_range")==0)(void)sk_heaptext(1,1114112);
         else if(std::strcmp(argv[1],"text_fraction")==0)(void)sk_heaptext(1,65.5);
@@ -68,6 +71,7 @@ int main(int argc,char** argv){
         if(sk_borrowed(x)!=2*x||sk_implicitborrow(x)!=x||sk_heaptext(1+i%127,0x1fa7b)!=0x1fa7b)return 8;
     }
     for(double code:{0.,65.,55295.,57344.,1114111.})if(sk_heaptext(128,code)!=code)return 9;
+    for(int i=0;i<1024;++i)if(sk_exclusive(i/16.)!=i/8.||sk_exclusive_text(0x1fa7b)!=0x1fa7b)return 10;
     const double negative_zero=sk_sample(1,0,-0.);
     if(!std::signbit(negative_zero))return 5;
 #ifdef SKELL_WRAP_ALLOC

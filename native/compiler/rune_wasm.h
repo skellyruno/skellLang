@@ -37,7 +37,7 @@ inline Constant constant(const Expression& e,int i){
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
     if(n.op==ExprOp::literal)return {Kind::number,decimal(token(e,n)),false};
     if(n.op==ExprOp::truth)return {Kind::truth,0,token(e,n)=="true"};
-    if(n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup||n.op==ExprOp::checked_count||n.op==ExprOp::heap_alloc||n.op==ExprOp::heap_store||n.op==ExprOp::heap_length||n.op==ExprOp::heap_resize||n.op==ExprOp::heap_move||n.op==ExprOp::heap_release||n.op==ExprOp::heap_text_alloc||n.op==ExprOp::heap_text_move||n.op==ExprOp::heap_borrow||n.op==ExprOp::heap_text_borrow||n.op==ExprOp::heap_endborrow)return {};
+    if(n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup||n.op==ExprOp::checked_count||n.op==ExprOp::heap_alloc||n.op==ExprOp::heap_store||n.op==ExprOp::heap_length||n.op==ExprOp::heap_resize||n.op==ExprOp::heap_move||n.op==ExprOp::heap_release||n.op==ExprOp::heap_text_alloc||n.op==ExprOp::heap_text_move||n.op==ExprOp::heap_borrow||n.op==ExprOp::heap_text_borrow||n.op==ExprOp::heap_endborrow||n.op==ExprOp::heap_borrow_mut||n.op==ExprOp::heap_text_borrow_mut)return {};
     const auto a=constant(e,n.args[0]);
     if(a.kind==Kind::invalid)return {};
     if(n.op==ExprOp::positive)return a;
@@ -114,7 +114,7 @@ inline void emit_expr(Bytes& b,const std::vector<std::size_t>& indices,const Mod
     case ExprOp::truth:byte(b,0x41);byte(b,token(e,n)=="true"?1:0);return;
     case ExprOp::name:get(b,local_index(f,token(e,n)));return;
     case ExprOp::positive:arg(0);return;
-    case ExprOp::heap_text_alloc:case ExprOp::heap_text_move:case ExprOp::heap_borrow:case ExprOp::heap_text_borrow:case ExprOp::heap_endborrow:
+    case ExprOp::heap_text_alloc:case ExprOp::heap_text_move:case ExprOp::heap_borrow:case ExprOp::heap_text_borrow:case ExprOp::heap_endborrow:case ExprOp::heap_borrow_mut:case ExprOp::heap_text_borrow_mut:
     case ExprOp::heap_length:case ExprOp::heap_resize:case ExprOp::heap_move:case ExprOp::heap_release:
     case ExprOp::heap_alloc:case ExprOp::heap_store:throw std::runtime_error("heap collections require native LLVM output");
     case ExprOp::checked_count:{

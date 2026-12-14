@@ -364,6 +364,70 @@ inline std::string bulk_llvm(const Function& f,bool uniform=false,View variant={
     }
     return s+"exit:\n  ret void\n}\n\n";
 }
+inline std::string checked_unary_ffi(const Function& f){
+    const std::string name=f.name;
+    return "define i32 @skell_try_"+name+R"IR((i64 %count, ptr %out, ptr %in) {
+entry:
+  %empty = icmp eq i64 %count, 0
+  br i1 %empty, label %success, label %validate
+validate:
+  %size_ok = icmp ule i64 %count, 1048576
+  %out_ok = icmp ne ptr %out, null
+  %in_ok = icmp ne ptr %in, null
+  %nonnull = and i1 %out_ok, %in_ok
+  %valid = and i1 %size_ok, %nonnull
+  br i1 %valid, label %addresses, label %bad
+addresses:
+  %a = ptrtoint ptr %out to i64
+  %b = ptrtoint ptr %in to i64
+  %bits = or i64 %a, %b
+  %low = and i64 %bits, 7
+  %aligned = icmp eq i64 %low, 0
+  %bytes = mul i64 %count, 8
+  %aend = add i64 %a, %bytes
+  %bend = add i64 %b, %bytes
+  %a_safe = icmp ugt i64 %aend, %a
+  %b_safe = icmp ugt i64 %bend, %b
+  %safe = and i1 %a_safe, %b_safe
+  %left = icmp ule i64 %aend, %b
+  %right = icmp ule i64 %bend, %a
+  %disjoint = or i1 %left, %right
+  %range_ok = and i1 %safe, %disjoint
+  %address_ok = and i1 %aligned, %range_ok
+  br i1 %address_ok, label %scan, label %bad
+scan:
+  %i = phi i64 [ 0, %addresses ], [ %next, %scan ]
+  %all = phi i1 [ true, %addresses ], [ %ok, %scan ]
+  %p = getelementptr double, ptr %in, i64 %i
+  %x = load double, ptr %p, align 8
+  %abs = call double @llvm.fabs.f64(double %x)
+  %lane = fcmp ole double %abs, 0x47F0000000000000
+  %ok = and i1 %all, %lane
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, %count
+  br i1 %done, label %select, label %scan
+select:
+  br i1 %ok, label %fast, label %domain
+fast:
+  %j = phi i64 [ 0, %select ], [ %advance, %fast ]
+  %src = getelementptr double, ptr %in, i64 %j
+  %value = load double, ptr %src, align 8
+  %result = call double @skell_proven_)IR"+name+R"IR((double %value)
+  %dst = getelementptr double, ptr %out, i64 %j
+  store double %result, ptr %dst, align 8
+  %advance = add i64 %j, 1
+  %finished = icmp eq i64 %advance, %count
+  br i1 %finished, label %success, label %fast
+bad:
+  ret i32 1
+domain:
+  ret i32 2
+success:
+  ret i32 0
+}
+
+)IR";
+}
 // The checked SSA body depends on the exact verified function, local
 // bindings, expression types, linkage and optimization mode, not callee
 // implementation bodies. Whole-module reachability and proof are recomputed.
@@ -533,6 +597,7 @@ entry:
             output+=fast.emit(false);
             if(!f.inputs.empty()&&exported(i)){
                 output+=bulk_llvm(f);
+                if(f.inputs.size()==1)output+=checked_unary_ffi(f);
                 if(f.inputs.size()>=2){
                     output+=bulk_llvm(f,true);
                     if(x86_variants){

@@ -38,7 +38,14 @@ def main():
                         source.replace("skell endborrow first","skell endborrow first\nskell endborrow first"),
                         source.replace("skell let second as numbers = borrow data","skell let second as numbers = borrow first"),
                         source.replace("skell let moved as text = move label","skell let moved as numbers = move label"),
-                        source.replace("skell let view as text = borrow label","skell let view as numbers = borrow label")):
+                        source.replace("skell let view as text = borrow label","skell let view as numbers = borrow label"),
+                        source.replace("skell let before = lookup alias at 2","skell let before = lookup data at 2"),
+                        source.replace("skell let before = lookup alias at 2","skell let before = length data"),
+                        source.replace("skell put alias at 2 = x","skell put data at 2 = x"),
+                        source.replace("skell put alias at 2 = x","skell let shared as numbers = borrow data"),
+                        source.replace("skell put alias at 2 = x","skell let another as numbers = borrowmut data"),
+                        source.replace("skell put alias at 2 = x","skell resize alias to 8"),
+                        source.replace("skell let second as numbers = borrow data","skell let second as numbers = borrowmut data")):
             bad=p/"bad.skell";bad.write_text(invalid);call("check",bad,ok=False)
         for optimize in (False,True):
             flags=[] if optimize else ["--no-opt"]
@@ -66,7 +73,7 @@ def main():
                 subprocess.run([clang,"-O0","-ffp-contract=off","-DSKELL_WRAP_ALLOC",
                     str(ir),str(root/"tests/native/heap.cpp"),"-Wl,--wrap=calloc,--wrap=free","-lm","-o",str(exe)],check=True,timeout=90)
             subprocess.run([str(exe)],cwd=p,check=True,timeout=30)
-            faults=["negative","fraction","limit","empty","bounds","index","nan","resize","budget","surrogate","text_range","text_fraction"]+(["oom"] if wrap else [])
+            faults=["negative","fraction","limit","empty","bounds","index","nan","resize","budget","surrogate","text_range","text_fraction","mut_text_surrogate"]+(["oom"] if wrap else [])
             for fault in faults:
                 code=subprocess.run([str(exe),fault],cwd=p,capture_output=True,timeout=10).returncode
                 if code==0 or code==3:raise AssertionError("missing native trap: "+fault)

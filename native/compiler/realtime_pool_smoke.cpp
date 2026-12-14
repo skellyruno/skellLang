@@ -25,7 +25,7 @@ int main(){
         for(auto& h:handles){
             double v=99;
             if(!pool.read(h,255,v)||v!=0||!pool.write(h,255,r))return 3;
-            if(other.read(h,0,v)||pool.write(h,256,0)||pool.write(h,0,std::numeric_limits<double>::infinity()))return 4;
+            if(other.acquire(h)||other.read(h,0,v)||pool.write(h,256,0)||pool.write(h,0,std::numeric_limits<double>::infinity()))return 4;
             const auto stale=h;
             if(!pool.release(h)||pool.release(h)||pool.read(stale,255,v))return 5;
             if(!pool.acquire(h)||pool.read(stale,255,v)||!pool.read(h,255,v)||v!=0||!pool.release(h))return 6;

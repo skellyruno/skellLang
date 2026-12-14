@@ -69,3 +69,7 @@ Stage 1 CI 6/7: https://github.com/skellyruno/skellLang/actions/runs/49236025708
 ## Follow-up after 5d8edbc
 
 Exact-head 7/7 CI passed: https://github.com/skellyruno/skellLang/actions/runs/49238008042. Linux wrapped allocation accounting reported 58,243 allocations and matching frees in each mode; ASan qualification and Windows native heap passed. Added explicit shared read-only borrows, endborrow, owner mutation guards, resizable Unicode scalar heap text, typed move/borrow enforcement and a bounded preallocated numerical pool with generation handles. New exact-head validation pending. Full borrow checker, UTF-8 source heap ABI, process-wide budget, WASM allocator, pool integration and physical audio-thread qualification remain open. No production merge.
+
+## Follow-up after bf7f834
+
+Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/49238815891. Linux heap accounting 68,493 allocations and frees in both modes, ASan and preallocated pool tests passed; native Windows passed. New revision adds exclusive mutable borrows, typed text mutation checks, nonempty pool handle admission fix, and nonfatal proven unary native batch FFI with generated C/Rust/Python bindings and actual cross-language clients/benchmark. New CI pending. No general arbitrary FFI or 1000x speed claim; no production merge. Remaining cross-recipe ownership, inferred lifetimes, compiler-managed pools, UTF-8 heap, WASM allocator, physical DAW and process-wide accounting.

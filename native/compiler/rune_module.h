@@ -90,7 +90,8 @@ inline ExprOp heap_kind(const Function& f,View name){
         return f.locals[slot-f.inputs.size()].expr.nodes.back().op;
     return ExprOp::literal;
 }
-inline bool is_borrow_op(ExprOp op){return op==ExprOp::heap_borrow||op==ExprOp::heap_text_borrow;}
+inline bool is_mut_borrow(ExprOp op){return op==ExprOp::heap_borrow_mut||op==ExprOp::heap_text_borrow_mut;}
+inline bool is_borrow_op(ExprOp op){return op==ExprOp::heap_borrow||op==ExprOp::heap_text_borrow||is_mut_borrow(op);}
 inline bool is_move_op(ExprOp op){return op==ExprOp::heap_move||op==ExprOp::heap_text_move;}
 inline bool is_alloc_op(ExprOp op){return op==ExprOp::heap_alloc||op==ExprOp::heap_text_alloc;}
 inline bool has_heap(const Function& f,View name){
@@ -99,13 +100,22 @@ inline bool has_heap(const Function& f,View name){
 }
 inline bool heap_text(const Function& f,View name){
     const auto op=heap_kind(f,name);
-    return op==ExprOp::heap_text_alloc||op==ExprOp::heap_text_move||op==ExprOp::heap_text_borrow;
+    return op==ExprOp::heap_text_alloc||op==ExprOp::heap_text_move||op==ExprOp::heap_text_borrow||op==ExprOp::heap_text_borrow_mut;
 }
 inline bool heap_live(const Function& f,View name){
     if(!has_heap(f,name))return false;
     for(const auto& l:f.locals){
         const auto& n=l.expr.nodes.back();
         if((is_move_op(n.op)||n.op==ExprOp::heap_release||n.op==ExprOp::heap_endborrow)&&token(l.expr,n)==name)return false;
+    }
+    return true;
+}
+inline bool heap_readable(const Function& f,View name){
+    if(!heap_live(f,name))return false;
+    for(const auto& l:f.locals){
+        const auto& n=l.expr.nodes.back();
+        if(is_mut_borrow(n.op)&&token(l.expr,n)==name&&
+           heap_live(f,View(l.symbol.name).substr(0,l.symbol.name.size()-8)))return false;
     }
     return true;
 }
@@ -118,6 +128,9 @@ inline bool heap_writable(const Function& f,View name){
         if(heap_live(f,alias))return false;
     }
     return true;
+}
+inline bool heap_can_store(const Function& f,View name){
+    return (is_mut_borrow(heap_kind(f,name))&&heap_readable(f,name))||heap_writable(f,name);
 }
 inline Expression heap_statement(ExprOp op,View name){
     Expression e;e.source=std::string(name);
@@ -141,7 +154,7 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
         const auto name=source.substr(7);
         if(!valid_name(name))throw std::runtime_error("invalid length operand");
         if(has_heap(f,name)){
-            if(!heap_live(f,name))throw std::runtime_error("use of moved or released heap owner");
+            if(!heap_readable(f,name))throw std::runtime_error("heap owner unavailable: moved, released or exclusively borrowed");
             return heap_statement(ExprOp::heap_length,name);
         }
         if(has_length(f,name))return slot_expression(length_key(name));
@@ -154,7 +167,7 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
         if(split==View::npos||source.size()>512)throw std::runtime_error("invalid lookup syntax");
         const auto name=source.substr(7,split-7);
         if(!valid_name(name))throw std::runtime_error("invalid collection name");
-        if(has_heap(f,name)&&!heap_live(f,name))throw std::runtime_error("use of moved or released heap owner");
+        if(has_heap(f,name)&&!heap_readable(f,name))throw std::runtime_error("heap owner unavailable: moved, released or exclusively borrowed");
         const auto slots=numeric_slots(f,name);
         if(slots.empty()&&!has_length(f,name))throw std::runtime_error("lookup requires existing collection");
         // Prevent recursively nested lookup syntax. General arithmetic and
@@ -320,7 +333,7 @@ inline void put_collection(Function& f,const Module& m,View statement){
     const auto eq=at==View::npos?View::npos:statement.find(" = ",at+4);
     if(at==View::npos||eq==View::npos||f.locals.size()>=32)throw std::runtime_error("expected put OWNER at INDEX = VALUE");
     const auto name=statement.substr(0,at);
-    if(!valid_name(name)||!heap_writable(f,name))throw std::runtime_error("put requires an unborrowed live heap owner");
+    if(!valid_name(name)||!heap_can_store(f,name))throw std::runtime_error("put requires an unborrowed owner or exclusive borrow");
     auto index=parse_expression(statement.substr(at+4,eq-at-4),m,f);
     auto value=parse_expression(statement.substr(eq+3),m,f);
     if(index.types.kinds[index.nodes.size()-1]!=Kind::number||value.types.kinds[value.nodes.size()-1]!=Kind::number||
@@ -345,11 +358,13 @@ inline void move_collection(Function& f,View destination,View source,bool text=f
         throw std::runtime_error("move requires matching unborrowed live heap owner");
     f.locals.push_back({{length_key(destination),Kind::number},heap_statement(text?ExprOp::heap_text_move:ExprOp::heap_move,source)});
 }
-inline void borrow_collection(Function& f,View destination,View source,bool text=false){
-    if(!valid_name(source)||!heap_live(f,source)||is_borrow_op(heap_kind(f,source))||
-       heap_text(f,source)!=text||f.locals.size()>=32)
-        throw std::runtime_error("borrow requires matching live heap owner");
-    f.locals.push_back({{length_key(destination),Kind::number},heap_statement(text?ExprOp::heap_text_borrow:ExprOp::heap_borrow,source)});
+inline void borrow_collection(Function& f,View destination,View source,bool text=false,bool exclusive=false){
+    if(!valid_name(source)||!heap_readable(f,source)||is_borrow_op(heap_kind(f,source))||
+       (exclusive&&!heap_writable(f,source))||heap_text(f,source)!=text||f.locals.size()>=32)
+        throw std::runtime_error("borrow requires matching available heap owner");
+    const auto op=exclusive?(text?ExprOp::heap_text_borrow_mut:ExprOp::heap_borrow_mut):
+                            (text?ExprOp::heap_text_borrow:ExprOp::heap_borrow);
+    f.locals.push_back({{length_key(destination),Kind::number},heap_statement(op,source)});
 }
 inline void end_borrow(Function& f,View name){
     if(!valid_name(name)||!heap_live(f,name)||!is_borrow_op(heap_kind(f,name))||f.locals.size()>=32)
@@ -477,6 +492,7 @@ inline Module parse_module(View source,Module m={}){
                         const auto value=s.substr(sep+3);
                         if(prefix(value,"allocate "))allocate_collection(f,m,name,value.substr(9),true);
                         else if(prefix(value,"move "))move_collection(f,name,value.substr(5),true);
+                        else if(prefix(value,"borrowmut "))borrow_collection(f,name,value.substr(10),true,true);
                         else if(prefix(value,"borrow "))borrow_collection(f,name,value.substr(7),true);
                         else text_literal(f,m,name,value);
                         continue;
@@ -487,6 +503,7 @@ inline Module parse_module(View source,Module m={}){
                         else if(annotation=="numbers"&&prefix(value,"repeat "))repeat_collection(f,m,name,value);
                         else if(annotation=="numbers"&&prefix(value,"allocate "))allocate_collection(f,m,name,value.substr(9));
                         else if(annotation=="numbers"&&prefix(value,"move "))move_collection(f,name,value.substr(5));
+                        else if(annotation=="numbers"&&prefix(value,"borrowmut "))borrow_collection(f,name,value.substr(10),false,true);
                         else if(annotation=="numbers"&&prefix(value,"borrow "))borrow_collection(f,name,value.substr(7));
                         else collection(f,m,name,value,annotation=="record");
                         continue;

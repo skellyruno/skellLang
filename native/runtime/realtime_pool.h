@@ -44,7 +44,9 @@ public:
     std::size_t available() const noexcept{return available_;}
     std::size_t block_size() const noexcept{return cells_;}
     bool acquire(Handle& handle) noexcept{
-        if(valid(handle)||!available_)return false;
+        // Only empty handles may receive a new lease; never overwrite a
+        // live foreign handle or implicitly consume a stale handle.
+        if(handle.pool!=nullptr||!available_)return false;
         const auto index=free_[--available_];
         auto& slot=slots_[index];
         ++slot.generation;slot.live=true;
