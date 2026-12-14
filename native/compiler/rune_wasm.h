@@ -66,14 +66,49 @@ inline Constant constant(const Expression& e,int i){
     }
     return std::isfinite(result)?Constant{Kind::number,result,false}:Constant{};
 }
-inline void emit_expr(Bytes& b,const Module& m,const Function& f,const Expression& e,int i,bool optimize){
+// For a known lazy condition the result is one existing child. A short
+// circuit returns the condition itself. Unknown/trapping conditions stay live.
+inline int selected_child(const Expression& e,const ExprNode& n){
+    if(n.op!=ExprOp::choose&&n.op!=ExprOp::logical_and&&n.op!=ExprOp::logical_or)return -1;
+    const auto test=constant(e,n.args[0]);
+    if(test.kind!=Kind::truth)return -1;
+    if(n.op==ExprOp::choose)return test.truth?1:2;
+    return (n.op==ExprOp::logical_and)==test.truth?1:0;
+}
+inline void mark_calls(const Module& m,const Expression& e,int index,std::vector<bool>& keep){
+    const auto& n=e.nodes[static_cast<std::size_t>(index)];
+    const int selected=selected_child(e,n);
+    if(selected>=0){mark_calls(m,e,n.args[selected],keep);return;}
+    if(n.op==ExprOp::call){
+        const auto target=m.find(token(e,n));
+        if(target<m.functions.size())keep[target]=true;
+    }
+    for(int j=0;j<n.argc;++j)mark_calls(m,e,n.args[j],keep);
+}
+inline std::vector<bool> reachable(const Module& m,const std::vector<std::size_t>& roots,bool optimize){
+    std::vector<bool> keep(m.functions.size(),!optimize);
+    if(!optimize)return keep;
+    for(auto i:roots)keep.at(i)=true;
+    // Calls only reference earlier declarations. Locals execute eagerly.
+    const auto visit=[&](const Expression& e){mark_calls(m,e,static_cast<int>(e.nodes.size()-1),keep);};
+    for(std::size_t i=m.functions.size();i>0;--i)if(keep[i-1]){
+        for(const auto& l:m.functions[i-1].locals)visit(l.expr);
+        visit(m.functions[i-1].returns);
+    }
+    return keep;
+}
+inline void emit_expr(Bytes& b,const std::vector<std::size_t>& indices,const Module& m,const Function& f,const Expression& e,int i,bool optimize){
     if(optimize){
         const auto c=constant(e,i);
         if(c.kind==Kind::number){f64(b,c.number);return;}
         if(c.kind==Kind::truth){byte(b,0x41);byte(b,c.truth?1:0);return;}
     }
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
-    const auto arg=[&](int j){emit_expr(b,m,f,e,n.args[j],optimize);};
+    const auto arg=[&](int j){emit_expr(b,indices,m,f,e,n.args[j],optimize);};
+    if(optimize){
+        const int selected=selected_child(e,n);
+        if(selected>=0){arg(selected);return;}
+    }
     switch(n.op){
     case ExprOp::literal:f64(b,decimal(token(e,n)));return;
     case ExprOp::truth:byte(b,0x41);byte(b,token(e,n)=="true"?1:0);return;
@@ -83,14 +118,13 @@ inline void emit_expr(Bytes& b,const Module& m,const Function& f,const Expressio
         for(int j=0;j<n.argc;++j)arg(j);
         if(token(e,n)=="abs")byte(b,0x99);
         else if(token(e,n)=="root"){byte(b,0x9f);call(b,0);}
-        else call(b,m.find(token(e,n))+1);
+        else{
+            const auto target=indices.at(m.find(token(e,n)));
+            if(!target)throw std::logic_error("missing WASM call target");
+            call(b,target);
+        }
         return;
     case ExprOp::choose:
-        // Native optimization: fold only a literal truth condition, never
-        // evaluate an unselected branch or reorder a trapping expression.
-        if(optimize&&e.nodes[static_cast<std::size_t>(n.args[0])].op==ExprOp::truth){
-            arg(token(e,e.nodes[static_cast<std::size_t>(n.args[0])])=="true"?1:2);return;
-        }
         arg(0);byte(b,0x04);byte(b,type(e.types.kinds[i]));arg(1);byte(b,0x05);arg(2);byte(b,0x0b);return;
     case ExprOp::logical_and:case ExprOp::logical_or:
         arg(0);byte(b,0x04);byte(b,0x7f);
@@ -117,12 +151,18 @@ inline void emit_expr(Bytes& b,const Module& m,const Function& f,const Expressio
     }
     byte(b,op);if(checked)call(b,0);
 }
-inline Bytes emit_wasm(const Module& m,bool optimize=true){
+inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& roots,bool optimize){
+    const auto keep=reachable(m,roots,optimize);
+    std::vector<std::size_t> indices(m.functions.size(),0);
+    std::size_t count=1; // index zero is the finite-check helper
+    for(std::size_t i=0;i<keep.size();++i)if(keep[i])indices[i]=count++;
     Bytes result{0,0x61,0x73,0x6d,1,0,0,0};
     // Intern identical signatures. Internal finite-check helper index zero.
     std::vector<Bytes> signatures{{0x60,1,0x7c,1,0x7c}};
-    Bytes functions;uleb(functions,m.functions.size()+1);uleb(functions,0);
-    for(const auto& f:m.functions){
+    Bytes functions;uleb(functions,count);uleb(functions,0);
+    for(std::size_t fi=0;fi<m.functions.size();++fi){
+        if(!keep[fi])continue;
+        const auto& f=m.functions[fi];
         Bytes sig{0x60};uleb(sig,f.inputs.size());
         for(const auto& p:f.inputs)byte(sig,type(p.type));
         byte(sig,1);byte(sig,type(f.result));
@@ -132,19 +172,20 @@ inline Bytes emit_wasm(const Module& m,bool optimize=true){
     }
     Bytes types;uleb(types,signatures.size());for(const auto& s:signatures)append(types,s);
     section(result,1,types);section(result,3,functions);
-    Bytes exports;uleb(exports,m.exports.size());
-    for(auto i:m.exports){const auto& name=m.functions[i].name;uleb(exports,name.size());
+    Bytes exports;uleb(exports,roots.size());
+    for(auto i:roots){const auto& name=m.functions[i].name;uleb(exports,name.size());
         for(unsigned char c:name)byte(exports,c);
-        byte(exports,0);uleb(exports,i+1);}
+        byte(exports,0);uleb(exports,indices.at(i));}
     section(result,7,exports);
-    Bytes code;uleb(code,m.functions.size()+1);
+    Bytes code;uleb(code,count);
     Bytes check{0};get(check,0);byte(check,0x99);f64(check,std::numeric_limits<double>::max());
     append(check,Bytes{0x65,0x04,0x40,0x05,0x00,0x0b});get(check,0);byte(check,0x0b);sized(code,check);
     for(std::size_t fi=0;fi<m.functions.size();++fi){
+        if(!keep[fi])continue;
         const auto& f=m.functions[fi];Bytes body;uleb(body,f.locals.size());
         for(const auto& l:f.locals){byte(body,1);byte(body,type(l.symbol.type));}
         // Only exported functions can receive unchecked values from the host.
-        if(!optimize||std::find(m.exports.begin(),m.exports.end(),fi)!=m.exports.end()){
+        if(!optimize||std::find(roots.begin(),roots.end(),fi)!=roots.end()){
             for(std::size_t i=0;i<f.inputs.size();++i){
                 get(body,i);
                 if(f.inputs[i].type==Kind::number){call(body,0);byte(body,0x1a);}
@@ -153,12 +194,15 @@ inline Bytes emit_wasm(const Module& m,bool optimize=true){
         }
         for(std::size_t i=0;i<f.locals.size();++i){
             const auto& e=f.locals[i].expr;
-            emit_expr(body,m,f,e,static_cast<int>(e.nodes.size()-1),optimize);
+            emit_expr(body,indices,m,f,e,static_cast<int>(e.nodes.size()-1),optimize);
             byte(body,0x21);uleb(body,f.inputs.size()+i);
         }
-        emit_expr(body,m,f,f.returns,static_cast<int>(f.returns.nodes.size()-1),optimize);
+        emit_expr(body,indices,m,f,f.returns,static_cast<int>(f.returns.nodes.size()-1),optimize);
         byte(body,0x0b);sized(code,body);
     }
     section(result,10,code);return result;
+}
+inline Bytes emit_wasm(const Module& m,bool optimize=true){
+    return emit_wasm_exports(m,m.exports,optimize);
 }
 }

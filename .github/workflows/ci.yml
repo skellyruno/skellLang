@@ -139,6 +139,7 @@ jobs:
           build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm
           python -m skelllang.rune examples/RuneFlash.skell reference-flash.wasm
           node tests/native/check_standalone_web.mjs native-flash.wasm reference-flash.wasm
+          node tests/native/check_reachability.mjs build-frontend/skell
           if build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm; then exit 1; fi
       - name: Compile and execute JavaScript backend
         run: |

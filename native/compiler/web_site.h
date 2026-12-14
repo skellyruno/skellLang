@@ -204,19 +204,19 @@ inline Site parse(View source){
 }
 inline std::map<std::string,std::string> emit(const Site& s,const Module* math=nullptr){
     std::map<std::string,std::string> files;
-    bool needs_math=false;
+    std::vector<std::size_t> calculations;
     for(const auto& p:s.pages)for(const auto& c:p.calculations){
-        needs_math=true;
         if(!math)throw std::runtime_error("calculate requires --wasm MODULE.skell");
         const auto i=math->find(c.second);
         if(i==math->functions.size()||std::find(math->exports.begin(),math->exports.end(),i)==math->exports.end())
             throw std::runtime_error("unknown calculation export");
+        if(std::find(calculations.begin(),calculations.end(),i)==calculations.end())calculations.push_back(i);
         const auto& f=math->functions[i];
         if(f.inputs.size()!=1||f.inputs[0].type!=Kind::number||f.result!=Kind::number)
             throw std::runtime_error("calculation requires one number input and number output");
     }
-    if(needs_math){
-        const auto bytes=emit_wasm(*math);
+    if(!calculations.empty()){
+        const auto bytes=emit_wasm_exports(*math,calculations,true);
         files["site.wasm"]=std::string(bytes.begin(),bytes.end());
         files["compute.js"]=R"JS("use strict";
 (async () => {

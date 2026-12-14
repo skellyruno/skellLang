@@ -61,12 +61,9 @@ struct LLVMFunction {
             return instruction("call "+t+(proven?" @skell_proven_":" @sk_")+std::string(name)+"("+args+")");
         }
         if(n.op==ExprOp::choose||n.op==ExprOp::logical_and||n.op==ExprOp::logical_or){
-            const auto& condition=e.nodes[static_cast<std::size_t>(n.args[0])];
-            if(optimize&&condition.op==ExprOp::truth){
-                const bool yes=token(e,condition)=="true";
-                if(n.op==ExprOp::choose)return arg(yes?1:2);
-                if(n.op==ExprOp::logical_and)return yes?arg(1):"0";
-                return yes?"1":arg(1);
+            if(optimize){
+                const int selected=selected_child(e,n);
+                if(selected>=0)return arg(selected);
             }
             auto cond=instruction("icmp ne i32 "+arg(0)+", 0");
             auto yes=label(),no=label(),join=label();
@@ -123,21 +120,6 @@ struct LLVMFunction {
         code+="}\n\n";return code;
     }
 };
-inline std::vector<bool> reachable(const Module& m){
-    std::vector<bool> keep(m.functions.size(),false);
-    for(auto i:m.exports)keep[i]=true;
-    const auto visit=[&](const Expression& e){
-        for(const auto& n:e.nodes)if(n.op==ExprOp::call){
-            const auto i=m.find(token(e,n));if(i<m.functions.size())keep[i]=true;
-        }
-    };
-    // The verified language permits calls only to earlier declarations.
-    for(std::size_t i=m.functions.size();i>0;--i)if(keep[i-1]){
-        for(const auto& l:m.functions[i-1].locals)visit(l.expr);
-        visit(m.functions[i-1].returns);
-    }
-    return keep;
-}
 // Conservative inclusive power-of-two bounds, with runtime input guards.
 // Only straight-line finite arithmetic qualifies; no division, root or truth.
 inline int bound_expression(const Module& m,const Function& f,const Expression& e,
@@ -295,7 +277,7 @@ good:
 }
 
 )IR";
-    const auto keep=reachable(m);
+    const auto keep=reachable(m,m.exports,optimize);
     std::vector<std::string> emitted(m.functions.size()),keys(m.functions.size());
     std::vector<unsigned char> cached(m.functions.size(),0);
     const auto one=[&](std::size_t i){
@@ -311,7 +293,11 @@ good:
         emitted[i]=f.emit(exported);
     };
     std::size_t nodes=0;
-    for(const auto& f:m.functions){nodes+=f.returns.nodes.size();for(const auto& l:f.locals)nodes+=l.expr.nodes.size();}
+    for(std::size_t i=0;i<m.functions.size();++i)if(keep[i]&&!jobs){
+        const auto& f=m.functions[i];
+        nodes+=f.returns.nodes.size();
+        for(const auto& l:f.locals)nodes+=l.expr.nodes.size();
+    }
     if(!jobs)jobs=nodes>=512?std::min(4u,std::max(1u,std::thread::hardware_concurrency())):1;
     jobs=std::max(1u,std::min(jobs,4u));
     if(jobs==1){for(std::size_t i=0;i<m.functions.size();++i)one(i);}
