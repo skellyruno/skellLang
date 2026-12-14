@@ -37,7 +37,7 @@ inline Constant constant(const Expression& e,int i){
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
     if(n.op==ExprOp::literal)return {Kind::number,decimal(token(e,n)),false};
     if(n.op==ExprOp::truth)return {Kind::truth,0,token(e,n)=="true"};
-    if(n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup||n.op==ExprOp::checked_count)return {};
+    if(n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup||n.op==ExprOp::checked_count||n.op==ExprOp::heap_alloc||n.op==ExprOp::heap_store)return {};
     const auto a=constant(e,n.args[0]);
     if(a.kind==Kind::invalid)return {};
     if(n.op==ExprOp::positive)return a;
@@ -114,6 +114,7 @@ inline void emit_expr(Bytes& b,const std::vector<std::size_t>& indices,const Mod
     case ExprOp::truth:byte(b,0x41);byte(b,token(e,n)=="true"?1:0);return;
     case ExprOp::name:get(b,local_index(f,token(e,n)));return;
     case ExprOp::positive:arg(0);return;
+    case ExprOp::heap_alloc:case ExprOp::heap_store:throw std::runtime_error("heap collections require native LLVM output");
     case ExprOp::checked_count:{
         const auto scratch=f.inputs.size()+f.locals.size();
         arg(0);byte(b,0x21);uleb(b,scratch);
@@ -286,6 +287,7 @@ inline void emit_owned_pairs(Bytes& body,const Function& f){
     append(body,Bytes{0x0b,0x0b});
 }
 inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& roots,bool optimize,bool debug=false,bool batch=false,bool owned_vector=false){
+    if(uses_heap(m))throw std::runtime_error("heap collections require native LLVM output");
     const auto keep=reachable(m,roots,optimize);
     std::vector<std::size_t> indices(m.functions.size(),0);
     std::size_t count=1; // index zero is the finite-check helper

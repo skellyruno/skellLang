@@ -1,0 +1,40 @@
+skelly rune 2
+skell recipe sample with count as number, index as number, x as number yields number
+skell let data as numbers = allocate count
+skell put data at index = x
+skell return lookup data at index
+skell end
+skell recipe zeroed with count as number, index as number yields number
+skell let data as numbers = allocate count
+skell return lookup data at index
+skell end
+skell recipe empty with count as number yields number
+skell let data as numbers = allocate count
+skell return length data
+skell end
+skell recipe independent with count as number, index as number yields number
+skell let a as numbers = allocate count
+skell let b as numbers = allocate count
+skell put a at index = 9
+skell let first = lookup b at index
+skell put b at index = 17
+skell let second = lookup a at index
+skell return first + second
+skell end
+skell recipe update with count as number, index as number, x as number yields number
+skell let data as numbers = allocate count
+skell put data at index = x
+skell let before = lookup data at index
+skell put data at index = before + 2
+skell return lookup data at index
+skell end
+skell recipe main yields number
+skell return sample(1048576, 1048575, 42)
+skell end
+reveal sample
+reveal zeroed
+reveal empty
+reveal independent
+reveal update
+reveal main
+awaken

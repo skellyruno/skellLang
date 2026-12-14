@@ -1,0 +1,56 @@
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <cstddef>
+extern "C" double sk_sample(double,double,double);
+extern "C" double sk_zeroed(double,double);
+extern "C" double sk_empty(double);
+extern "C" double sk_independent(double,double);
+extern "C" double sk_update(double,double,double);
+#ifdef SKELL_WRAP_ALLOC
+extern "C" void* __real_calloc(std::size_t,std::size_t);
+extern "C" void __real_free(void*);
+static std::size_t live=0,peak=0,allocations=0,frees=0;
+static bool fail_allocation=false;
+extern "C" void* __wrap_calloc(std::size_t n,std::size_t s){
+    if(fail_allocation)return nullptr;
+    auto* p=__real_calloc(n,s);
+    if(p){++live;++allocations;if(live>peak)peak=live;}
+    return p;
+}
+extern "C" void __wrap_free(void* p){if(p){--live;++frees;}__real_free(p);}
+#endif
+int main(int argc,char** argv){
+    if(argc==2){
+        if(std::strcmp(argv[1],"negative")==0)(void)sk_empty(-1);
+        else if(std::strcmp(argv[1],"fraction")==0)(void)sk_empty(0.5);
+        else if(std::strcmp(argv[1],"limit")==0)(void)sk_empty(1048577);
+        else if(std::strcmp(argv[1],"empty")==0)(void)sk_zeroed(0,0);
+        else if(std::strcmp(argv[1],"bounds")==0)(void)sk_sample(4,4,1);
+        else if(std::strcmp(argv[1],"index")==0)(void)sk_zeroed(4,1.5);
+        else if(std::strcmp(argv[1],"nan")==0)(void)sk_sample(4,0,std::numeric_limits<double>::quiet_NaN());
+#ifdef SKELL_WRAP_ALLOC
+        else if(std::strcmp(argv[1],"oom")==0){fail_allocation=true;(void)sk_empty(1);}
+#endif
+        else return 3;
+        return 0;
+    }
+    if(sk_empty(0)!=0||sk_empty(1048576)!=1048576)return 1;
+    for(int i=0;i<10000;++i){
+        const int n=1+i%257,index=i%n;
+        const double x=(i-5000)/16.;
+        if(sk_sample(n,index,x)!=x||sk_zeroed(n,index)!=0||
+           sk_independent(n,index)!=9||sk_update(n,index,x)!=x+2)return 2;
+    }
+    for(int i=0;i<24;++i){
+        if(sk_sample(1048576,1048575,42)!=42||sk_zeroed(1048576,1048575)!=0)return 4;
+    }
+    const double negative_zero=sk_sample(1,0,-0.);
+    if(!std::signbit(negative_zero))return 5;
+#ifdef SKELL_WRAP_ALLOC
+    if(live!=0||allocations!=frees||peak!=2||allocations<50000)return 6;
+    std::printf("PASS: heap allocation balance %zu allocations / %zu frees, peak %zu live owners\n",allocations,frees,peak);
+#endif
+    std::puts("PASS: native heap allocation, mutation, isolation, zeroing, signed zero and repeated cleanup");
+}

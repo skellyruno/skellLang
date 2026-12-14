@@ -80,6 +80,8 @@ jobs:
         run: python tests/native/check_standalone_llvm.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
       - name: Standalone application generation
         run: python tests/native/check_native_application.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
+      - name: Native heap ownership and allocation qualification
+        run: python tests/native/check_heap.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
       - name: Guarded native bulk benchmark
         if: runner.os == 'Linux'
         run: python tests/native/check_standalone_bulk.py build-frontend/skell

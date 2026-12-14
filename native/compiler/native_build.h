@@ -118,6 +118,7 @@ inline void build_application(const Module& m,const fs::path& output,const fs::p
     const auto dest=fs::absolute(output);
     if(fs::exists(fs::symlink_status(dest)))throw std::runtime_error("output already exists");
     if(!fs::is_directory(dest.parent_path()))throw std::runtime_error("output directory missing");
+    if(uses_heap(m)&&sizeof(void*)!=8)throw std::runtime_error("native heap requires a 64-bit target");
     const auto code=application_ir(m,optimize);
     BuildDirectory temp(dest.parent_path());
     const auto ir=temp.path/"app.ll",exe=temp.path/"app.exe";

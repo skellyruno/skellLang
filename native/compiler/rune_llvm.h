@@ -22,6 +22,8 @@ struct LLVMFunction {
     bool proven=false;
     std::string code;
     std::vector<std::string> locals;
+    std::map<std::string,std::string> heap;
+    std::vector<std::string> allocations;
     unsigned next=0,labels=0;
     std::string block="entry";
 
@@ -35,6 +37,26 @@ struct LLVMFunction {
     void enter(const std::string& name){block=name;code+=name+":\n";}
     std::string boolean(const std::string& v){return instruction("zext i1 "+v+" to i32");}
     std::string finite(const std::string& v){if(proven)return v;return instruction("call double @skell_checked_number(double "+v+")");}
+    void require(const std::string& valid){
+        const auto good=label(),bad=label();
+        line("br i1 "+valid+", label %"+good+", label %"+bad);
+        enter(bad);line("call void @llvm.trap()");line("unreachable");
+        enter(good);
+    }
+    std::string checked_integer(const std::string& value,const std::string& limit,bool inclusive){
+        const auto lower=instruction("fcmp oge double "+value+", "+llvm_number(0.));
+        const auto upper=instruction(std::string(inclusive?"fcmp ole double ":"fcmp olt double ")+value+", "+limit);
+        const auto trunc=instruction("call double @llvm.trunc.f64(double "+value+")");
+        const auto integral=instruction("fcmp oeq double "+value+", "+trunc);
+        const auto range=instruction("and i1 "+lower+", "+upper);
+        require(instruction("and i1 "+range+", "+integral));
+        // Conversion is dominated by a proven nonnegative integral range.
+        return instruction("fptoui double "+value+" to i64");
+    }
+    std::string heap_address(View name,const std::string& index){
+        const auto offset=checked_integer(index,locals.at(length_slot(function,name)),false);
+        return instruction("getelementptr double, ptr "+heap.at(std::string(name))+", i64 "+offset);
+    }
     std::string expr(const Expression& e,int i){
         if(optimize){
             const auto c=constant(e,i);
@@ -48,6 +70,23 @@ struct LLVMFunction {
         if(n.op==ExprOp::truth)return token(e,n)=="true"?"1":"0";
         if(n.op==ExprOp::name)return locals.at(local_index(function,token(e,n)));
         if(n.op==ExprOp::positive)return arg(0);
+        if(n.op==ExprOp::heap_alloc){
+            const auto count=arg(0);
+            const auto size=checked_integer(count,llvm_number(1048576.),true);
+            const auto empty=instruction("icmp eq i64 "+size+", 0");
+            const auto allocation=instruction("select i1 "+empty+", i64 1, i64 "+size);
+            const auto ptr=instruction("call ptr @calloc(i64 "+allocation+", i64 8)");
+            require(instruction("icmp ne ptr "+ptr+", null"));
+            heap.emplace(std::string(token(e,n)),ptr);allocations.push_back(ptr);
+            return count;
+        }
+        if(n.op==ExprOp::heap_store){
+            const auto index=arg(0);
+            const auto ptr=heap_address(token(e,n),index);
+            const auto value=arg(1);
+            line("store double "+value+", ptr "+ptr+", align 8");
+            return llvm_number(0.);
+        }
         if(n.op==ExprOp::checked_count){
             const auto count=arg(0);
             const auto cap=decimal(token(e,n));
@@ -63,6 +102,10 @@ struct LLVMFunction {
             enter(good);return count;
         }
         if(n.op==ExprOp::lookup){
+            if(has_heap(function,token(e,n))){
+                const auto index=arg(0);
+                return instruction("load double, ptr "+heap_address(token(e,n),index)+", align 8");
+            }
             const auto slots=numeric_slots(function,token(e,n));
             if(slots.empty()&&!has_length(function,token(e,n)))throw std::logic_error("missing lookup slots");
             const auto index=arg(0);
@@ -156,6 +199,7 @@ struct LLVMFunction {
         }
         for(const auto& l:function.locals)locals.push_back(expr(l.expr,static_cast<int>(l.expr.nodes.size()-1)));
         auto value=expr(function.returns,static_cast<int>(function.returns.nodes.size()-1));
+        for(auto it=allocations.rbegin();it!=allocations.rend();++it)line("call void @free(ptr "+*it+")");
         line("ret "+llvm_type(function.result)+" "+value);
         code+="}\n\n";return std::move(code);
     }
@@ -327,12 +371,17 @@ good:
 }
 
 )IR";
+    if(uses_heap(m)){
+        // Native heap ABI uses the 64-bit C size_t calling convention.
+        // Heap IR must be compiled for a compatible 64-bit native target.
+        result+="declare noalias ptr @calloc(i64, i64)\ndeclare void @free(ptr)\n\n";
+    }
     const auto keep=reachable(m,m.exports,optimize);
     std::vector<std::string> emitted(m.functions.size()),keys(m.functions.size());
     std::vector<const std::string*> cached(cache?m.functions.size():0,nullptr);
     // Resolve cache hits before scheduling. Only live misses need workers.
     std::string module_key;
-    if(cache)module_key=x86_variants?"x":"p";
+    if(cache){module_key=x86_variants?"x":"p";module_key+=uses_heap(m)?"h":"s";}
     std::vector<std::size_t> work;
     if(cache)work.reserve(m.functions.size());
     std::size_t nodes=0;

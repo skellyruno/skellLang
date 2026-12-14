@@ -84,6 +84,19 @@ inline bool has_length(const Function& f,View name){
 inline std::string fill_key(View name){return std::string(name)+".#fill";}
 inline std::size_t fill_slot(const Function& f,View name){return local_index(f,fill_key(name));}
 inline bool has_fill(const Function& f,View name){return fill_slot(f,name)<f.inputs.size()+f.locals.size();}
+inline bool has_heap(const Function& f,View name){
+    const auto slot=length_slot(f,name);
+    return slot>=f.inputs.size()&&slot<f.inputs.size()+f.locals.size()&&
+        f.locals[slot-f.inputs.size()].expr.nodes.back().op==ExprOp::heap_alloc;
+}
+inline bool uses_heap(const Function& f){
+    for(const auto& l:f.locals)if(l.expr.nodes.back().op==ExprOp::heap_alloc)return true;
+    return false;
+}
+inline bool uses_heap(const Module& m){
+    for(const auto& f:m.functions)if(uses_heap(f))return true;
+    return false;
+}
 inline Expression slot_expression(View name){
     Expression e;e.source=std::string(name);ExprNode n{};n.op=ExprOp::name;n.token={0,name.size()};
     e.nodes.push_back(n);e.types.kinds[0]=Kind::number;e.cost=1;return e;
@@ -246,6 +259,47 @@ inline void repeat_collection(Function& f,const Module& m,View name,View value){
     f.locals.push_back({{length_key(name),Kind::number},std::move(count)});
     f.locals.push_back({{fill_key(name),Kind::number},std::move(fill)});
 }
+// Heap owners are private to one recipe invocation. They cannot appear in
+// scalar parameters or returns, cannot alias, and cannot be copied.
+inline void allocate_collection(Function& f,const Module& m,View name,View count_source){
+    std::size_t owners=0;
+    for(const auto& l:f.locals)if(l.expr.nodes.back().op==ExprOp::heap_alloc)++owners;
+    if(owners>=4||f.locals.size()>=32)throw std::runtime_error("heap owner budget");
+    auto e=parse_expression(count_source,m,f);
+    if(e.types.kinds[e.nodes.size()-1]!=Kind::number||e.nodes.size()>=64)
+        throw std::runtime_error("allocate requires numeric length");
+    const int child=static_cast<int>(e.nodes.size()-1);
+    const auto offset=e.source.size()+1;
+    e.source+=" ";e.source+=name;
+    ExprNode n{};n.op=ExprOp::heap_alloc;n.token={offset,name.size()};n.args[0]=child;n.argc=1;
+    e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);++e.cost;
+    f.locals.push_back({{length_key(name),Kind::number},std::move(e)});
+}
+inline void put_collection(Function& f,const Module& m,View statement){
+    const auto at=statement.find(" at ");
+    const auto eq=at==View::npos?View::npos:statement.find(" = ",at+4);
+    if(at==View::npos||eq==View::npos||f.locals.size()>=32)throw std::runtime_error("expected put OWNER at INDEX = VALUE");
+    const auto name=statement.substr(0,at);
+    if(!valid_name(name)||!has_heap(f,name))throw std::runtime_error("put requires a local heap owner");
+    auto index=parse_expression(statement.substr(at+4,eq-at-4),m,f);
+    auto value=parse_expression(statement.substr(eq+3),m,f);
+    if(index.types.kinds[index.nodes.size()-1]!=Kind::number||value.types.kinds[value.nodes.size()-1]!=Kind::number||
+        index.nodes.size()+value.nodes.size()+1>64||static_cast<std::uint64_t>(index.cost)+value.cost+1>100000)
+        throw std::runtime_error("put numeric expression budget");
+    const int first=static_cast<int>(index.nodes.size()-1),base=static_cast<int>(index.nodes.size());
+    const auto offset=index.source.size()+1;
+    index.source+=" ";index.source+=value.source;
+    for(std::size_t i=0;i<value.nodes.size();++i){
+        auto n=value.nodes[i];n.token.start+=offset;
+        for(int j=0;j<n.argc;++j)n.args[j]+=base;
+        index.types.kinds[index.nodes.size()]=value.types.kinds[i];index.nodes.push_back(n);
+    }
+    const int second=static_cast<int>(index.nodes.size()-1);
+    const auto name_offset=index.source.size()+1;index.source+=" ";index.source+=name;
+    ExprNode n{};n.op=ExprOp::heap_store;n.token={name_offset,name.size()};n.args[0]=first;n.args[1]=second;n.argc=2;
+    index.types.kinds[index.nodes.size()]=Kind::number;index.nodes.push_back(n);index.cost+=value.cost+1;
+    f.locals.push_back({{std::string(name)+".#put"+std::to_string(f.locals.size()),Kind::number},std::move(index)});
+}
 inline void text_literal(Function& f,const Module& m,View name,View value){
     if(value.size()<2||value.size()>512||value.front()!='"'||value.back()!='"')
         throw std::runtime_error("expected quoted text literal");
@@ -351,6 +405,7 @@ inline Module parse_module(View source,Module m={}){
                         const auto value=s.substr(sep+3);
                         if(annotation=="numbers"&&prefix(value,"take "))take_collection(f,m,name,value);
                         else if(annotation=="numbers"&&prefix(value,"repeat "))repeat_collection(f,m,name,value);
+                        else if(annotation=="numbers"&&prefix(value,"allocate "))allocate_collection(f,m,name,value.substr(9));
                         else collection(f,m,name,value,annotation=="record");
                         continue;
                     }
@@ -359,6 +414,8 @@ inline Module parse_module(View source,Module m={}){
                     if(as!=View::npos&&declared_kind(declaration.substr(as+4))!=t)
                         throw std::runtime_error("local type mismatch for "+std::string(name));
                     f.locals.push_back(Local{Symbol{std::string(name),t},std::move(e)});
+                }else if(prefix(s,"skell put ")){
+                    put_collection(f,m,s.substr(10));
                 }else if(prefix(s,"skell return ")){
                     auto e=parse_expression(s.substr(13),m,f);
                     if(e.types.kinds[e.nodes.size()-1]!=f.result)throw std::runtime_error("return type mismatch");
