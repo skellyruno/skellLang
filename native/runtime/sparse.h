@@ -97,4 +97,74 @@ inline CGResult conjugate_gradient(const CSR& a,const Numbers& rhs,double tolera
     for(auto& v:x)v=finite(v*scale);
     return {std::move(x),iterations,relative,relative<=tolerance};
 }
+
+// Matrix-free screened Poisson on a rectangular Dirichlet grid. The
+// positive shift gives a known SPD operator; no CSR matrix is allocated.
+// Explicit preflight and fixed iteration cap keep memory/work bounded.
+inline CGResult screened_poisson(std::size_t rows,std::size_t cols,double shift,
+                                 const Numbers& rhs,double tolerance=1e-10,
+                                 std::size_t limit=128){
+    const auto n=matrix_size(rows,cols);
+    if(rhs.size()!=n||!std::isfinite(shift)||shift<1.||shift>16.||
+       !std::isfinite(tolerance)||tolerance<1e-14||tolerance>0.1||
+       !limit||limit>128||n>134217728/limit)
+        throw std::invalid_argument("screened Poisson budget");
+    domain(rhs);
+    double scale=0.;
+    for(double v:rhs)scale=std::max(scale,std::abs(v));
+    Numbers x(n,0.);
+    if(scale==0.)return {std::move(x),0,0.,true};
+    Numbers b(n),r(n),p(n),q(n);
+    for(std::size_t i=0;i<n;++i)p[i]=r[i]=b[i]=rhs[i]/scale;
+    const auto apply=[&](const Numbers& in,Numbers& out){
+        const double diagonal=4.+shift;
+        // Split boundary decisions by row; contiguous interior has no
+        // indexed sparse gathers. Keep deterministic arithmetic order.
+        for(std::size_t row=0;row<rows;++row){
+            const auto base=row*cols;
+            for(std::size_t col=0;col<cols;++col){
+                const auto i=base+col;
+                double v=diagonal*in[i];
+                if(row)v-=in[i-cols];
+                if(col)v-=in[i-1];
+                if(col+1<cols)v-=in[i+1];
+                if(row+1<rows)v-=in[i+cols];
+                out[i]=v;
+            }
+        }
+    };
+    const double bnorm=std::sqrt(dot(b,b));
+    double rr=dot(r,r),relative=1.;
+    std::size_t steps=0;
+    for(;steps<limit;){
+        apply(p,q);
+        const auto curvature=dot(p,q);
+        if(curvature<=0.||rr<=0.)throw std::domain_error("screened Poisson breakdown");
+        const auto alpha=finite(rr/curvature);
+        for(std::size_t i=0;i<n;++i){
+            x[i]=finite(x[i]+alpha*p[i]);
+            r[i]=finite(r[i]-alpha*q[i]);
+        }
+        ++steps;
+        const auto next=dot(r,r);
+        relative=std::sqrt(next)/bnorm;
+        if(relative<=tolerance||steps==limit){
+            apply(x,q);
+            for(std::size_t i=0;i<n;++i)r[i]=finite(b[i]-q[i]);
+            rr=dot(r,r);relative=std::sqrt(rr)/bnorm;
+            if(relative<=tolerance||steps==limit)break;
+            p=r;continue;
+        }
+        const auto beta=finite(next/rr);
+        for(std::size_t i=0;i<n;++i)p[i]=finite(r[i]+beta*p[i]);
+        rr=next;
+    }
+    for(auto& v:x)v=finite(v*scale);
+    // Qualify returned (rescaled) values, including rounding at tiny RHS.
+    for(std::size_t i=0;i<n;++i)p[i]=x[i]/scale;
+    apply(p,q);
+    for(std::size_t i=0;i<n;++i)r[i]=finite(b[i]-q[i]);
+    relative=std::sqrt(dot(r,r))/bnorm;
+    return {std::move(x),steps,relative,relative<=tolerance};
+}
 }

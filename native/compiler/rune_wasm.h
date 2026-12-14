@@ -128,10 +128,12 @@ inline void emit_expr(Bytes& b,const std::vector<std::size_t>& indices,const Mod
         get(b,count);get(b,count);byte(b,0x9d);byte(b,0x61);byte(b,0x71);
         append(b,Bytes{0x04,0x40,0x05,0,0x0b});
         arg(1);byte(b,0x21);uleb(b,acc);
+        for(int j=2;j<n.argc;++j){arg(j);byte(b,0x21);uleb(b,acc+static_cast<std::size_t>(j-1));}
         f64(b,0.);byte(b,0x21);uleb(b,index);
         append(b,Bytes{0x02,0x40,0x03,0x40});
         get(b,index);get(b,count);byte(b,0x66);append(b,Bytes{0x0d,1});
         get(b,acc);get(b,index);
+        for(int j=2;j<n.argc;++j)get(b,acc+static_cast<std::size_t>(j-1));
         const auto target=indices.at(m.find(token(e,n)));
         if(!target)throw std::logic_error("missing fold target");
         call(b,target);byte(b,0x21);uleb(b,acc);
@@ -368,7 +370,7 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
         };
         bool scratch=has_lookup(f.returns),fold=has_fold(f.returns);
         for(const auto& l:f.locals){if(has_lookup(l.expr))scratch=true;if(has_fold(l.expr))fold=true;}
-        const unsigned scratch_count=fold?4u:scratch?1u:0u;
+        const unsigned scratch_count=fold?8u:scratch?1u:0u;
         uleb(body,f.locals.size()+(scratch_count?1u:0u));
         for(const auto& l:f.locals){byte(body,1);byte(body,type(l.symbol.type));}
         if(scratch_count){uleb(body,scratch_count);byte(body,0x7c);}

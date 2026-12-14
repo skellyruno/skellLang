@@ -225,9 +225,16 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
         const auto id=m.find(name);
         if(!valid_name(name)||id==m.functions.size())throw std::runtime_error("unknown fold recipe");
         const auto& step=m.functions[id];
-        if(step.inputs.size()!=2||step.inputs[0].type!=Kind::number||step.inputs[1].type!=Kind::number||step.result!=Kind::number)
-            throw std::runtime_error("fold requires number,number -> number recipe");
-        const auto count=source.substr(over+6,from-over-6),initial=source.substr(from+6);
+        if(step.inputs.size()<2||step.inputs.size()>6||step.result!=Kind::number)
+            throw std::runtime_error("fold requires two to six numerical parameters");
+        for(const auto& input:step.inputs)if(input.type!=Kind::number)
+            throw std::runtime_error("fold requires numeric parameters");
+        const auto with=source.find(" with ",from+6);
+        const auto count=source.substr(over+6,from-over-6);
+        const auto initial=source.substr(from+6,with==View::npos?View::npos:with-from-6);
+        std::vector<View> captures;
+        if(with!=View::npos)captures=split_indices(source.substr(with+6));
+        if(captures.size()+2!=step.inputs.size())throw std::runtime_error("fold capture arity");
         // Keep operands ordinary scalar syntax. The step may itself invoke
         // earlier verified recipes; its full expanded cost is charged.
         const auto ordinary=[](View v){
@@ -239,11 +246,19 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
         if(c.types.kinds[c.nodes.size()-1]!=Kind::number||v.types.kinds[v.nodes.size()-1]!=Kind::number)
             throw std::runtime_error("fold count and initial value must be numeric");
         const int a=append_expression(e,c),b=append_expression(e,v);
+        int args[8]{a,b};
+        for(std::size_t j=0;j<captures.size();++j){
+            if(!ordinary(captures[j]))throw std::runtime_error("fold captures require ordinary numeric expressions");
+            const auto value=parse_expression(captures[j],m,f);
+            if(value.types.kinds[value.nodes.size()-1]!=Kind::number)throw std::runtime_error("fold capture type");
+            args[j+2]=append_expression(e,value);
+        }
         const auto cost=static_cast<std::uint64_t>(e.cost)+fold_limit*(static_cast<std::uint64_t>(step.cost)+4)+1;
         if(cost>100000||e.nodes.size()>=64||e.source.size()+1+name.size()>512)
             throw std::runtime_error("fold expanded work budget");
         const auto offset=e.source.size()+1;e.source+=' ';e.source+=name;
-        ExprNode n{};n.op=ExprOp::fold;n.token={offset,name.size()};n.args[0]=a;n.args[1]=b;n.argc=2;
+        ExprNode n{};n.op=ExprOp::fold;n.token={offset,name.size()};n.argc=static_cast<int>(2+captures.size());
+        for(int j=0;j<n.argc;++j)n.args[j]=args[j];
         e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);e.cost=static_cast<std::uint32_t>(cost);
         return e;
     }

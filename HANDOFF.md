@@ -89,3 +89,7 @@ Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/4
 ## Follow-up after e88fce6
 
 Previous CI 5/7: https://github.com/skellyruno/skellLang/actions/runs/49268700992. Windows scientific smoke passed; Linux native/web builds failed on GCC inlined allocation instrumentation diagnostic. New revision separates replacement allocation functions into a translation unit, adds actual source-level bounded fold loops in LLVM/WASM, Rosenbrock objective and reverse-gradient tests with independent Python optimizer, native host sparse CSR/PCG Poisson challenge, permanent challenge curriculum. Exact-head CI pending. No official NAS score or language-wide speed claim. General loops, heap tensor ABI, source sparse solver, full self-hosting remain open. Main unchanged.
+
+## Follow-up after f0d56eb
+
+Exact-head CI 7/7: https://github.com/skellyruno/skellLang/actions/runs/49276435177. Linux/Windows 192x192 parallel matrix 21.837x/15.624x vs naive native reference. 4096-variable host Poisson residual ~9.44e-12; Linux 12.492 ms, Windows 49.244 ms; Rosenbrock 35 iterations and 7.66456e-25 final objective. New revision adds up to four invariant fold captures in LLVM/WASM, source-only one-parameter model training and million-variable matrix-free screened Poisson host challenge. Exact-head CI pending. No official NPB score, no full neural network or general source sparse solver. No production merge.

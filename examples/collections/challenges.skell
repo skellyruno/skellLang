@@ -21,6 +21,26 @@ skell return a*a+100*b*b
 skell end
 skell reverse rosen_x from rosen by x
 skell reverse rosen_y from rosen by y
+# One trainable parameter; full gradient descent loop in SkellLang.
+skell recipe loss with weight as number, input as number, target as number yields number
+skell let error = weight*input-target
+skell return error*error
+skell end
+skell reverse loss_gradient from loss by weight
+skell recipe trainstep with weight as number, index as number, input as number, target as number, rate as number yields number
+skell return weight-rate*loss_gradient(weight,input,target)
+skell end
+skell recipe train with count as number, initial as number, input as number, target as number, rate as number yields number
+skell return fold trainstep over count from initial with input,target,rate
+skell end
+skell recipe capturestep with a as number, i as number, x as number, y as number, z as number, w as number yields number
+skell return a+x+y+z+w+i
+skell end
+skell recipe capturefour with n as number yields number
+skell return fold capturestep over n from 0 with 1,2,3,4
+skell end
+reveal train
+reveal capturefour
 reveal integrate
 reveal series
 reveal rosen

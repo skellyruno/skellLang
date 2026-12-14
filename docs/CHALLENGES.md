@@ -27,3 +27,9 @@ Next: source-visible heap tensor/CSR algorithms, reusable solver scratch,
 SIMD/parallel sparse matvec, independent SciPy/BLAS/C++/Rust references,
 official benchmark inputs and general source loops/recursion with resource
 accounting. No third-party benchmark source copied.
+
+## Scale-up round
+
+- Screened Poisson: 1024×1024 (1,048,576 unknowns), positive diagonal shift for a known SPD system, nontrivial manufactured solution, no stored matrix, independent residual and solution error. This is a distinct, better-conditioned problem than unshifted Poisson or official NAS CG. Native host only. Five solver vectors = 40 MiB payload, excluding caller buffers and allocator overhead.
+- Scalar model training: full SkellLang loss, reverse derivative, gradient update and captured fold loop; optimized/unoptimized LLVM and WASM comparisons against independent arithmetic. One trainable parameter, not a full neural network.
+- General vector state, source heap tensor operations, general graphs, N-body, database and server remain next application-level gates.

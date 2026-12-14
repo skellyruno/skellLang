@@ -50,6 +50,14 @@ def main():
             integrate,series=get("integrate",1),get("series",2)
             for n in (0,1,2,17,1024):assert series(n,3)==3+n*(n-1)/2
             assert abs(integrate(1024)-math.pi)<1e-6
+            train,capturefour=get("train",5),get("capturefour",1)
+            for n in (0,1,7,1024):assert capturefour(n)==10*n+n*(n-1)/2
+            for n in (0,1,17,128):
+                weight=-3.
+                for _ in range(n):weight-=.03125*2*(weight*2-6)*2
+                assert abs(train(n,-3,2,6,.03125)-weight)<1e-12
+            assert abs(train(128,-3,2,6,.03125)-3)<1e-12
+            print("PASS: source-only gradient descent, invariant captures, 0/1/maximum iterations")
             f,gx,gy=get("rosen",2),get("rosen_x",2),get("rosen_y",2)
             for x in (-2.,-.5,0.,1.,2.):
                 for y in (-1.,0.,.5,2.):
@@ -60,7 +68,9 @@ def main():
             print(f"Challenge Rosenbrock {'opt' if opt else 'raw'}: x={x:.12g}, y={y:.12g}, objective={value:.12g}, iterations={steps}")
         for bad_source in (source.read_text().replace("fold midpoint over count from 0","fold rosen_x over true from 0"),
                            source.read_text().replace("fold midpoint over count from 0","fold integrate over count from 0"),
-                           source.read_text().replace("fold midpoint over count from 0","fold midpoint over count from fold midpoint over count from 0")):
+                           source.read_text().replace("fold midpoint over count from 0","fold midpoint over count from fold midpoint over count from 0"),
+                           source.read_text().replace("with input,target,rate","with input,target"),
+                           source.read_text().replace("with input,target,rate","with input,target,true")):
             bad=p/"bad.skell";bad.write_text(bad_source)
             assert subprocess.run([str(compiler),"check",str(bad)],capture_output=True,timeout=10).returncode==1
     print("PASS: native bounded source folds and Rosenbrock with compiled reverse gradients")

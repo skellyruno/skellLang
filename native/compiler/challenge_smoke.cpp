@@ -2,6 +2,45 @@
 #include <chrono>
 #include <cstdio>
 using namespace skell::math;
+int large_challenge(){
+    constexpr std::size_t width=1024,n=width*width;
+    constexpr double shift=2.;
+    Numbers expected(n),rhs(n);
+    for(std::size_t i=0;i<n;++i)
+        expected[i]=static_cast<double>(i%97)/64.-.5+std::sin(static_cast<double>(i)*.013);
+    const auto stencil=[&](const Numbers& x,std::size_t i){
+        // Independent boundary handling and summation grouping.
+        double neighbors=0.;
+        if(i%width)neighbors+=x[i-1];
+        if(i%width!=width-1)neighbors+=x[i+1];
+        if(i>=width)neighbors+=x[i-width];
+        if(i+width<n)neighbors+=x[i+width];
+        return (4.+shift)*x[i]-neighbors;
+    };
+    for(std::size_t i=0;i<n;++i)rhs[i]=stencil(expected,i);
+    const auto start=std::chrono::steady_clock::now();
+    const auto solved=screened_poisson(width,width,shift,rhs,1e-10);
+    const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+    double rr=0.,bb=0.,error=0.;
+    for(std::size_t i=0;i<n;++i){
+        const auto residual=stencil(solved.x,i)-rhs[i];
+        rr+=residual*residual;bb+=rhs[i]*rhs[i];
+        error=std::max(error,std::abs(solved.x[i]-expected[i]));
+    }
+    const auto independent=std::sqrt(rr/bb);
+    if(!solved.converged||independent>2e-10||error>1e-7)return 20;
+    // Exact small rectangular operator and degenerate one-cell case.
+    const auto small=screened_poisson(1,2,2.,{4.,11.});
+    if(!small.converged||std::abs(small.x[0]-1.)>1e-10||std::abs(small.x[1]-2.)>1e-10)return 21;
+    const auto one=screened_poisson(1,1,2.,{12.});
+    if(!one.converged||one.x[0]!=2.)return 22;
+    const auto early=screened_poisson(1,2,2.,{4.,11.},1e-14,1);
+    if(early.converged||early.iterations!=1)return 23;
+    bool rejected=false;try{(void)screened_poisson(1,1,0.,{1.});}catch(const std::invalid_argument&){rejected=true;}
+    if(!rejected)return 24;
+    std::printf("Challenge screened Poisson 1024x1024: %zu unknowns, %zu iterations, residual %.12g, max error %.12g, %.3f ms, 40 MiB solver vector payload\n",n,solved.iterations,independent,error,ms);
+    return 0;
+}
 int main(){
     constexpr std::size_t width=64,n=width*width;
     CSR a;a.n=n;a.rows.push_back(0);
@@ -52,4 +91,5 @@ int main(){
     if(!rejected)return 5;
     std::printf("Challenge Poisson 64x64: %zu unknowns, %zu nonzeros, %zu iterations, residual %.12g, max error %.12g, %.3f ms\n",n,a.values.size(),result.iterations,independent,error,ms);
     std::puts("PASS: sparse Poisson solve, independent residual, invalid CSR and nonconvergence");
+    return large_challenge();
 }
