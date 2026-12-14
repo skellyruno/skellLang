@@ -1,0 +1,22 @@
+skelly rune 2
+skell recipe transform with x as number yields number
+skell let scaled = x * .125
+skell let curved = scaled * scaled
+skell let shifted = curved + abs(scaled)
+skell let corrected = shifted * .75 - scaled
+skell return corrected + curved * .25
+skell end
+skell recipe mix with x as number, y as number, gain as number yields number
+skell return x*gain+y
+skell end
+skell recipe combine with a as number, b as number, c as number, d as number, e as number, f as number, g as number, h as number yields number
+skell return a+b+c+d+e+f+g+h
+skell end
+skell recipe unsafe with x as number yields number
+skell return 1/x
+skell end
+reveal transform
+reveal mix
+reveal combine
+reveal unsafe
+awaken

@@ -364,69 +364,79 @@ inline std::string bulk_llvm(const Function& f,bool uniform=false,View variant={
     }
     return s+"exit:\n  ret void\n}\n\n";
 }
-inline std::string checked_unary_ffi(const Function& f){
-    const std::string name=f.name;
-    return "define i32 @skell_try_"+name+R"IR((i64 %count, ptr %out, ptr %in) {
-entry:
-  %empty = icmp eq i64 %count, 0
-  br i1 %empty, label %success, label %validate
-validate:
-  %size_ok = icmp ule i64 %count, 1048576
-  %out_ok = icmp ne ptr %out, null
-  %in_ok = icmp ne ptr %in, null
-  %nonnull = and i1 %out_ok, %in_ok
-  %valid = and i1 %size_ok, %nonnull
-  br i1 %valid, label %addresses, label %bad
-addresses:
-  %a = ptrtoint ptr %out to i64
-  %b = ptrtoint ptr %in to i64
-  %bits = or i64 %a, %b
-  %low = and i64 %bits, 7
-  %aligned = icmp eq i64 %low, 0
-  %bytes = mul i64 %count, 8
-  %aend = add i64 %a, %bytes
-  %bend = add i64 %b, %bytes
-  %a_safe = icmp ugt i64 %aend, %a
-  %b_safe = icmp ugt i64 %bend, %b
-  %safe = and i1 %a_safe, %b_safe
-  %left = icmp ule i64 %aend, %b
-  %right = icmp ule i64 %bend, %a
-  %disjoint = or i1 %left, %right
-  %range_ok = and i1 %safe, %disjoint
-  %address_ok = and i1 %aligned, %range_ok
-  br i1 %address_ok, label %scan, label %bad
-scan:
-  %i = phi i64 [ 0, %addresses ], [ %next, %scan ]
-  %all = phi i1 [ true, %addresses ], [ %ok, %scan ]
-  %p = getelementptr double, ptr %in, i64 %i
-  %x = load double, ptr %p, align 8
-  %abs = call double @llvm.fabs.f64(double %x)
-  %lane = fcmp ole double %abs, 0x47F0000000000000
-  %ok = and i1 %all, %lane
-  %next = add i64 %i, 1
-  %done = icmp eq i64 %next, %count
-  br i1 %done, label %select, label %scan
-select:
-  br i1 %ok, label %fast, label %domain
-fast:
-  %j = phi i64 [ 0, %select ], [ %advance, %fast ]
-  %src = getelementptr double, ptr %in, i64 %j
-  %value = load double, ptr %src, align 8
-  %result = call double @skell_proven_)IR"+name+R"IR((double %value)
-  %dst = getelementptr double, ptr %out, i64 %j
-  store double %result, ptr %dst, align 8
-  %advance = add i64 %j, 1
-  %finished = icmp eq i64 %advance, %count
-  br i1 %finished, label %success, label %fast
-bad:
-  ret i32 1
-domain:
-  ret i32 2
-success:
-  ret i32 0
-}
-
-)IR";
+// Checked multi-plane interface. The public entry never assumes noalias;
+// only the private loop entered after validation may exploit disjoint output.
+inline std::string checked_batch_ffi(const Function& f){
+    const auto arity=f.inputs.size();
+    std::string params="i64 %count, ptr %out",args="i64 %count, ptr %out";
+    for(std::size_t j=0;j<arity;++j){
+        const auto n=std::to_string(j);
+        params+=", ptr %in"+n;args+=", ptr %in"+n;
+    }
+    const auto name=f.name;
+    std::string s="define i32 @skell_try_"+name+"("+params+") {\nentry:\n"
+        "  %empty = icmp eq i64 %count, 0\n  br i1 %empty, label %success, label %validate\n"
+        "validate:\n  %size_ok = icmp ule i64 %count, 1048576\n"
+        "  %out_ok = icmp ne ptr %out, null\n  %base_ok = and i1 %size_ok, %out_ok\n"
+        "  %a = ptrtoint ptr %out to i64\n  %bytes = mul i64 %count, 8\n"
+        "  %aend = add i64 %a, %bytes\n  %a_safe = icmp ugt i64 %aend, %a\n"
+        "  %a_low = and i64 %a, 7\n  %a_aligned = icmp eq i64 %a_low, 0\n"
+        "  %a_valid = and i1 %a_safe, %a_aligned\n  %initial = and i1 %base_ok, %a_valid\n";
+    std::string valid="%initial";
+    for(std::size_t j=0;j<arity;++j){
+        const auto k=std::to_string(j);
+        s+="  %b"+k+" = ptrtoint ptr %in"+k+" to i64\n"
+           "  %end"+k+" = add i64 %b"+k+", %bytes\n"
+           "  %safe"+k+" = icmp ugt i64 %end"+k+", %b"+k+"\n"
+           "  %nonnull"+k+" = icmp ne ptr %in"+k+", null\n"
+           "  %low"+k+" = and i64 %b"+k+", 7\n"
+           "  %aligned"+k+" = icmp eq i64 %low"+k+", 0\n"
+           "  %left"+k+" = icmp ule i64 %aend, %b"+k+"\n"
+           "  %right"+k+" = icmp ule i64 %end"+k+", %a\n"
+           "  %disjoint"+k+" = or i1 %left"+k+", %right"+k+"\n"
+           "  %v1_"+k+" = and i1 %safe"+k+", %nonnull"+k+"\n"
+           "  %v2_"+k+" = and i1 %aligned"+k+", %disjoint"+k+"\n"
+           "  %v3_"+k+" = and i1 %v1_"+k+", %v2_"+k+"\n"
+           "  %valid"+k+" = and i1 "+valid+", %v3_"+k+"\n";
+        valid="%valid"+k;
+    }
+    s+="  br i1 "+valid+", label %scan, label %bad\nscan:\n"
+       "  %i = phi i64 [ 0, %validate ], [ %next, %scan ]\n"
+       "  %all = phi i1 [ true, %validate ], [ %ok, %scan ]\n";
+    valid="%all";
+    for(std::size_t j=0;j<arity;++j){
+        const auto k=std::to_string(j);
+        const auto dest=j+1==arity?std::string("%ok"):"%ok"+k;
+        s+="  %p"+k+" = getelementptr double, ptr %in"+k+", i64 %i\n"
+           "  %x"+k+" = load double, ptr %p"+k+", align 8\n"
+           "  %abs"+k+" = call double @llvm.fabs.f64(double %x"+k+")\n"
+           "  %lane"+k+" = fcmp ole double %abs"+k+", 0x47F0000000000000\n"
+           "  "+dest+" = and i1 "+valid+", %lane"+k+"\n";
+        valid=dest;
+    }
+    s+="  %next = add i64 %i, 1\n  %done = icmp eq i64 %next, %count\n"
+       "  br i1 %done, label %select, label %scan\nselect:\n"
+       "  br i1 %ok, label %fast, label %domain\nfast:\n"
+       "  call void @skell_ffi_loop_"+name+"("+args+")\n"
+       "  br label %success\nbad:\n  ret i32 1\ndomain:\n  ret i32 2\nsuccess:\n  ret i32 0\n}\n\n";
+    s+="define internal void @skell_ffi_loop_"+name+"(i64 %count, ptr noalias %out";
+    for(std::size_t j=0;j<arity;++j)s+=", ptr readonly %in"+std::to_string(j);
+    s+=") {\nentry:\n  br label %loop\nloop:\n"
+       "  %j = phi i64 [ 0, %entry ], [ %advance, %loop ]\n";
+    std::string call_args;
+    for(std::size_t j=0;j<arity;++j){
+        const auto k=std::to_string(j);
+        s+="  %src"+k+" = getelementptr double, ptr %in"+k+", i64 %j\n"
+           "  %value"+k+" = load double, ptr %src"+k+", align 8\n";
+        if(j)call_args+=", ";
+        call_args+="double %value"+k;
+    }
+    s+="  %result = call double @skell_proven_"+name+"("+call_args+")\n"
+       "  %dst = getelementptr double, ptr %out, i64 %j\n"
+       "  store double %result, ptr %dst, align 8\n"
+       "  %advance = add i64 %j, 1\n  %finished = icmp eq i64 %advance, %count\n"
+       "  br i1 %finished, label %exit, label %loop\nexit:\n  ret void\n}\n\n";
+    return s;
 }
 // The checked SSA body depends on the exact verified function, local
 // bindings, expression types, linkage and optimization mode, not callee
@@ -460,6 +470,27 @@ inline std::string body_key(const Function& f,bool optimize,bool exported){
     field(std::to_string(f.locals.size()));
     for(const auto& l:f.locals){symbol(l.symbol);expression(l.expr);}
     expression(f.returns);return k;
+}
+inline std::vector<bool> proven_functions(const Module& m,const std::vector<bool>& keep,bool optimize){
+    std::vector<bool> eligible(m.functions.size(),false);
+    if(optimize){
+        for(std::size_t i=0;i<m.functions.size();++i){
+            const auto& f=m.functions[i];
+            if(!keep[i]||bound_function(m,f,std::vector<int>(f.inputs.size(),128),0)>1023)continue;
+            bool valid=true;
+            const auto check=[&](const Expression& e){
+                for(const auto& n:e.nodes)if(n.op==ExprOp::call){
+                    auto j=m.find(token(e,n));
+                    if(j<m.functions.size()&&!eligible[j])valid=false;
+                }
+            };
+            for(const auto& l:f.locals)check(l.expr);
+            check(f.returns);
+            if(!valid)continue;
+            eligible[i]=true;
+        }
+    }
+    return eligible;
 }
 inline std::string emit_llvm(const Module& m,bool optimize=true,unsigned jobs=0,LLVMCache* cache=nullptr,bool x86_variants=false){
     std::string result=R"IR(; SkellLang checked native binary64 IR
@@ -562,24 +593,7 @@ entry:
     jobs=std::max(1u,std::min({jobs,4u,static_cast<unsigned>(count)}));
     // Establish callee bounds in declaration order before any unchecked
     // body is emitted. Workers write independent slots in source order.
-    std::vector<bool> eligible(m.functions.size(),false);
-    if(optimize){
-        for(std::size_t i=0;i<m.functions.size();++i){
-            const auto& f=m.functions[i];
-            if(!keep[i]||bound_function(m,f,std::vector<int>(f.inputs.size(),128),0)>1023)continue;
-            bool valid=true;
-            const auto check=[&](const Expression& e){
-                for(const auto& n:e.nodes)if(n.op==ExprOp::call){
-                    auto j=m.find(token(e,n));
-                    if(j<m.functions.size()&&!eligible[j])valid=false;
-                }
-            };
-            for(const auto& l:f.locals)check(l.expr);
-            check(f.returns);
-            if(!valid)continue;
-            eligible[i]=true;
-        }
-    }
+    const auto eligible=proven_functions(m,keep,optimize);
     std::vector<std::string> specialized(m.functions.size());
     const auto lower=[&](unsigned worker){
         for(std::size_t k=worker;k<count;k+=jobs){
@@ -597,7 +611,7 @@ entry:
             output+=fast.emit(false);
             if(!f.inputs.empty()&&exported(i)){
                 output+=bulk_llvm(f);
-                if(f.inputs.size()==1)output+=checked_unary_ffi(f);
+                output+=checked_batch_ffi(f);
                 if(f.inputs.size()>=2){
                     output+=bulk_llvm(f,true);
                     if(x86_variants){

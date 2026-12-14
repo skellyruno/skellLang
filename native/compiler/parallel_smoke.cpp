@@ -25,5 +25,8 @@ int main(){
     auto synthetic=skell::parse_module("skelly rune 2\nskell recipe size with x as number yields number\nskell let a as numbers = [x, x+1]\nskell let b as numbers = take x from a\nskell return length b\nskell end\nreveal size\nawaken\n");
     if(skell::emit_llvm(synthetic,true,4,&cache)!=skell::emit_llvm(synthetic,true,1))return 11;
     if(skell::emit_llvm(synthetic,true,4,&cache)!=skell::emit_llvm(synthetic,true,1)||cache.misses!=0)return 12;
-    std::puts("PASS: deterministic parallel and incremental native emission, synthetic collection cache keys");
+    const auto proof=skell::proven_functions(pair,skell::reachable(pair,pair.exports,true),true);
+    if(!proof.at(0)||base.find("@skell_try_sum(")==std::string::npos)return 13;
+    if(skell::emit_llvm(unsafe).find("@skell_try_a(")!=std::string::npos)return 14;
+    std::puts("PASS: deterministic parallel and incremental native emission, synthetic collection cache keys, shared binding proof");
 }

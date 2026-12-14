@@ -73,3 +73,7 @@ Exact-head 7/7 CI passed: https://github.com/skellyruno/skellLang/actions/runs/4
 ## Follow-up after bf7f834
 
 Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/49238815891. Linux heap accounting 68,493 allocations and frees in both modes, ASan and preallocated pool tests passed; native Windows passed. New revision adds exclusive mutable borrows, typed text mutation checks, nonempty pool handle admission fix, and nonfatal proven unary native batch FFI with generated C/Rust/Python bindings and actual cross-language clients/benchmark. New CI pending. No general arbitrary FFI or 1000x speed claim; no production merge. Remaining cross-recipe ownership, inferred lifetimes, compiler-managed pools, UTF-8 heap, WASM allocator, physical DAW and process-wide accounting.
+
+## Follow-up after e00f95b
+
+Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/49239938507. C/Rust/Python native binding qualification passed, Python million-value checked reference/native medians 529.204062/1.538563 ms (343.960x). Heap 71,565 matching allocations/frees per mode. New revision generalizes checked exports to one through eight numeric planes, isolates proven noalias loop, adds Python output reuse and opt-in profiling, retains GIL and removes redundant LLVM emission from bindings via shared proof. New CI pending. General foreign imports, cross-recipe ownership, self-hosting, process-wide accounting, WASM heap, Windows DLL integration and physical GPU/audio remain open. No production merge.
