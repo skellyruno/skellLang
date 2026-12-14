@@ -1,0 +1,32 @@
+skelly web 1
+site "SKELLY"
+theme dark
+accent #76d894
+
+component manifesto
+    section "NEM VA RU"
+        text "THE WORLD IS SKELLY."
+        text "Independent creative technology."
+    end section
+end component
+
+page home "Skelly"
+    description "A native SkellLang website."
+    use manifesto
+    state discoveries 0
+    section "Interactive state"
+        value discoveries "Discoveries"
+        action discoveries increment "Discover"
+        action discoveries decrement "Undo"
+        action discoveries reset "Reset"
+        value discoveries "Total"
+    end section
+    goto plugins "Explore plugins"
+end page
+
+page plugins "Plugins"
+    use manifesto
+    text "Professional audio tools."
+    goto home "Back home"
+end page
+awaken

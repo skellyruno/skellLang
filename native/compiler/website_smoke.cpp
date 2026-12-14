@@ -13,5 +13,14 @@ int main(){
         bool rejected=false;try{(void)skell::web::parse(bad);}catch(const std::runtime_error&){rejected=true;}
         if(!rejected)return 2;
     }
-    std::puts("PASS: native website compiler, escaping, routes and invalid source checks");
+    const auto dynamic=skell::web::emit(skell::web::parse("skelly web 1\nsite X\ncomponent shared\ntext \"Repeated\"\nend component\npage home Home\nuse shared\nstate count 1\nvalue count Count\naction count increment Add\nend page\npage about About\nuse shared\nend page\nawaken\n"));
+    if(dynamic.count("site.js")!=1||dynamic.at("about.html").find("<script")!=std::string::npos||
+       dynamic.at("index.html").find("data-skell-initial=\"1\"")==std::string::npos)return 3;
+    for(const char* bad:{"skelly web 1\nsite X\ncomponent c\nuse c\nend component\npage home Home\nend page\nawaken",
+        "skelly web 1\nsite X\npage home Home\nstate n 0\naction n increment Add\nend page\nawaken",
+        "skelly web 1\nsite X\ncomponent c\nstate n 0\nend component\npage home Home\nend page\nawaken"}){
+        bool rejected=false;try{(void)skell::web::parse(bad);}catch(const std::runtime_error&){rejected=true;}
+        if(!rejected)return 4;
+    }
+    std::puts("PASS: native website compiler, reusable components, typed page state, escaping and routes");
 }

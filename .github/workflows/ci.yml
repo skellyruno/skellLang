@@ -125,6 +125,8 @@ jobs:
         run: |
           build-frontend/skell web examples/SkellyWebsite.skell skelly-site
           python tests/native/check_skell_website.py skelly-site
+          build-frontend/skell web examples/SkellyInteractive.skell skelly-interactive
+          node tests/native/check_skell_interactive.mjs skelly-interactive
       - name: Standalone compiler execution parity
         run: |
           build-frontend/skell check examples/RuneAudio.skell

@@ -7,7 +7,12 @@
 #include <set>
 
 namespace skell::web {
-struct Page {std::string slug,title,description,body;std::vector<std::string> targets;};
+struct Page {
+    std::string slug,title,description,body;
+    std::vector<std::string> targets;
+    std::map<std::string,unsigned> states;
+    std::set<std::string> bindings,actions;
+};
 struct Site {std::string name,theme="dark",accent="#76d894";std::vector<Page> pages;};
 inline std::string html(View s){
     std::string out;
@@ -91,7 +96,9 @@ inline bool external(View s){
 inline std::string filename(View slug_){return slug_=="home"?"index.html":std::string(slug_)+".html";}
 inline Site parse(View source){
     if(source.size()>131072)throw std::runtime_error("website source exceeds 128 KiB");
-    Site site;Page page;bool header=false,active=false,ended=false;
+    Site site;Page page;bool header=false,active=false,ended=false,component=false;
+    std::map<std::string,Page> components;
+    std::size_t emitted=0;
     std::vector<std::string> stack;
     std::set<std::string> names;
     std::size_t line=0,rows=0;
@@ -109,25 +116,56 @@ inline Site parse(View source){
                 if(op=="site"){require(f.size()==2&&!f[1].empty()&&site.name.empty()&&site.pages.empty());site.name=f[1];}
                 else if(op=="theme"){require(f.size()==2&&site.pages.empty()&&(f[1]=="dark"||f[1]=="light"));site.theme=f[1];}
                 else if(op=="accent"){require(f.size()==2&&site.pages.empty()&&accent(f[1]));site.accent=f[1];}
-                else if(op=="page"){
+                else if(op=="component"){
+                    require(f.size()==2&&!site.name.empty()&&site.pages.empty()&&components.size()<32&&slug(f[1])&&!components.count(f[1]));
+                    page=Page{};page.slug=f[1];active=true;component=true;
+                }else if(op=="page"){
                     require(f.size()==3&&!site.name.empty()&&site.pages.size()<32&&slug(f[1])&&!f[2].empty()&&names.insert(f[1]).second);
-                    page=Page{};page.slug=f[1];page.title=f[2];active=true;
+                    page=Page{};page.slug=f[1];page.title=f[2];active=true;component=false;
                 }else if(op=="awaken"){require(f.size()==1);ended=true;}
                 else throw std::runtime_error("expected site, theme, accent or page");
                 continue;
             }
             if(op=="end"){
                 require(f.size()==2);
-                if(f[1]=="page"){
-                    require(stack.empty());site.pages.push_back(std::move(page));active=false;
+                if(f[1]=="page"||f[1]=="component"){
+                    require(stack.empty()&&(component==(f[1]=="component")));
+                    if(component){auto key=page.slug;components.emplace(std::move(key),std::move(page));}
+                    else{
+                        for(const auto& key:page.actions)require(page.bindings.count(key)!=0);
+                        emitted+=page.body.size();require(emitted<=4194304);
+                        site.pages.push_back(std::move(page));
+                    }
+                    active=false;
                 }else{
                     require(!stack.empty()&&stack.back()==f[1]);stack.pop_back();
                     page.body+=(f[1]=="section"?"</section>":f[1]=="card"?"</article>":f[1]=="details"?"</details>":"</div>");
                     page.body+="\n";
                 }
             }else if(op=="description"){
-                require(f.size()==2&&stack.empty()&&page.description.empty()&&page.body.empty());
+                require(!component&&f.size()==2&&stack.empty()&&page.description.empty()&&page.body.empty());
                 page.description=f[1];
+            }else if(op=="use"){
+                require(f.size()==2&&components.count(f[1])!=0);
+                const auto& c=components.at(f[1]);
+                require(page.body.size()+c.body.size()<=262144&&page.targets.size()+c.targets.size()<=4096);
+                page.body+=c.body;
+                page.targets.insert(page.targets.end(),c.targets.begin(),c.targets.end());
+            }else if(op=="state"){
+                require(!component&&f.size()==3&&stack.empty()&&page.states.size()<32&&slug(f[1])&&!page.states.count(f[1]));
+                require(!f[2].empty()&&f[2].size()<=9);
+                unsigned value=0;
+                for(char ch:f[2]){require(digit(ch));value=value*10+static_cast<unsigned>(ch-'0');}
+                page.states.emplace(f[1],value);
+            }else if(op=="value"){
+                require(!component&&f.size()==3&&page.states.count(f[1])&&!f[2].empty());
+                page.bindings.insert(f[1]);
+                page.body+="<p class=\"metric\">"+html(f[2])+" <output aria-live=\"polite\" data-skell-value=\""+f[1]+"\" data-skell-initial=\""+std::to_string(page.states.at(f[1]))+"\">"+std::to_string(page.states.at(f[1]))+"</output></p>\n";
+            }else if(op=="action"){
+                require(!component&&f.size()==4&&page.states.count(f[1])&&!f[3].empty()&&
+                        (f[2]=="increment"||f[2]=="decrement"||f[2]=="reset"));
+                page.actions.insert(f[1]);
+                page.body+="<button type=\"button\" class=\"action\" data-skell-key=\""+f[1]+"\" data-skell-action=\""+f[2]+"\">"+html(f[3])+"</button>\n";
             }else if(op=="text"||op=="heading"){
                 require(f.size()==2&&!f[1].empty());
                 const std::string tag=op=="text"?"p":stack.empty()?"h2":"h3";
@@ -149,10 +187,12 @@ inline Site parse(View source){
                 else{require(external(f[1]));href=f[1];}
                 page.body+="<p><a class=\"action\" href=\""+html(href)+"\">"+html(f[2])+"</a></p>\n";
             }else throw std::runtime_error("unsupported page statement");
+            if(page.body.size()>262144||page.targets.size()>4096)throw std::runtime_error("expanded page budget");
         }catch(const std::runtime_error& e){throw std::runtime_error("line "+std::to_string(line)+": "+e.what());}
     }
     if(!header||!ended||active||site.name.empty()||names.count("home")!=1)throw std::runtime_error("website needs a closed home page and awaken");
     for(const auto& p:site.pages)for(const auto& t:p.targets)if(!names.count(t))throw std::runtime_error("unknown page: "+t);
+    for(const auto& c:components)for(const auto& t:c.second.targets)if(!names.count(t))throw std::runtime_error("unknown component page: "+t);
     return site;
 }
 inline std::map<std::string,std::string> emit(const Site& s){
@@ -166,7 +206,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:1.5rem;
 nav{display:flex;flex-wrap:wrap;gap:.8rem 1.3rem}
 a{color:inherit;text-underline-offset:.2em}
 a[aria-current]{font-weight:750}
-a:focus-visible,summary:focus-visible{outline:3px solid currentColor;outline-offset:4px}
+a:focus-visible,summary:focus-visible,button:focus-visible{outline:3px solid currentColor;outline-offset:4px}
 .skip{position:absolute;left:1rem;top:-10rem;background:var(--panel);padding:.6rem}
 .skip:focus{top:1rem}
 h1{font-size:clamp(2.5rem,6vw,4.5rem);line-height:1.05;letter-spacing:-.045em;margin:2rem 0}
@@ -177,16 +217,49 @@ section{margin:3rem 0}
 .card,details{background:var(--panel);border:1px solid var(--line);border-radius:.75rem;padding:1.25rem;border-top:3px solid var(--accent)}
 .card h3{margin-top:0}details{margin:1rem 0}summary{cursor:pointer;font-weight:700}
 .action{display:inline-block;border:1px solid currentColor;border-radius:.45rem;padding:.65rem 1rem;font-weight:650}
+button.action{font:inherit;font-weight:650;color:var(--fg);background:var(--panel);cursor:pointer;margin:.2rem .45rem .2rem 0}
+.metric output{font-variant-numeric:tabular-nums;font-weight:750;color:var(--fg)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important}}
 footer{border-top:1px solid var(--line);color:var(--muted)}
 )CSS";
     for(const auto& p:s.pages){
         std::string out="<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n";
-        out+="<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'\">\n";
+        out+="<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'";
+        if(!p.actions.empty())out+="; script-src 'self'";
+        out+="\">\n";
         out+="<title>"+html(p.title)+" | "+html(s.name)+"</title>\n";
         if(!p.description.empty())out+="<meta name=\"description\" content=\""+html(p.description)+"\">\n";
         out+="<link rel=\"stylesheet\" href=\"site.css\"></head><body>\n<a class=\"skip\" href=\"#content\">Skip to content</a>\n<header><a class=\"brand\" href=\"index.html\">"+html(s.name)+"</a><nav aria-label=\"Main navigation\">";
         for(const auto& q:s.pages)out+="<a href=\""+filename(q.slug)+"\""+(q.slug==p.slug?" aria-current=\"page\"":"")+">"+html(q.title)+"</a>";
-        out+="</nav></header>\n<main id=\"content\"><h1>"+html(p.title)+"</h1>\n"+p.body+"</main>\n<footer>"+html(s.name)+"</footer></body></html>\n";
+        out+="</nav></header>\n<main id=\"content\"><h1>"+html(p.title)+"</h1>\n"+p.body+"</main>\n<footer>"+html(s.name)+"</footer>";
+        if(!p.actions.empty()){
+            out+="<script src=\"site.js\" defer></script>";
+            files["site.js"]=R"JS("use strict";
+(() => {
+  const groups = new Map();
+  for (const el of document.querySelectorAll("output[data-skell-value]")) {
+    const key = el.dataset.skellValue;
+    const initial = Number(el.dataset.skellInitial);
+    if (!groups.has(key)) groups.set(key, {initial, value: initial, outputs: []});
+    groups.get(key).outputs.push(el);
+  }
+  for (const button of document.querySelectorAll("button[data-skell-action]")) {
+    const group = groups.get(button.dataset.skellKey);
+    if (!group) continue;
+    button.addEventListener("click", () => {
+      switch (button.dataset.skellAction) {
+        case "increment": group.value = Math.min(999999999, group.value + 1); break;
+        case "decrement": group.value = Math.max(0, group.value - 1); break;
+        case "reset": group.value = group.initial; break;
+        default: return;
+      }
+      for (const el of group.outputs) el.textContent = String(group.value);
+    });
+  }
+})();
+)JS";
+        }
+        out+="</body></html>\n";
         files[filename(p.slug)]=std::move(out);
     }
     return files;
