@@ -138,6 +138,35 @@ struct LLVMFunction {
             line("store double "+value+", ptr "+ptr+", align 8");
             return llvm_number(0.);
         }
+        if(n.op==ExprOp::heap_scan){
+            const auto owner=heap.at(std::string(token(e,e.nodes.at(static_cast<std::size_t>(n.args[0])))));
+            const auto start_index=arg(1);
+            (void)checked_integer(start_index,owner.length,true);
+            const auto count=arg(2);
+            (void)checked_integer(count,llvm_number(static_cast<double>(fold_limit)),true);
+            const auto available=instruction("fsub double "+owner.length+", "+start_index);
+            require(instruction("fcmp ole double "+count+", "+available));
+            const auto initial=arg(3);
+            std::string captures;
+            for(int j=4;j<n.argc;++j)captures+=", double "+arg(j);
+            const auto start=block,header=label(),body=label(),exit=label();
+            const auto next_index="%v"+std::to_string(next++),next_value="%v"+std::to_string(next++);
+            line("br label %"+header);enter(header);
+            const auto i=instruction("phi double [ "+llvm_number(0.)+", %"+start+" ], [ "+next_index+", %"+body+" ]");
+            const auto acc=instruction("phi double [ "+initial+", %"+start+" ], [ "+next_value+", %"+body+" ]");
+            const auto done=instruction("fcmp oge double "+i+", "+count);
+            line("br i1 "+done+", label %"+exit+", label %"+body);enter(body);
+            const auto absolute=instruction("fadd double "+start_index+", "+i);
+            // The checked slice bounds dominate this loop, so every
+            // converted index is integral and strictly within the owner.
+            const auto offset=instruction("fptoui double "+absolute+" to i64");
+            const auto ptr=instruction("getelementptr double, ptr "+owner.pointer+", i64 "+offset);
+            const auto value=instruction("load double, ptr "+ptr+", align 8");
+            line(next_value+" = call double @sk_"+std::string(token(e,n))+"(double "+acc+", double "+value+", double "+absolute+captures+")");
+            line("store double "+next_value+", ptr "+ptr+", align 8");
+            line(next_index+" = fadd double "+i+", "+llvm_number(1.));
+            line("br label %"+header);enter(exit);return acc;
+        }
         if(n.op==ExprOp::fold){
             const auto count=arg(0);
             (void)checked_integer(count,llvm_number(static_cast<double>(fold_limit)),true);

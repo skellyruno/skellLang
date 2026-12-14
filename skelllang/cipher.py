@@ -71,6 +71,9 @@ def _unpack(blob: bytes) -> tuple[dict, bytes, bytes]:
     length = struct.unpack(">H", blob[len(MAGIC):prefix])[0]
     if not (1 <= length <= MAX_HEADER) or len(blob) < prefix + length + TAG_BYTES:
         raise CipherError(BAD_ENVELOPE)
+    # Reject oversized ciphertext before invoking a key resolver or AEAD.
+    if len(blob) - prefix - length > MAX_SOURCE + TAG_BYTES:
+        raise CipherError(BAD_ENVELOPE)
     aad = blob[:prefix + length]
     header_bytes = blob[prefix:prefix + length]
     try:
@@ -91,7 +94,7 @@ def _unpack(blob: bytes) -> tuple[dict, bytes, bytes]:
         if not (isinstance(salt_text, str) and len(salt_text) == SALT_BYTES * 2
                 and re.fullmatch("[0-9a-f]+", salt_text)):
             raise ValueError("salt")
-    except (ValueError, TypeError, UnicodeError, CipherError, KeyError, OverflowError):
+    except (ValueError, TypeError, UnicodeError, CipherError, KeyError, OverflowError, RecursionError):
         raise CipherError(BAD_ENVELOPE) from None
     return header, aad, blob[prefix + length:]
 

@@ -32,6 +32,46 @@ class CipherTests(unittest.TestCase):
         self.assertNotIn(KEY1, self.blob)
         self.assertNotEqual(ciphertext, SOURCE)
 
+    def test_complete_single_bit_tamper_campaign(self):
+        # Synthetic public test key, no real user material. Every bit of
+        # the small envelope is covered, including metadata, tag and body.
+        from skelllang.cipher import BAD_ENVELOPE
+        resolve = provider(**{"version-one": KEY1})
+        for offset in range(len(self.blob)):
+            for bit in range(8):
+                changed = bytearray(self.blob)
+                changed[offset] ^= 1 << bit
+                with self.assertRaises(CipherError) as context:
+                    decrypt_source(bytes(changed), resolve)
+                self.assertEqual(str(context.exception), BAD_ENVELOPE)
+        for size in range(len(self.blob)):
+            with self.assertRaises(CipherError):
+                decrypt_source(self.blob[:size], resolve)
+        print(f"Cipher tamper campaign: {len(self.blob)*8} bit mutations, {len(self.blob)} truncations rejected")
+
+    def test_oversized_body_rejected_before_resolver(self):
+        from skelllang.cipher import TAG_BYTES
+        _, aad, _ = _unpack(self.blob)
+        calls = []
+        def resolve(kid):
+            calls.append(kid)
+            return KEY1
+        malformed = aad + bytes(MAX_SOURCE + TAG_BYTES + 1)
+        self.assertLessEqual(len(malformed), MAX_ENVELOPE)
+        with self.assertRaises(CipherError):
+            decrypt_source(malformed, resolve)
+        self.assertEqual(calls, [])
+        full = b"x" * MAX_SOURCE
+        self.assertEqual(decrypt_source(encrypt_source(full, "version-one", KEY1), resolve), full)
+
+    def test_aes256gcm_public_known_answer(self):
+        # Published zero-key/zero-IV test vector, never a production key.
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        expected = bytes.fromhex("cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919")
+        primitive = AESGCM(bytes(32))
+        self.assertEqual(primitive.encrypt(bytes(12), bytes(16), None), expected)
+        self.assertEqual(primitive.decrypt(bytes(12), expected, None), bytes(16))
+
     def test_random_file_key_salts_and_nonces(self):
         second = encrypt_source(SOURCE, "version-one", KEY1)
         a, _, _ = _unpack(self.blob)

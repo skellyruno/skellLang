@@ -93,3 +93,7 @@ Previous CI 5/7: https://github.com/skellyruno/skellLang/actions/runs/4926870099
 ## Follow-up after f0d56eb
 
 Exact-head CI 7/7: https://github.com/skellyruno/skellLang/actions/runs/49276435177. Linux/Windows 192x192 parallel matrix 21.837x/15.624x vs naive native reference. 4096-variable host Poisson residual ~9.44e-12; Linux 12.492 ms, Windows 49.244 ms; Rosenbrock 35 iterations and 7.66456e-25 final objective. New revision adds up to four invariant fold captures in LLVM/WASM, source-only one-parameter model training and million-variable matrix-free screened Poisson host challenge. Exact-head CI pending. No official NPB score, no full neural network or general source sparse solver. No production merge.
+
+## Follow-up after 72b75ac
+
+Exact-head CI 7/7: https://github.com/skellyruno/skellLang/actions/runs/49277407465. Million-variable screened Poisson: 23 iterations, independent residual ~6.3658e-11, max error 7.24529e-10; Linux 201.810 ms, Windows 518.558 ms; scalar training passed native/WASM. New revision adds native rank 2–4 heap tensors, shape-preserving moves/borrows, checked recurrent in-place slice scans, Bones identity, and SkellCipher defensive size preflight/tamper qualification with security curriculum. Exact-head CI pending. No new cipher, no post-quantum implementation, no arbitrary loop blocks or WASM heap yet. No production merge.

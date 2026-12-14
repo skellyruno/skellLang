@@ -121,6 +121,35 @@ skell put alias at 1 = code
 skell endborrow alias
 skell return lookup data at 1
 skell end
+skell recipe scanstep with acc as number, old as number, i as number, gain as number yields number
+skell return acc+old+i*gain
+skell end
+skell recipe tensorwork with row as number, col as number, x as number yields number
+skell let grid as tensor = allocate 1024,1024
+skell put grid at row,col = x
+skell let alias as tensor = borrowmut grid
+skell scan alias at 1048572 over 4 using scanstep from 0 with 1
+skell endborrow alias
+skell let moved as tensor = move grid
+skell let before = cell moved at row,col
+skell let tail = cell moved at 1023,1023
+skell return before+tail
+skell end
+skell recipe scanchunk with start as number, count as number, x as number yields number
+skell let data as numbers = allocate 8
+skell put data at 3 = x
+skell scan data at start over count using scanstep from 1 with 2
+skell return lookup data at 3
+skell end
+skell recipe tensorshared yields number
+skell let cube as tensor = allocate 2,3,4
+skell put cube at 1,2,3 = 42
+skell let alias as tensor = borrow cube
+skell return cell alias at 1,2,3
+skell end
+reveal tensorwork
+reveal scanchunk
+reveal tensorshared
 reveal exclusive
 reveal exclusive_text
 reveal borrowed

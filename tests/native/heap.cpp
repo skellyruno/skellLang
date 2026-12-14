@@ -18,6 +18,9 @@ extern "C" double sk_implicitborrow(double);
 extern "C" double sk_heaptext(double,double);
 extern "C" double sk_exclusive(double);
 extern "C" double sk_exclusive_text(double);
+extern "C" double sk_tensorwork(double,double,double);
+extern "C" double sk_scanchunk(double,double,double);
+extern "C" double sk_tensorshared();
 #ifdef SKELL_WRAP_ALLOC
 extern "C" void* __real_calloc(std::size_t,std::size_t);
 extern "C" void __real_free(void*);
@@ -45,6 +48,11 @@ int main(int argc,char** argv){
         else if(std::strcmp(argv[1],"surrogate")==0)(void)sk_heaptext(1,55296);
         else if(std::strcmp(argv[1],"text_range")==0)(void)sk_heaptext(1,1114112);
         else if(std::strcmp(argv[1],"text_fraction")==0)(void)sk_heaptext(1,65.5);
+        else if(std::strcmp(argv[1],"tensor_axis")==0)(void)sk_tensorwork(0,1024,1);
+        else if(std::strcmp(argv[1],"tensor_fraction")==0)(void)sk_tensorwork(.5,0,1);
+        else if(std::strcmp(argv[1],"scan_bounds")==0)(void)sk_scanchunk(7,2,1);
+        else if(std::strcmp(argv[1],"scan_fraction")==0)(void)sk_scanchunk(0,.5,1);
+        else if(std::strcmp(argv[1],"scan_limit")==0)(void)sk_scanchunk(0,1025,1);
         else if(std::strcmp(argv[1],"nan")==0)(void)sk_sample(4,0,std::numeric_limits<double>::quiet_NaN());
 #ifdef SKELL_WRAP_ALLOC
         else if(std::strcmp(argv[1],"oom")==0){fail_allocation=true;(void)sk_empty(1);}
@@ -72,6 +80,13 @@ int main(int argc,char** argv){
     }
     for(double code:{0.,65.,55295.,57344.,1114111.})if(sk_heaptext(128,code)!=code)return 9;
     for(int i=0;i<1024;++i)if(sk_exclusive(i/16.)!=i/8.||sk_exclusive_text(0x1fa7b)!=0x1fa7b)return 10;
+    constexpr double tail=4194294.;
+    if(sk_tensorwork(0,0,7)!=tail+7||sk_tensorwork(1023,1023,7)!=2*(tail+7)||sk_tensorshared()!=42)return 11;
+    for(int start=0;start<=8;++start)for(int count=0;count<=8-start;++count){
+        double values[8]{};values[3]=7;double acc=1.;
+        for(int i=start;i<start+count;++i){acc+=values[i]+2*i;values[i]=acc;}
+        if(sk_scanchunk(start,count,7)!=values[3])return 12;
+    }
     const double negative_zero=sk_sample(1,0,-0.);
     if(!std::signbit(negative_zero))return 5;
 #ifdef SKELL_WRAP_ALLOC

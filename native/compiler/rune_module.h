@@ -268,6 +268,7 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
         if(at==View::npos)throw std::runtime_error("expected cell TENSOR at INDICES");
         const auto name=source.substr(5,at-5);
         if(!valid_name(name))throw std::runtime_error("invalid tensor name");
+        if(has_heap(f,name)&&!heap_readable(f,name))throw std::runtime_error("tensor owner unavailable");
         const auto shape=tensor_shape(f,name);
         const auto indices=split_indices(source.substr(at+4));
         if(shape.empty()||indices.size()!=shape.size())throw std::runtime_error("tensor rank mismatch");
@@ -500,7 +501,14 @@ inline void put_collection(Function& f,const Module& m,View statement){
     if(at==View::npos||eq==View::npos||f.locals.size()>=32)throw std::runtime_error("expected put OWNER at INDEX = VALUE");
     const auto name=statement.substr(0,at);
     if(!valid_name(name)||!heap_can_store(f,name))throw std::runtime_error("put requires an unborrowed owner or exclusive borrow");
-    auto index=parse_expression(statement.substr(at+4,eq-at-4),m,f);
+    Expression index;
+    if(!tensor_shape(f,name).empty()){
+        index=parse_expression("cell "+std::string(statement.substr(0,eq)),m,f);
+        // Reuse the verified multidimensional index; replace the final
+        // read with a store. The flattened index is the preceding root.
+        if(index.nodes.back().op!=ExprOp::lookup)throw std::logic_error("tensor store index");
+        index.nodes.pop_back();
+    }else index=parse_expression(statement.substr(at+4,eq-at-4),m,f);
     auto value=parse_expression(statement.substr(eq+3),m,f);
     if(index.types.kinds[index.nodes.size()-1]!=Kind::number||value.types.kinds[value.nodes.size()-1]!=Kind::number||
         index.nodes.size()+value.nodes.size()+1>64||static_cast<std::uint64_t>(index.cost)+value.cost+1>100000)
@@ -519,14 +527,14 @@ inline void put_collection(Function& f,const Module& m,View statement){
     index.types.kinds[index.nodes.size()]=Kind::number;index.nodes.push_back(n);index.cost+=value.cost+1;
     f.locals.push_back({{std::string(name)+".#put"+std::to_string(f.locals.size()),Kind::number},std::move(index)});
 }
-inline void move_collection(Function& f,View destination,View source,bool text=false){
-    if(!valid_name(source)||!heap_writable(f,source)||heap_text(f,source)!=text||f.locals.size()>=32)
+inline void move_collection(Function& f,View destination,View source,bool text=false,bool tensor=false){
+    if(!valid_name(source)||!heap_writable(f,source)||heap_text(f,source)!=text||(!tensor_shape(f,source).empty())!=tensor||f.locals.size()>=32)
         throw std::runtime_error("move requires matching unborrowed live heap owner");
     f.locals.push_back({{length_key(destination),Kind::number},heap_statement(text?ExprOp::heap_text_move:ExprOp::heap_move,source)});
 }
-inline void borrow_collection(Function& f,View destination,View source,bool text=false,bool exclusive=false){
+inline void borrow_collection(Function& f,View destination,View source,bool text=false,bool exclusive=false,bool tensor=false){
     if(!valid_name(source)||!heap_readable(f,source)||is_borrow_op(heap_kind(f,source))||
-       (exclusive&&!heap_writable(f,source))||heap_text(f,source)!=text||f.locals.size()>=32)
+       (exclusive&&!heap_writable(f,source))||heap_text(f,source)!=text||(!tensor_shape(f,source).empty())!=tensor||f.locals.size()>=32)
         throw std::runtime_error("borrow requires matching available heap owner");
     const auto op=exclusive?(text?ExprOp::heap_text_borrow_mut:ExprOp::heap_borrow_mut):
                             (text?ExprOp::heap_text_borrow:ExprOp::heap_borrow);
@@ -546,7 +554,7 @@ inline void resize_collection(Function& f,const Module& m,View statement){
     const auto split=statement.find(" to ");
     if(split==View::npos||f.locals.size()>=32)throw std::runtime_error("expected resize OWNER to COUNT");
     const auto name=statement.substr(0,split);
-    if(!valid_name(name)||!heap_writable(f,name))throw std::runtime_error("resize requires unborrowed live heap owner");
+    if(!valid_name(name)||!heap_writable(f,name)||!tensor_shape(f,name).empty())throw std::runtime_error("resize requires unborrowed non-tensor heap owner");
     auto e=parse_expression(statement.substr(split+4),m,f);
     if(e.types.kinds[e.nodes.size()-1]!=Kind::number||e.nodes.size()>=64)
         throw std::runtime_error("resize requires numeric length");
@@ -555,6 +563,80 @@ inline void resize_collection(Function& f,const Module& m,View statement){
     ExprNode n{};n.op=ExprOp::heap_resize;n.token={offset,name.size()};n.args[0]=child;n.argc=1;
     e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);++e.cost;
     f.locals.push_back({{std::string(name)+".#resize"+std::to_string(f.locals.size()),Kind::number},std::move(e)});
+}
+// Heap tensor extents are deliberately constant in this first version.
+// The total size is checked before emitting an allocation. Aliases copy
+// immutable shape metadata, not payload; flat resize is forbidden.
+inline void heap_tensor(Function& f,const Module& m,View name,View value){
+    std::vector<std::size_t> shape;
+    if(prefix(value,"allocate ")){
+        const auto extents=split_indices(value.substr(9));
+        if(extents.size()<2)throw std::runtime_error("tensor rank 2-4");
+        std::size_t total=1;
+        for(auto extent:extents){
+            if(extent.empty()||extent.size()>7)throw std::runtime_error("tensor extent");
+            std::size_t n=0;
+            for(char c:extent){
+                if(c<'0'||c>'9')throw std::runtime_error("constant tensor extent required");
+                n=n*10+static_cast<std::size_t>(c-'0');
+            }
+            if(!n||n>1048576||total>1048576/n)throw std::runtime_error("tensor heap budget");
+            total*=n;shape.push_back(n);
+        }
+        if(f.locals.size()+shape.size()+1>32)throw std::runtime_error("tensor slot budget");
+        allocate_collection(f,m,name,std::to_string(total));
+    }else{
+        const bool move=prefix(value,"move "),mut=prefix(value,"borrowmut "),borrow=prefix(value,"borrow ");
+        if(!move&&!mut&&!borrow)throw std::runtime_error("tensor initializer");
+        const auto source=value.substr(move?5:mut?10:7);
+        shape=tensor_shape(f,source);
+        if(shape.empty()||f.locals.size()+shape.size()+1>32)throw std::runtime_error("tensor shape or slot budget");
+        if(move)move_collection(f,name,source,false,true);
+        else borrow_collection(f,name,source,false,mut,true);
+    }
+    for(std::size_t i=0;i<shape.size();++i)
+        f.locals.push_back({{shape_key(name,i),Kind::number},parse_expression(std::to_string(shape[i]),m,f)});
+}
+// Sequential scan over a checked slice of an owned numeric buffer. The
+// earlier step recipe receives (accumulator, old cell, absolute index,
+// invariant captures...). Each result becomes both accumulator and cell.
+inline void scan_collection(Function& f,const Module& m,View statement){
+    const auto at=statement.find(" at "),over=statement.find(" over "),using_pos=statement.find(" using "),from=statement.find(" from ");
+    if(at==View::npos||over==View::npos||using_pos==View::npos||from==View::npos||
+       !(at+4<over&&over+6<using_pos&&using_pos+7<from)||f.locals.size()>=32)
+        throw std::runtime_error("expected scan OWNER at START over COUNT using STEP from INITIAL");
+    const auto owner=statement.substr(0,at),stepname=statement.substr(using_pos+7,from-using_pos-7);
+    if(!valid_name(owner)||!heap_can_store(f,owner)||heap_text(f,owner)||!valid_name(stepname))
+        throw std::runtime_error("scan requires writable numerical heap and step");
+    const auto id=m.find(stepname);
+    if(id==m.functions.size())throw std::runtime_error("unknown scan step");
+    const auto& step=m.functions[id];
+    const auto with=statement.find(" with ",from+6);
+    std::vector<View> captures;
+    if(with!=View::npos)captures=split_indices(statement.substr(with+6));
+    if(step.inputs.size()!=captures.size()+3||step.result!=Kind::number)
+        throw std::runtime_error("scan step arity");
+    for(const auto& input:step.inputs)if(input.type!=Kind::number)throw std::runtime_error("scan numeric step");
+    Expression e=heap_statement(ExprOp::heap_length,owner);
+    int args[8]{0};
+    const auto append_numeric=[&](View value){
+        if(prefix(value,"fold ")||prefix(value,"cell ")||prefix(value,"lookup ")||prefix(value,"length "))
+            throw std::runtime_error("scan operands require ordinary scalar expressions or locals");
+        const auto x=parse_expression(value,m,f);
+        if(x.types.kinds[x.nodes.size()-1]!=Kind::number)throw std::runtime_error("scan numeric operand");
+        return append_expression(e,x);
+    };
+    args[1]=append_numeric(statement.substr(at+4,over-at-4));
+    args[2]=append_numeric(statement.substr(over+6,using_pos-over-6));
+    args[3]=append_numeric(statement.substr(from+6,with==View::npos?View::npos:with-from-6));
+    for(std::size_t i=0;i<captures.size();++i)args[4+i]=append_numeric(captures[i]);
+    const auto cost=static_cast<std::uint64_t>(e.cost)+fold_limit*(static_cast<std::uint64_t>(step.cost)+8)+1;
+    if(cost>100000||e.nodes.size()>=64||e.source.size()+1+stepname.size()>512)throw std::runtime_error("scan work budget");
+    const auto offset=e.source.size()+1;e.source+=' ';e.source+=stepname;
+    ExprNode n{};n.op=ExprOp::heap_scan;n.token={offset,stepname.size()};n.argc=static_cast<int>(4+captures.size());
+    for(int j=0;j<n.argc;++j)n.args[j]=args[j];
+    e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);e.cost=static_cast<std::uint32_t>(cost);
+    f.locals.push_back({{std::string(owner)+".#scan"+std::to_string(f.locals.size()),Kind::number},std::move(e)});
 }
 inline void text_literal(Function& f,const Module& m,View name,View value){
     if(value.size()<2||value.size()>512||value.front()!='"'||value.back()!='"')
@@ -797,7 +879,7 @@ inline Module parse_module(View source,Module m={}){
                     if(f.returns.nodes.empty())throw std::runtime_error("missing return");
                     if(imported){
                         const auto verify=[&](const Expression& e){
-                            for(const auto& n:e.nodes)if(n.op==ExprOp::call||n.op==ExprOp::fold){
+                            for(const auto& n:e.nodes)if(n.op==ExprOp::call||n.op==ExprOp::fold||n.op==ExprOp::heap_scan){
                                 const auto id=m.find(token(e,n));
                                 if(id<imported&&std::find(visible.begin(),visible.end(),id)==visible.end())
                                     throw std::runtime_error("private dependency recipe");
@@ -823,7 +905,13 @@ inline Module parse_module(View source,Module m={}){
                     if(!valid_name(name)||collection_name(f,name)||f.locals.size()>=32||local_kind(f,name)!=Kind::invalid||m.find(name)!=m.functions.size())
                         throw std::runtime_error("invalid or duplicate local");
                     const auto annotation=as==View::npos?View{}:declaration.substr(as+4);
-                    if(annotation=="tensor"){tensor_literal(f,m,name,s.substr(sep+3));continue;}
+                    if(annotation=="tensor"){
+                        const auto value=s.substr(sep+3);
+                        if(prefix(value,"allocate ")||prefix(value,"move ")||prefix(value,"borrow ")||prefix(value,"borrowmut "))
+                            heap_tensor(f,m,name,value);
+                        else tensor_literal(f,m,name,value);
+                        continue;
+                    }
                     if(annotation=="text"){
                         const auto value=s.substr(sep+3);
                         if(prefix(value,"allocate "))allocate_collection(f,m,name,value.substr(9),true);
@@ -851,6 +939,8 @@ inline Module parse_module(View source,Module m={}){
                     f.locals.push_back(Local{Symbol{std::string(name),t},std::move(e)});
                 }else if(prefix(s,"skell put ")){
                     put_collection(f,m,s.substr(10));
+                }else if(prefix(s,"skell scan ")){
+                    scan_collection(f,m,s.substr(11));
                 }else if(prefix(s,"skell resize ")){
                     resize_collection(f,m,s.substr(13));
                 }else if(prefix(s,"skell endborrow ")){

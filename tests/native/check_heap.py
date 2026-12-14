@@ -45,7 +45,16 @@ def main():
                         source.replace("skell put alias at 2 = x","skell let shared as numbers = borrow data"),
                         source.replace("skell put alias at 2 = x","skell let another as numbers = borrowmut data"),
                         source.replace("skell put alias at 2 = x","skell resize alias to 8"),
-                        source.replace("skell let second as numbers = borrow data","skell let second as numbers = borrowmut data")):
+                        source.replace("skell let second as numbers = borrow data","skell let second as numbers = borrowmut data"),
+                        source.replace("allocate 1024,1024","allocate 1024,1025"),
+                        source.replace("skell put grid at row,col","skell put grid at row"),
+                        source.replace("skell let alias as tensor = borrowmut grid","skell let alias as numbers = borrowmut grid"),
+                        source.replace("skell let moved as tensor = move grid","skell let moved as numbers = move grid"),
+                        source.replace("skell endborrow alias\nskell let moved as tensor","skell endborrow alias\nskell resize grid to 4\nskell let moved as tensor"),
+                        source.replace("skell scan alias at 1048572","skell scan grid at 1048572"),
+                        source.replace("skell let before = cell moved at row,col","skell let before = cell grid at row,col"),
+                        source.replace("skell return cell alias at 1,2,3","skell put alias at 1,2,3 = 1\nskell return cell alias at 1,2,3"),
+                        source.replace("using scanstep from 1 with 2","using scanstep from 1")):
             bad=p/"bad.skell";bad.write_text(invalid);call("check",bad,ok=False)
         for optimize in (False,True):
             flags=[] if optimize else ["--no-opt"]
@@ -73,7 +82,7 @@ def main():
                 subprocess.run([clang,"-O0","-ffp-contract=off","-DSKELL_WRAP_ALLOC",
                     str(ir),str(root/"tests/native/heap.cpp"),"-Wl,--wrap=calloc,--wrap=free","-lm","-o",str(exe)],check=True,timeout=90)
             subprocess.run([str(exe)],cwd=p,check=True,timeout=30)
-            faults=["negative","fraction","limit","empty","bounds","index","nan","resize","budget","surrogate","text_range","text_fraction","mut_text_surrogate"]+(["oom"] if wrap else [])
+            faults=["negative","fraction","limit","empty","bounds","index","nan","resize","budget","surrogate","text_range","text_fraction","mut_text_surrogate","tensor_axis","tensor_fraction","scan_bounds","scan_fraction","scan_limit"]+(["oom"] if wrap else [])
             for fault in faults:
                 code=subprocess.run([str(exe),fault],cwd=p,capture_output=True,timeout=10).returncode
                 if code==0 or code==3:raise AssertionError("missing native trap: "+fault)
