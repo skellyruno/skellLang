@@ -5,6 +5,7 @@
 #include <future>
 #include <thread>
 #include <array>
+#include <map>
 
 namespace skell {
 inline std::string llvm_type(Kind k){return k==Kind::number?"double":"i32";}
@@ -189,12 +190,14 @@ inline int bound_expression(const Module& m,const Function& f,const Expression& 
     }
     return bounds[e.nodes.size()-1];
 }
-inline std::string bulk_llvm(const Function& f,bool uniform=false){
+inline std::string bulk_llvm(const Function& f,bool uniform=false,View variant={},View features={}){
     const auto arity=f.inputs.size(),planes=arity-static_cast<std::size_t>(uniform);
-    std::string s="define void @"+std::string(uniform?"skell_uniform_":"skell_batch_")+f.name+"(i64 %count, ptr noalias %out";
+    std::string s="define void @"+std::string(uniform?"skell_uniform_":"skell_batch_")+f.name+std::string(variant)+"(i64 %count, ptr noalias %out";
     for(std::size_t j=0;j<planes;++j)s+=", ptr readonly %in"+std::to_string(j);
     if(uniform)s+=", double %held";
-    s+=") {\nentry:\n  %empty = icmp sle i64 %count, 0\n  br i1 %empty, label %exit, label %setup\nsetup:\n";
+    s+=")";
+    if(!features.empty())s+=" \"target-features\"=\""+std::string(features)+"\"";
+    s+=" {\nentry:\n  %empty = icmp sle i64 %count, 0\n  br i1 %empty, label %exit, label %setup\nsetup:\n";
     const std::string limit=llvm_number(std::ldexp(1.,128));
     if(uniform){
         s+="  %held_abs = call double @llvm.fabs.f64(double %held)\n";
@@ -238,7 +241,31 @@ inline std::string bulk_llvm(const Function& f,bool uniform=false){
     }
     return s+"exit:\n  ret void\n}\n\n";
 }
-inline std::string emit_llvm(const Module& m,bool optimize=true,unsigned jobs=0){
+// The checked SSA body depends on the exact verified function, local
+// bindings, expression types, linkage and optimization mode, not callee
+// implementation bodies. Whole-module reachability and proof are recomputed.
+struct LLVMCache {
+    std::map<std::string,std::string> bodies;
+    std::size_t hits=0,misses=0;
+};
+inline std::string body_key(const Function& f,bool optimize,bool exported){
+    std::string k;
+    const auto field=[&](View s){k+=std::to_string(s.size());k+=':';k+=s;};
+    const auto symbol=[&](const Symbol& s){field(s.name);field(std::to_string(static_cast<int>(s.type)));};
+    const auto expression=[&](const Expression& e){
+        field(e.source);
+        for(std::size_t i=0;i<e.nodes.size();++i)k+=static_cast<char>('0'+static_cast<int>(e.types.kinds[i]));
+        k+=';';
+    };
+    field(f.name);field(std::to_string(static_cast<int>(f.result)));
+    k+=optimize?'1':'0';k+=exported?'1':'0';
+    field(std::to_string(f.inputs.size()));
+    for(const auto& s:f.inputs)symbol(s);
+    field(std::to_string(f.locals.size()));
+    for(const auto& l:f.locals){symbol(l.symbol);expression(l.expr);}
+    expression(f.returns);return k;
+}
+inline std::string emit_llvm(const Module& m,bool optimize=true,unsigned jobs=0,LLVMCache* cache=nullptr,bool x86_variants=false){
     std::string result=R"IR(; SkellLang checked native binary64 IR
 declare double @llvm.fabs.f64(double)
 declare double @llvm.sqrt.f64(double)
@@ -269,10 +296,17 @@ good:
 
 )IR";
     const auto keep=reachable(m);
-    std::vector<std::string> emitted(m.functions.size());
+    std::vector<std::string> emitted(m.functions.size()),keys(m.functions.size());
+    std::vector<unsigned char> cached(m.functions.size(),0);
     const auto one=[&](std::size_t i){
         if(optimize&&!keep[i])return;
         const bool exported=std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end();
+        if(cache){
+            keys[i]=body_key(m.functions[i],optimize,exported);
+            const auto& previous=cache->bodies;
+            const auto it=previous.find(keys[i]);
+            if(it!=previous.end()){emitted[i]=it->second;cached[i]=1;return;}
+        }
         LLVMFunction f(m,m.functions[i],optimize);
         emitted[i]=f.emit(exported);
     };
@@ -288,6 +322,16 @@ good:
                 for(std::size_t i=worker;i<m.functions.size();i+=jobs)one(i);
             }));
         for(auto& work:pending)work.get();
+    }
+    if(cache){
+        std::map<std::string,std::string> next;
+        std::size_t bytes=0;cache->hits=cache->misses=0;
+        for(std::size_t i=0;i<keys.size();++i)if(!keys[i].empty()){
+            if(cached[i])++cache->hits;else ++cache->misses;
+            bytes+=keys[i].size()+emitted[i].size();
+            if(bytes<=1048576)next.emplace(keys[i],emitted[i]);
+        }
+        cache->bodies.swap(next); // retain one generation, no disk or global cache
     }
     for(const auto& code:emitted)result+=code;
     if(optimize){
@@ -310,7 +354,13 @@ good:
             result+=fast.emit(false);
             if(!f.inputs.empty()&&std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end()){
                 result+=bulk_llvm(f);
-                if(f.inputs.size()>=2)result+=bulk_llvm(f,true);
+                if(f.inputs.size()>=2){
+                    result+=bulk_llvm(f,true);
+                    if(x86_variants){
+                        result+=bulk_llvm(f,true,"_avx2","+avx,+avx2");
+                        result+=bulk_llvm(f,true,"_avx512","+avx,+avx2,+avx512f");
+                    }
+                }
             }
         }
     }

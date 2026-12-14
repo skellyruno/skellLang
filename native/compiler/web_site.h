@@ -1,6 +1,6 @@
 #pragma once
 // Declarative static website compilation. No browser runtime or Python needed.
-#include "rune_module.h"
+#include "rune_wasm.h"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -12,8 +12,9 @@ struct Page {
     std::vector<std::string> targets;
     std::map<std::string,unsigned> states;
     std::set<std::string> bindings,actions;
+    std::vector<std::pair<std::string,std::string>> calculations;
 };
-struct Site {std::string name,theme="dark",accent="#76d894";std::vector<Page> pages;};
+struct Site {std::string name,theme="dark",accent="#76d894",density="comfortable";std::vector<Page> pages;};
 inline std::string html(View s){
     std::string out;
     for(char c:s)switch(c){
@@ -116,6 +117,7 @@ inline Site parse(View source){
                 if(op=="site"){require(f.size()==2&&!f[1].empty()&&site.name.empty()&&site.pages.empty());site.name=f[1];}
                 else if(op=="theme"){require(f.size()==2&&site.pages.empty()&&(f[1]=="dark"||f[1]=="light"));site.theme=f[1];}
                 else if(op=="accent"){require(f.size()==2&&site.pages.empty()&&accent(f[1]));site.accent=f[1];}
+                else if(op=="density"){require(f.size()==2&&site.pages.empty()&&(f[1]=="compact"||f[1]=="comfortable"));site.density=f[1];}
                 else if(op=="component"){
                     require(f.size()==2&&!site.name.empty()&&site.pages.empty()&&components.size()<32&&slug(f[1])&&!components.count(f[1]));
                     page=Page{};page.slug=f[1];active=true;component=true;
@@ -133,6 +135,7 @@ inline Site parse(View source){
                     if(component){auto key=page.slug;components.emplace(std::move(key),std::move(page));}
                     else{
                         for(const auto& key:page.actions)require(page.bindings.count(key)!=0);
+                        for(const auto& c:page.calculations)require(page.bindings.count(c.first)!=0);
                         emitted+=page.body.size();require(emitted<=4194304);
                         site.pages.push_back(std::move(page));
                     }
@@ -161,6 +164,10 @@ inline Site parse(View source){
                 require(!component&&f.size()==3&&page.states.count(f[1])&&!f[2].empty());
                 page.bindings.insert(f[1]);
                 page.body+="<p class=\"metric\">"+html(f[2])+" <output aria-live=\"polite\" data-skell-value=\""+f[1]+"\" data-skell-initial=\""+std::to_string(page.states.at(f[1]))+"\">"+std::to_string(page.states.at(f[1]))+"</output></p>\n";
+            }else if(op=="calculate"){
+                require(!component&&f.size()==4&&page.states.count(f[1])&&valid_name(f[2])&&!f[3].empty()&&page.calculations.size()<32);
+                page.calculations.emplace_back(f[1],f[2]);
+                page.body+="<p class=\"metric\">"+html(f[3])+" <output aria-live=\"polite\" data-skell-compute=\""+f[2]+"\" data-skell-source=\""+f[1]+"\">Loading</output></p>\n";
             }else if(op=="action"){
                 require(!component&&f.size()==4&&page.states.count(f[1])&&!f[3].empty()&&
                         (f[2]=="increment"||f[2]=="decrement"||f[2]=="reset"));
@@ -195,8 +202,55 @@ inline Site parse(View source){
     for(const auto& c:components)for(const auto& t:c.second.targets)if(!names.count(t))throw std::runtime_error("unknown component page: "+t);
     return site;
 }
-inline std::map<std::string,std::string> emit(const Site& s){
+inline std::map<std::string,std::string> emit(const Site& s,const Module* math=nullptr){
     std::map<std::string,std::string> files;
+    bool needs_math=false;
+    for(const auto& p:s.pages)for(const auto& c:p.calculations){
+        needs_math=true;
+        if(!math)throw std::runtime_error("calculate requires --wasm MODULE.skell");
+        const auto i=math->find(c.second);
+        if(i==math->functions.size()||std::find(math->exports.begin(),math->exports.end(),i)==math->exports.end())
+            throw std::runtime_error("unknown calculation export");
+        const auto& f=math->functions[i];
+        if(f.inputs.size()!=1||f.inputs[0].type!=Kind::number||f.result!=Kind::number)
+            throw std::runtime_error("calculation requires one number input and number output");
+    }
+    if(needs_math){
+        const auto bytes=emit_wasm(*math);
+        files["site.wasm"]=std::string(bytes.begin(),bytes.end());
+        files["compute.js"]=R"JS("use strict";
+(async () => {
+  const outputs = [...document.querySelectorAll("output[data-skell-compute]")];
+  const values = new Map();
+  for (const el of document.querySelectorAll("output[data-skell-value]"))
+    if (!values.has(el.dataset.skellValue)) values.set(el.dataset.skellValue, el);
+  let module;
+  try {
+    const response = await fetch("site.wasm", {credentials:"same-origin"});
+    if (!response.ok) throw new Error("Module unavailable");
+    module = (await WebAssembly.instantiate(await response.arrayBuffer())).instance.exports;
+  } catch (_) {
+    for (const el of outputs) el.textContent = "Calculation unavailable";
+    return;
+  }
+  function update(key) {
+    for (const el of outputs) {
+      const source = el.dataset.skellSource;
+      if (key && source !== key) continue;
+      try {
+        const value = module[el.dataset.skellCompute](Number(values.get(source).textContent));
+        el.textContent = Number.isFinite(value) ? String(value) : "Calculation failed";
+      } catch (_) { el.textContent = "Calculation failed"; }
+    }
+  }
+  update();
+  document.addEventListener("click", event => {
+    const button = event.target.closest("button[data-skell-action]");
+    if (button) update(button.dataset.skellKey);
+  });
+})();
+)JS";
+    }
     files["site.css"]=":root{color-scheme:"+s.theme+";--accent:"+s.accent+";"+
         (s.theme=="dark"?"--bg:#111514;--panel:#1c2320;--fg:#f1f5f2;--muted:#bac7bd;--line:#526058;":"--bg:#fafbf9;--panel:#fff;--fg:#19231d;--muted:#48584e;--line:#a0ada4;")+"}\n"+R"CSS(*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.65 system-ui,sans-serif}
@@ -222,10 +276,12 @@ button.action{font:inherit;font-weight:650;color:var(--fg);background:var(--pane
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important}}
 footer{border-top:1px solid var(--line);color:var(--muted)}
 )CSS";
+    if(s.density=="compact")files["site.css"]+="\nheader,main,footer{padding-block:.9rem}section{margin:1.5rem 0}.grid{gap:.65rem}.card,details{padding:.9rem}\n";
     for(const auto& p:s.pages){
         std::string out="<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n";
         out+="<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'";
-        if(!p.actions.empty())out+="; script-src 'self'";
+        if(!p.calculations.empty())out+="; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
+        else if(!p.actions.empty())out+="; script-src 'self'";
         out+="\">\n";
         out+="<title>"+html(p.title)+" | "+html(s.name)+"</title>\n";
         if(!p.description.empty())out+="<meta name=\"description\" content=\""+html(p.description)+"\">\n";
@@ -259,13 +315,14 @@ footer{border-top:1px solid var(--line);color:var(--muted)}
 })();
 )JS";
         }
+        if(!p.calculations.empty())out+="<script src=\"compute.js\" defer></script>";
         out+="</body></html>\n";
         files[filename(p.slug)]=std::move(out);
     }
     return files;
 }
-inline void build(View source,const std::filesystem::path& output){
-    const auto files=emit(parse(source));
+inline void build(View source,const std::filesystem::path& output,const Module* math=nullptr){
+    const auto files=emit(parse(source),math);
     if(!std::filesystem::create_directory(output))throw std::runtime_error("website output already exists");
     for(const auto& file:files){
         std::ofstream stream(output/file.first,std::ios::binary);

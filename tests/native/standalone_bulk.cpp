@@ -7,9 +7,12 @@
 #include <limits>
 #include <vector>
 #include "../../native/runtime/numbers.h"
+#include "../../native/runtime/cpu_dispatch.h"
 extern "C" void skell_batch_integrate(std::int64_t,double*,const double*,const double*,const double*);
 extern "C" double sk_integrate(double,double,double);
 extern "C" void skell_uniform_integrate(std::int64_t,double*,const double*,const double*,double);
+extern "C" void skell_uniform_integrate_avx2(std::int64_t,double*,const double*,const double*,double);
+extern "C" void skell_uniform_integrate_avx512(std::int64_t,double*,const double*,const double*,double);
 int main(int argc,char** argv){
     if(argc==2){
         const double x[]={1.,std::numeric_limits<double>::quiet_NaN()},v[]={0.,0.},dt[]={1.,1.};double out[2]{};
@@ -17,6 +20,12 @@ int main(int argc,char** argv){
         return 0;
     }
     (void)argv;
+    const auto cpu=skell::runtime::cpu_features();
+    const auto portable=skell_uniform_integrate;
+    const auto selected=skell::runtime::select_kernel(cpu,portable,skell_uniform_integrate_avx2,skell_uniform_integrate_avx512);
+    const auto wide=skell::runtime::select_kernel(cpu,portable,skell_uniform_integrate_avx2,skell_uniform_integrate_avx512,true);
+    if(skell::runtime::select_kernel(skell::runtime::CpuFeatures{},portable,skell_uniform_integrate_avx2,skell_uniform_integrate_avx512,true)!=portable)return 7;
+    std::printf("Runtime ISA capabilities AVX2=%d AVX512F=%d\n",int(cpu.avx2),int(cpu.avx512));
     skell_batch_integrate(0,nullptr,nullptr,nullptr,nullptr);
     skell_uniform_integrate(0,nullptr,nullptr,nullptr,0.);
     for(std::int64_t n:{1,2,3,7,8,9,63,64,65,8191,8192,262144}){
@@ -32,6 +41,10 @@ int main(int argc,char** argv){
         for(std::int64_t i=0;i<n;++i)ref[i]=sk_integrate(x[i],v[i],1./60.);
         skell_uniform_integrate(n,out.data(),x.data(),v.data(),1./60.);
         if(std::memcmp(out.data(),ref.data(),out.size()*sizeof(double)))return 3;
+        for(auto kernel:{selected,wide}){
+            kernel(n,out.data(),x.data(),v.data(),1./60.);
+            if(std::memcmp(out.data(),ref.data(),out.size()*sizeof(double)))return 8;
+        }
         for(unsigned workers:{1u,2u,4u,8u}){
             skell::runtime::map_uniform(out,x,v,1./60.,skell_uniform_integrate,workers,4096);
             if(std::memcmp(out.data(),ref.data(),out.size()*sizeof(double)))return 4;
@@ -39,22 +52,24 @@ int main(int argc,char** argv){
         if(n!=8192)continue;
         x[0]=0.;
         using clock=std::chrono::steady_clock;
-        std::vector<double> scalar,bulk,uniform;
+        std::vector<double> scalar,bulk,uniform,dispatched;
         for(int t=0;t<9;++t){
-            for(int k=0;k<3;++k){
-                const int mode=(k+t)%3;
+            for(int k=0;k<4;++k){
+                const int mode=(k+t)%4;
                 const auto start=clock::now();
                 for(int r=0;r<256;++r){
                     if(mode==1)skell_batch_integrate(n,out.data(),x.data(),v.data(),dt.data());
                     else if(mode==2)skell_uniform_integrate(n,out.data(),x.data(),v.data(),1./60.);
+                    else if(mode==3)selected(n,out.data(),x.data(),v.data(),1./60.);
                     else for(std::int64_t i=0;i<n;++i)out[i]=sk_integrate(x[i],v[i],dt[i]);
                 }
                 const auto ms=std::chrono::duration<double,std::milli>(clock::now()-start).count();
-                (mode==0?scalar:mode==1?bulk:uniform).push_back(ms);
+                (mode==0?scalar:mode==1?bulk:mode==2?uniform:dispatched).push_back(ms);
             }
         }
         std::sort(scalar.begin(),scalar.end());std::sort(bulk.begin(),bulk.end());
-        std::sort(uniform.begin(),uniform.end());
+        std::sort(uniform.begin(),uniform.end());std::sort(dispatched.begin(),dispatched.end());
+        std::printf("Hardware dispatch: portable %.6f ms selected %.6f ms speedup %.3fx\n",uniform[4],dispatched[4],uniform[4]/dispatched[4]);
         std::printf("Guarded native bulk: scalar %.6f ms bulk %.6f ms uniform %.6f ms speedup %.3fx / %.3fx\n",scalar[4],bulk[4],uniform[4],scalar[4]/bulk[4],scalar[4]/uniform[4]);
     }
     {

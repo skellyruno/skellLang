@@ -6,5 +6,13 @@ int main(){
     if(single!=parallel||single.find("@skell_batch_b")==std::string::npos)return 1;
     const auto unsafe=skell::parse_module("skelly rune 2\nskell recipe a with x as number yields number\nskell return x / 2\nskell end\nreveal a\nawaken\n");
     if(skell::emit_llvm(unsafe).find("@skell_batch_a")!=std::string::npos)return 2;
-    std::puts("PASS: deterministic parallel native emission and conservative range analysis");
+    skell::LLVMCache cache;
+    if(skell::emit_llvm(m,true,1,&cache)!=single||cache.hits!=0||cache.misses!=2)return 3;
+    if(skell::emit_llvm(m,true,4,&cache)!=single||cache.hits!=2||cache.misses!=0)return 4;
+    const auto changed=skell::parse_module("skelly rune 2\nskell recipe a with x as number yields number\nskell return x * 3\nskell end\nskell recipe b with x as number yields number\nskell return a(x)+1\nskell end\nreveal b\nawaken\n");
+    if(skell::emit_llvm(changed,true,4,&cache)!=skell::emit_llvm(changed,true,1)||cache.hits!=1||cache.misses!=1)return 5;
+    const auto variants=skell::emit_llvm(m,true,1,nullptr,true);
+    if(variants.find("_avx2")!=std::string::npos)return 6; // no uniform signature for one input
+    if(skell::emit_llvm(m,false,1,&cache)!=skell::emit_llvm(m,false,1)||cache.hits!=0)return 7;
+    std::puts("PASS: deterministic parallel and incremental native emission, changed-body invalidation, conservative range analysis");
 }
