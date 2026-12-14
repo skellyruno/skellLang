@@ -102,3 +102,5 @@ jobs:
           python -m skelllang.rune examples/RuneBatch.skell batch-opt.wasm
           python -m skelllang.rune examples/RuneBatch.skell batch.wasm --target wasm-batch
           node tests/native/check_batch_web.mjs batch-raw.wasm batch-opt.wasm batch.wasm
+          python -m skelllang.rune examples/RuneBatch.skell batch-simd.wasm --target wasm-simd
+          node tests/native/check_simd_web.mjs batch-opt.wasm batch.wasm batch-simd.wasm

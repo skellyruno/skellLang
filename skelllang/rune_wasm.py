@@ -22,7 +22,8 @@ def f64(x): return b"\x44"+struct.pack("<d",x)
 def get(i): return b"\x20"+u(i)
 def call(i): return b"\x10"+u(i)
 
-def emit(module, *, optimize=False, batch=False):
+def emit(module, *, optimize=False, batch=False, simd=False):
+    from . import rune_wasm_simd
     # Retain only reachable functions in their original order.
     functions=module.functions
     if optimize:
@@ -105,11 +106,15 @@ def emit(module, *, optimize=False, batch=False):
                 if raw[-1]&64:raw=raw[:-1]+bytes([raw[-1]|128,0])
                 return b"\x41"+raw
             limit=pages*65536//(8*(arity+1))
-            # local 0=count, local 1=index. Unsigned comparison rejects negatives.
-            code=b"\x01\x01\x7f"+get(0)+iconst(limit)+b"\x4b\x04\x40\x00\x0b"
-            code+=b"\x02\x40\x03\x40"+get(1)+get(0)+b"\x4f\x0d\x01"
             def address(plane):
                 return get(0)+iconst(plane)+b"\x6c"+get(1)+b"\x6a"+iconst(3)+b"\x74"
+            declarations,pairs=b"\x01\x01\x7f",b""
+            if simd and rune_wasm_simd.eligible(f):
+                declarations,pairs=rune_wasm_simd.pair_loop(f,u,get,iconst,address)
+            # Bounds before all memory operations, even the vector path.
+            code=declarations+get(0)+iconst(limit)+b"\x4b\x04\x40\x00\x0b"
+            code+=pairs
+            code+=b"\x02\x40\x03\x40"+get(1)+get(0)+b"\x4f\x0d\x01"
             code+=address(arity)
             for plane in range(arity):
                 code+=address(plane)+b"\x2b\x03\x00"
