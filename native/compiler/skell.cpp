@@ -1,5 +1,6 @@
 #include "native_build.h"
 #include "web_site.h"
+#include "rune_batch.h"
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -17,34 +18,115 @@ std::string read_source(const std::string& path,std::size_t limit){
     if(source.size()>limit)throw std::runtime_error("source exceeds byte budget");
     return source;
 }
+const char* type_name(skell::Kind k){
+    return k==skell::Kind::number?"number":"truth";
+}
+std::string signature(const skell::Function& f){
+    std::string result=f.name;
+    for(const auto& input:f.inputs)result+=" "+std::string(type_name(input.type));
+    return result+" -> "+type_name(f.result);
+}
+struct Package {
+    std::vector<std::string> paths,contracts;
+};
+Package package(const std::filesystem::path& manifest){
+    const auto text=read_source(manifest.string(),4096);
+    std::istringstream lines(text);
+    std::string row;
+    Package result;
+    bool header=false,ended=false;
+    while(std::getline(lines,row)){
+        const auto s=skell::trim(row);
+        if(s.empty()||s.front()=='#')continue;
+        if(!header&&s=="skelly package 1"){header=true;continue;}
+        if(!header||ended)throw std::runtime_error("invalid package boundary");
+        if(s=="awaken"){ended=true;continue;}
+        if(skell::prefix(s,"require ")&&result.contracts.size()<32){
+            result.contracts.emplace_back(s.substr(8));
+            continue;
+        }
+        if(!skell::prefix(s,"module ")||result.paths.size()>=8)
+            throw std::runtime_error("invalid package statement");
+        const auto key=s.substr(7);
+        if(!skell::valid_name(key)||!skell::web::slug(key))
+            throw std::runtime_error("invalid package module name");
+        const auto path=manifest.parent_path()/(std::string(key)+".skell");
+        if(!std::filesystem::is_regular_file(std::filesystem::symlink_status(path)))
+            throw std::runtime_error("package requires a regular local module");
+        result.paths.push_back(path.string());
+    }
+    if(!ended||result.paths.empty())throw std::runtime_error("incomplete package");
+    return result;
+}
 skell::Module link_sources(const std::string& root,int count,char** paths){
+    Package deps;
+    if(count==2&&std::string(paths[0])=="--package")deps=package(paths[1]);
+    else for(int i=0;i<count;i+=2){
+        if(std::string(paths[i])!="--module")throw std::runtime_error("use one package or ordered modules");
+        deps.paths.emplace_back(paths[i+1]);
+    }
     skell::Module result;
-    std::size_t remaining=32768-root.size();
-    for(int i=0;i<count;i+=2){
+    std::size_t remaining=32768-root.size(),index=0;
+    for(const auto& path:deps.paths){
+        ++index;
         try{
-            auto source=read_source(paths[i+1],remaining);
+            auto source=read_source(path,remaining);
             remaining-=source.size();
             auto previous=result.exports;
+            const auto first=result.functions.size();
             result=skell::parse_module(source,std::move(result));
+            for(auto i=first;i<result.functions.size();++i)result.functions[i].unit=index;
             result.exports.insert(result.exports.end(),previous.begin(),previous.end());
         }catch(const std::runtime_error& e){
-            throw std::runtime_error("dependency "+std::to_string(i/2+1)+": "+e.what());
+            throw std::runtime_error("dependency "+std::to_string(index)+": "+e.what());
         }
     }
+    for(const auto& contract:deps.contracts){
+        bool matched=false;
+        for(auto i:result.exports)if(signature(result.functions[i])==contract)matched=true;
+        if(!matched)throw std::runtime_error("unsatisfied package interface");
+    }
     return skell::parse_module(root,std::move(result));
+}
+// Verified identifiers and fixed type names are ASCII JSON-safe.
+void inspect(const skell::Module& m){
+    std::cout<<"{\"version\":1,\"recipes\":[";
+    for(std::size_t i=0;i<m.functions.size();++i){
+        const auto& f=m.functions[i];
+        if(i)std::cout<<',';
+        const bool visible=std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end();
+        std::cout<<"{\"signature\":\""<<signature(f)<<"\",\"line\":"<<f.line<<",\"unit\":"<<f.unit
+                 <<",\"exported\":"<<(visible?"true":"false")<<",\"cost\":"<<f.cost
+                 <<",\"slots\":"<<f.locals.size()<<",\"calls\":[";
+        std::set<std::string> calls;
+        const auto visit=[&](const skell::Expression& e){
+            for(const auto& n:e.nodes)if(n.op==skell::ExprOp::call)calls.emplace(skell::token(e,n));
+        };
+        for(const auto& local:f.locals)visit(local.expr);
+        visit(f.returns);
+        bool first=true;
+        for(const auto& name:calls){
+            if(!first)std::cout<<',';
+            first=false;
+            std::cout<<'"'<<name<<'"';
+        }
+        std::cout<<"]}";
+    }
+    std::cout<<"]}\n";
 }
 }
 int main(int argc,char** argv){
     try{
-        if(argc<3)throw std::runtime_error("usage: skell web SOURCE.skell OUTPUT_DIRECTORY [--wasm MODULE.skell] | skell check SOURCE.skell | skell compile SOURCE.skell OUTPUT.wasm|OUTPUT.ll [--no-opt|--x86-variants] | skell build SOURCE.skell OUTPUT --clang ABSOLUTE_PATH [--no-opt] (append --module LIB.skell in dependency order)");
+        if(argc<3)throw std::runtime_error("usage: skell web SOURCE.skell OUTPUT_DIRECTORY [--wasm MODULE.skell] | skell check|inspect SOURCE.skell | skell compile SOURCE.skell OUTPUT.wasm|OUTPUT.ll|OUTPUT.mjs [--no-opt|--debug|--x86-variants] | skell build SOURCE.skell OUTPUT --clang ABSOLUTE_PATH [--no-opt] (append --module LIB.skell in dependency order or --package MANIFEST.skell)");
         const std::string action=argv[1],path=argv[2];
         const int end=argc;
-        while(argc>=5&&std::string(argv[argc-2])=="--module")argc-=2;
+        while(argc>=5&&(std::string(argv[argc-2])=="--module"||std::string(argv[argc-2])=="--package"))argc-=2;
         const int extra=end-argc;
         if(extra>16)throw std::runtime_error("at most eight dependency modules");
-        const bool check=action=="check"&&argc==3;
+        const bool check=(action=="check"||action=="inspect")&&argc==3;
+        const bool debug=action=="compile"&&argc==5&&std::string(argv[4])=="--debug";
         const bool variants=action=="compile"&&argc==5&&std::string(argv[4])=="--x86-variants";
-        const bool compile=action=="compile"&&(argc==4||(argc==5&&(std::string(argv[4])=="--no-opt"||variants)));
+        const bool compile=action=="compile"&&(argc==4||(argc==5&&(std::string(argv[4])=="--no-opt"||debug||variants)));
         const bool build=action=="build"&&(argc==6||(argc==7&&std::string(argv[6])=="--no-opt"))&&std::string(argv[4])=="--clang";
         const bool web=action=="web"&&(argc==4||(argc==6&&std::string(argv[4])=="--wasm"));
         if(!check&&!compile&&!build&&!web)throw std::runtime_error("invalid command");
@@ -59,15 +141,22 @@ int main(int argc,char** argv){
             return 0;
         }
         auto m=link_sources(source,extra,argv+argc);
+        if(action=="inspect"){inspect(m);return 0;}
         if(check){std::cout<<"Valid Rune 2 module\n";return 0;}
         const std::string dest=argv[3];
         if(build){skell::build_application(m,dest,argv[5],argc==6);return 0;}
         const bool wasm=dest.size()>=5&&dest.substr(dest.size()-5)==".wasm";
         const bool llvm=dest.size()>=3&&dest.substr(dest.size()-3)==".ll";
-        if(!wasm&&!llvm)throw std::runtime_error("output must be .wasm or .ll");
+        const bool batch=dest.size()>=4&&dest.substr(dest.size()-4)==".mjs";
+        if(!wasm&&!llvm&&!batch)throw std::runtime_error("output must be .wasm, .ll or .mjs");
+        if(batch&&argc!=4)throw std::runtime_error("batch module does not accept lowering flags");
+        if(debug&&!wasm)throw std::runtime_error("debug names require WASM output");
         if(variants&&!llvm)throw std::runtime_error("x86 variants require LLVM output");
         skell::Bytes bytes;
-        if(wasm)bytes=skell::emit_wasm(m,argc==4);
+        if(batch){
+            const auto js=skell::emit_batch_module(m);
+            bytes.assign(js.begin(),js.end());
+        }else if(wasm)bytes=skell::emit_wasm_exports(m,m.exports,argc==4,debug);
         else {const auto ir=skell::emit_llvm(m,argc==4||variants,0,nullptr,variants);bytes.assign(ir.begin(),ir.end());}
         // C11 exclusive create: never replace an existing artifact.
         std::FILE* file=nullptr;

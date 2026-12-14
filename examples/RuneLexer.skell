@@ -35,10 +35,13 @@ skell let integer = when digit(c) then 2 otherwise when point then 3 otherwise 0
 skell let fraction = when digit(c) then 3 otherwise 0
 skell let suffix = when mode == 4 then 5 otherwise 0
 skell let numeric = when mode == 2 then integer otherwise when mode == 3 then fraction otherwise suffix
-skell let ident = when continuation(c) then 1 otherwise when c == 91 then 7 otherwise 0
+skell let member = when c == 46 and alpha(ahead) then 9 otherwise 0
+skell let ident = when continuation(c) then 1 otherwise when c == 91 then 7 otherwise member
 skell let close = when mode == 8 and c == 93 then 5 otherwise -1
 skell let index = when digit(c) then 8 otherwise close
-skell let tail = when mode == 7 or mode == 8 then index otherwise numeric
+skell let field = when continuation(c) then 9 otherwise 0
+skell let rest = when mode == 9 then field otherwise numeric
+skell let tail = when mode == 7 or mode == 8 then index otherwise rest
 skell return when mode == 0 then starttoken(c,ahead) otherwise when mode == 1 then ident otherwise tail
 skell end
 reveal scan

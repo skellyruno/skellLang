@@ -34,6 +34,7 @@ struct Expression {
 };
 struct Local {Symbol symbol;Expression expr;};
 struct Function {
+    std::size_t line=0,unit=0;
     std::string name;
     std::vector<Symbol> inputs;
     Kind result=Kind::invalid;
@@ -105,13 +106,13 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
 inline bool collection_name(const Function& f,View name){
     for(const auto& l:f.locals){
         const View key=l.symbol.name;
-        if(key.size()>name.size()&&key[name.size()]=='['&&prefix(key,name))return true;
+        if(key.size()>name.size()&&(key[name.size()]=='['||key[name.size()]=='.')&&prefix(key,name))return true;
     }
     return false;
 }
-inline void collection(Function& f,const Module& m,View name,View items){
-    if(items.size()<3||items.size()>512||items.front()!='['||items.back()!=']')
-        throw std::runtime_error("expected nonempty numbers literal");
+inline void collection(Function& f,const Module& m,View name,View items,bool record){
+    if(items.size()<3||items.size()>512||items.front()!=(record?'{':'[')||items.back()!=(record?'}':']'))
+        throw std::runtime_error("expected nonempty collection literal");
     items.remove_prefix(1);items.remove_suffix(1);
     std::vector<Local> elements;
     std::size_t start=0;
@@ -119,15 +120,24 @@ inline void collection(Function& f,const Module& m,View name,View items){
     for(std::size_t i=0;i<=items.size();++i){
         if(i<items.size()){
             if(items[i]=='(')++depth;
-            if(items[i]==')'&&--depth<0)throw std::runtime_error("invalid numbers literal");
+            if(items[i]==')'&&--depth<0)throw std::runtime_error("invalid collection literal");
             if(items[i]!=','||depth)continue;
         }
-        if(depth||elements.size()+f.locals.size()>=32)throw std::runtime_error("invalid numbers literal or local limit");
-        auto value=parse_expression(trim(items.substr(start,i-start)),m,f);
-        if(value.types.kinds[value.nodes.size()-1]!=Kind::number)
-            throw std::runtime_error("numbers element must be numeric");
-        auto key=std::string(name)+"["+std::to_string(elements.size())+"]";
-        elements.push_back(Local{Symbol{std::move(key),Kind::number},std::move(value)});
+        if(depth||elements.size()+f.locals.size()>=32)throw std::runtime_error("invalid collection literal or local limit");
+        auto item=trim(items.substr(start,i-start));
+        std::string key(name);
+        if(record){
+            const auto sep=item.find(':');
+            const auto field=trim(item.substr(0,sep));
+            if(sep==View::npos||!valid_name(field))throw std::runtime_error("invalid record field");
+            key+=".";key+=field;
+            for(const auto& old:elements)if(old.symbol.name==key)throw std::runtime_error("duplicate record field");
+            item=trim(item.substr(sep+1));
+        }else key+="["+std::to_string(elements.size())+"]";
+        auto value=parse_expression(item,m,f);
+        const auto type=value.types.kinds[value.nodes.size()-1];
+        if(!record&&type!=Kind::number)throw std::runtime_error("numbers element must be numeric");
+        elements.push_back(Local{Symbol{std::move(key),type},std::move(value)});
         start=i+1;
     }
     for(auto& l:elements)f.locals.push_back(std::move(l));
@@ -139,9 +149,18 @@ inline Module parse_module(View source,Module m={}){
     if(source.size()>32768)throw std::runtime_error("source exceeds 32 KiB");
     for(unsigned char c:source)if(c>=128||(c<32&&c!='\n'&&c!='\r'&&c!='\t'))
         throw std::runtime_error("standalone compiler accepts canonical ASCII Rune 2");
+    // Replay generic declarations under each concrete scalar type.
+    // The original expressions pass through the normal parser and verifier.
+    Kind specialization=Kind::invalid;
+    View replay;
+    std::size_t replay_line=0;
+    const auto declared_kind=[&](View text){
+        return text=="T"?specialization:kind(text);
+    };
     Function f;bool active=false,header=false,ended=false;
     std::size_t rows=0,line=0;
     while(!source.empty()){
+        const auto remaining=source;
         ++line;const auto end=source.find('\n');
         View s=trim(source.substr(0,end));
         if(end==View::npos)source={};else source.remove_prefix(end+1);
@@ -168,6 +187,9 @@ inline Module parse_module(View source,Module m={}){
                     for(const auto& l:f.locals)total+=l.expr.cost;
                     if(total>100000)throw std::runtime_error("expanded work budget");
                     f.cost=static_cast<std::uint32_t>(total);m.functions.push_back(std::move(f));f=Function{};active=false;
+                    if(specialization==Kind::number){
+                        source=replay;line=replay_line;specialization=Kind::truth;
+                    }else specialization=Kind::invalid;
                 }else if(!f.returns.nodes.empty())throw std::runtime_error("return must end function");
                 else if(prefix(s,"skell let ")){
                     s.remove_prefix(10);const auto sep=s.find(" = ");
@@ -177,13 +199,14 @@ inline Module parse_module(View source,Module m={}){
                     const auto name=declaration.substr(0,as);
                     if(!valid_name(name)||collection_name(f,name)||f.locals.size()>=32||local_kind(f,name)!=Kind::invalid||m.find(name)!=m.functions.size())
                         throw std::runtime_error("invalid or duplicate local");
-                    if(as!=View::npos&&declaration.substr(as+4)=="numbers"){
-                        collection(f,m,name,s.substr(sep+3));
+                    const auto annotation=as==View::npos?View{}:declaration.substr(as+4);
+                    if(annotation=="numbers"||annotation=="record"){
+                        collection(f,m,name,s.substr(sep+3),annotation=="record");
                         continue;
                     }
                     auto e=parse_expression(s.substr(sep+3),m,f);
                     const Kind t=e.types.kinds[e.nodes.size()-1];
-                    if(as!=View::npos&&kind(declaration.substr(as+4))!=t)
+                    if(as!=View::npos&&declared_kind(declaration.substr(as+4))!=t)
                         throw std::runtime_error("local type mismatch for "+std::string(name));
                     f.locals.push_back(Local{Symbol{std::string(name),t},std::move(e)});
                 }else if(prefix(s,"skell return ")){
@@ -193,16 +216,27 @@ inline Module parse_module(View source,Module m={}){
                 }else throw std::runtime_error("invalid function body");
                 continue;
             }
-            if(prefix(s,"skell recipe ")||prefix(s,"skell function ")){
-                s.remove_prefix(prefix(s,"skell recipe ")?13:15);
+            const bool generic=prefix(s,"skell generic ");
+            if(generic&&specialization==Kind::invalid){
+                replay=remaining;replay_line=line-1;specialization=Kind::number;
+            }
+            if(generic||prefix(s,"skell recipe ")||prefix(s,"skell function ")){
+                f.line=line;
+                s.remove_prefix(generic?14:prefix(s,"skell recipe ")?13:15);
                 const auto yields=s.find(" yields ");
                 if(yields==View::npos||m.functions.size()>=32)throw std::runtime_error("invalid function declaration");
-                f.result=kind(s.substr(yields+8));s=s.substr(0,yields);
+                f.result=declared_kind(s.substr(yields+8));s=s.substr(0,yields);
                 const auto with=s.find(" with ");
                 const auto name=s.substr(0,with);
                 if(f.result==Kind::invalid||!valid_name(name)||m.find(name)!=m.functions.size())
                     throw std::runtime_error("invalid or duplicate function");
                 f.name=std::string(name);
+                if(generic){
+                    f.name+=specialization==Kind::number?"_number":"_truth";
+                    if(!valid_name(f.name)||m.find(f.name)!=m.functions.size())
+                        throw std::runtime_error("invalid or duplicate generic specialization");
+                }
+                bool typed=false;
                 if(with!=View::npos){
                     s.remove_prefix(with+6);
                     if(s.empty())throw std::runtime_error("missing parameters");
@@ -210,14 +244,16 @@ inline Module parse_module(View source,Module m={}){
                         const auto comma=s.find(',');const auto param=trim(s.substr(0,comma));
                         const auto as=param.find(" as ");
                         if(as==View::npos||f.inputs.size()>=8)throw std::runtime_error("invalid parameter");
-                        const auto key=param.substr(0,as);const auto t=kind(param.substr(as+4));
+                        const auto key=param.substr(0,as);const auto t=declared_kind(param.substr(as+4));
                         if(!valid_name(key)||t==Kind::invalid||local_kind(f,key)!=Kind::invalid||m.find(key)!=m.functions.size())
                             throw std::runtime_error("invalid or duplicate parameter");
+                        typed=typed||param.substr(as+4)=="T";
                         f.inputs.push_back(Symbol{std::string(key),t});
                         if(comma==View::npos)break;
                         s.remove_prefix(comma+1);
                     }
                 }
+                if(generic&&!typed)throw std::runtime_error("generic needs a T input");
                 active=true;
             }else if(prefix(s,"reveal ")){
                 const auto i=m.find(s.substr(7));

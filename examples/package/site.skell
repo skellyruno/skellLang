@@ -1,0 +1,11 @@
+skelly web 1
+site "SKELLY"
+page home "Server calculations"
+state count 2
+value count "Input"
+action count increment "Add one"
+action count reset "Reset"
+remote count magnitude "Magnitude"
+remote count reciprocal "Reciprocal"
+end page
+awaken

@@ -1,6 +1,7 @@
 #pragma once
 // Declarative static website compilation. No browser runtime or Python needed.
 #include "rune_wasm.h"
+#include "web_service.h"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -12,7 +13,7 @@ struct Page {
     std::vector<std::string> targets;
     std::map<std::string,unsigned> states;
     std::set<std::string> bindings,actions;
-    std::vector<std::pair<std::string,std::string>> calculations;
+    std::vector<std::pair<std::string,std::string>> calculations,remotes;
 };
 struct Site {std::string name,theme="dark",accent="#76d894",density="comfortable";std::vector<Page> pages;};
 inline std::string html(View s){
@@ -136,6 +137,7 @@ inline Site parse(View source){
                     else{
                         for(const auto& key:page.actions)require(page.bindings.count(key)!=0);
                         for(const auto& c:page.calculations)require(page.bindings.count(c.first)!=0);
+                        for(const auto& c:page.remotes)require(page.bindings.count(c.first)!=0);
                         emitted+=page.body.size();require(emitted<=4194304);
                         site.pages.push_back(std::move(page));
                     }
@@ -168,6 +170,10 @@ inline Site parse(View source){
                 require(!component&&f.size()==4&&page.states.count(f[1])&&valid_name(f[2])&&!f[3].empty()&&page.calculations.size()<32);
                 page.calculations.emplace_back(f[1],f[2]);
                 page.body+="<p class=\"metric\">"+html(f[3])+" <output aria-live=\"polite\" data-skell-compute=\""+f[2]+"\" data-skell-source=\""+f[1]+"\">Loading</output></p>\n";
+            }else if(op=="remote"){
+                require(!component&&f.size()==4&&page.states.count(f[1])&&valid_name(f[2])&&!f[3].empty()&&page.remotes.size()<32);
+                page.remotes.emplace_back(f[1],f[2]);
+                page.body+="<p class=\"metric\">"+html(f[3])+" <output aria-live=\"polite\" data-skell-remote=\""+f[2]+"\" data-skell-source=\""+f[1]+"\">Loading</output></p>\n";
             }else if(op=="action"){
                 require(!component&&f.size()==4&&page.states.count(f[1])&&!f[3].empty()&&
                         (f[2]=="increment"||f[2]=="decrement"||f[2]=="reset"));
@@ -204,17 +210,21 @@ inline Site parse(View source){
 }
 inline std::map<std::string,std::string> emit(const Site& s,const Module* math=nullptr){
     std::map<std::string,std::string> files;
-    std::vector<std::size_t> calculations;
-    for(const auto& p:s.pages)for(const auto& c:p.calculations){
-        if(!math)throw std::runtime_error("calculate requires --wasm MODULE.skell");
-        const auto i=math->find(c.second);
-        if(i==math->functions.size()||std::find(math->exports.begin(),math->exports.end(),i)==math->exports.end())
-            throw std::runtime_error("unknown calculation export");
-        if(std::find(calculations.begin(),calculations.end(),i)==calculations.end())calculations.push_back(i);
-        const auto& f=math->functions[i];
-        if(f.inputs.size()!=1||f.inputs[0].type!=Kind::number||f.result!=Kind::number)
-            throw std::runtime_error("calculation requires one number input and number output");
-    }
+    const auto roots=[&](bool remote){
+        std::vector<std::size_t> calculations;
+        for(const auto& p:s.pages)for(const auto& c:(remote?p.remotes:p.calculations)){
+            if(!math)throw std::runtime_error("calculate requires --wasm MODULE.skell");
+            const auto i=math->find(c.second);
+            if(i==math->functions.size()||std::find(math->exports.begin(),math->exports.end(),i)==math->exports.end())
+                throw std::runtime_error("unknown calculation export");
+            if(std::find(calculations.begin(),calculations.end(),i)==calculations.end())calculations.push_back(i);
+            const auto& f=math->functions[i];
+            if(f.inputs.size()!=1||f.inputs[0].type!=Kind::number||f.result!=Kind::number)
+                throw std::runtime_error("calculation requires one number input and number output");
+        }
+        return calculations;
+    };
+    const auto calculations=roots(false),services=roots(true);
     if(!calculations.empty()){
         const auto bytes=emit_wasm_exports(*math,calculations,true);
         files["site.wasm"]=std::string(bytes.begin(),bytes.end());
@@ -296,6 +306,7 @@ footer{border-top:1px solid var(--line);color:var(--muted)}
         std::string out="<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n";
         out+="<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'";
         if(!p.calculations.empty())out+="; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
+        else if(!p.remotes.empty())out+="; script-src 'self'; connect-src 'self'";
         else if(!p.actions.empty())out+="; script-src 'self'";
         out+="\">\n";
         out+="<title>"+html(p.title)+" | "+html(s.name)+"</title>\n";
@@ -334,8 +345,17 @@ footer{border-top:1px solid var(--line);color:var(--muted)}
 )JS";
         }
         if(!p.calculations.empty())out+="<script src=\"compute.js\" defer></script>";
+        if(!p.remotes.empty())out+="<script src=\"remote.js\" defer></script>";
         out+="</body></html>\n";
         files[filename(p.slug)]=std::move(out);
+    }
+    if(!services.empty()){
+        files["remote.js"]=client_script();
+        std::string assets;
+        for(const auto& entry:files)assets+="'"+entry.first+"',";
+        const auto bytes=emit_wasm_exports(*math,services,true);
+        files["service.wasm"]=std::string(bytes.begin(),bytes.end());
+        files["server.mjs"]=server_script(assets);
     }
     return files;
 }

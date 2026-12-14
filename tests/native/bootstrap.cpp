@@ -23,7 +23,7 @@ static bool compare(const std::string& source){
             const double next=sk_scan(state,byte(i),byte(i+1));
             if(next==-1)return status==LexStatus::invalid;
             if(next==0)break;
-            if(i==source.size()||next<1||next>8)return false;
+            if(i==source.size()||next<1||next>9)return false;
             state=next;
             ++i;
         }
@@ -41,7 +41,7 @@ int main(){
         const double x=i/16.;
         if(sk_mix(x)!=(x+x+3)+x*x-x)return 1;
     }
-    for(const auto& s:{"", "values[0]+a2[123]", ".2!=42.1", "a[", "a[]", "a[1", "a[1b]", "1.2.3", "x<=y and b>=a", "a == b"})
+    for(const auto& s:{"", "item.flag and data.value2", "values[0]+a2[123]", ".2!=42.1", "a[", "a[]", "a[1", "a[1b]", "1.2.3", "x<=y and b>=a", "a == b"})
         if(!compare(s))return 2;
     if(!compare(std::string(129,'+')))return 3;
     for(int i=0;i<256;++i)if(!compare(std::string(1,static_cast<char>(i))))return 4;

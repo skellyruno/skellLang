@@ -151,7 +151,29 @@ inline void emit_expr(Bytes& b,const std::vector<std::size_t>& indices,const Mod
     }
     byte(b,op);if(checked)call(b,0);
 }
-inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& roots,bool optimize){
+inline void wasm_name(Bytes& out,View name){
+    uleb(out,name.size());
+    out.insert(out.end(),name.begin(),name.end());
+}
+// Standard WebAssembly name subsections. No source contents or paths.
+inline void debug_names(Bytes& result,const Module& m,const std::vector<std::size_t>& indices,std::size_t count){
+    Bytes section_data,names,locals;
+    wasm_name(section_data,"name");
+    uleb(names,count);uleb(names,0);wasm_name(names,"finite_check");
+    uleb(locals,count-1);
+    for(std::size_t i=0;i<indices.size();++i)if(indices[i]){
+        const auto& f=m.functions[i];
+        uleb(names,indices[i]);
+        wasm_name(names,f.name+"@unit"+std::to_string(f.unit)+"_line"+std::to_string(f.line));
+        uleb(locals,indices[i]);uleb(locals,f.inputs.size()+f.locals.size());
+        std::size_t slot=0;
+        for(const auto& input:f.inputs){uleb(locals,slot++);wasm_name(locals,input.name);}
+        for(const auto& local:f.locals){uleb(locals,slot++);wasm_name(locals,local.symbol.name);}
+    }
+    section(section_data,1,names);section(section_data,2,locals);
+    section(result,0,section_data);
+}
+inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& roots,bool optimize,bool debug=false){
     const auto keep=reachable(m,roots,optimize);
     std::vector<std::size_t> indices(m.functions.size(),0);
     std::size_t count=1; // index zero is the finite-check helper
@@ -200,7 +222,9 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
         emit_expr(body,indices,m,f,f.returns,static_cast<int>(f.returns.nodes.size()-1),optimize);
         byte(body,0x0b);sized(code,body);
     }
-    section(result,10,code);return result;
+    section(result,10,code);
+    if(debug)debug_names(result,m,indices,count);
+    return result;
 }
 inline Bytes emit_wasm(const Module& m,bool optimize=true){
     return emit_wasm_exports(m,m.exports,optimize);

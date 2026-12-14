@@ -90,6 +90,12 @@ jobs:
           build-frontend/skell compile examples/collections/main.skell mix.ll --module examples/collections/math.skell
           clang++ -std=c++17 -O3 -ffp-contract=off -Inative/compiler tests/native/bootstrap.cpp scanner.ll mix.ll -o build-frontend/bootstrap
           build-frontend/bootstrap
+          clang++ -std=c++17 -O2 -pthread -ffp-contract=off -DSKELL_BOOTSTRAP_SCANNER native/compiler/skell.cpp scanner.ll -o build-frontend/stage2
+          build-frontend/stage2 compile examples/RuneLexer.skell stage2.ll
+          cmp scanner.ll stage2.ll
+          build-frontend/stage2 compile examples/collections/main.skell stage2-mix.ll --module examples/collections/math.skell
+          cmp mix.ll stage2-mix.ll
+          build-frontend/stage2 check examples/package/main.skell --package examples/package/package.skell
       - name: Standalone compiler cold CLI benchmark
         if: runner.os == 'Linux'
         run: python -m benchmarks.standalone_cli build-frontend/skell
@@ -145,6 +151,11 @@ jobs:
           node tests/native/check_skell_compute.mjs skelly-compute
           python -m pip install playwright==1.56.0
           python tests/native/browser_compute.py skelly-compute google-chrome
+          node tests/native/check_service.mjs build-frontend/skell
+          build-frontend/skell web examples/package/site.skell skell-service --wasm examples/package/main.skell --package examples/package/package.skell
+          build-frontend/skell compile examples/SkellyComputeMath.skell skell-batch.mjs
+          node tests/native/check_batch_module.mjs skell-batch.mjs
+          python tests/native/browser_service.py skell-service skell-batch.mjs
           if build-frontend/skell web examples/SkellyCompute.skell missing-math; then exit 1; fi
       - name: Standalone compiler execution parity
         run: |
