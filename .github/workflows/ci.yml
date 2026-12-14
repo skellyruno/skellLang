@@ -30,6 +30,7 @@ jobs:
           python -m compileall -q skelllang tests
           python -m unittest discover -s tests -v
           python -m skelllang check examples/SkellWarmth.skell
+          python -m benchmarks.build_session
       - name: Scan tracked private artifact filenames
         run: python tools/check_private_artifacts.py
       - name: Checkout pinned SkellForge original
@@ -97,3 +98,7 @@ jobs:
           node tests/native/check_library_web.mjs codex-library.mjs
           python -m skelllang.app web examples/CodexApp.skell codex-app-web
           node tests/native/check_app_web.mjs codex-app-web
+          python -m skelllang.rune examples/RuneBatch.skell batch-raw.wasm --no-opt
+          python -m skelllang.rune examples/RuneBatch.skell batch-opt.wasm
+          python -m skelllang.rune examples/RuneBatch.skell batch.wasm --target wasm-batch
+          node tests/native/check_batch_web.mjs batch-raw.wasm batch-opt.wasm batch.wasm

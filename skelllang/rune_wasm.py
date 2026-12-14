@@ -22,16 +22,33 @@ def f64(x): return b"\x44"+struct.pack("<d",x)
 def get(i): return b"\x20"+u(i)
 def call(i): return b"\x10"+u(i)
 
-def emit(module):
+def emit(module, *, optimize=False, batch=False):
+    # Retain only reachable functions in their original order.
+    functions=module.functions
+    if optimize:
+        needed=set(module.exports)
+        def visit(e):
+            if e.op=='call': needed.add(e.value)
+            for a in e.args: visit(a)
+        for f in reversed(functions):
+            if f.name in needed:
+                for _,e in f.locals: visit(e)
+                visit(f.returns)
+        functions=tuple(f for f in functions if f.name in needed)
     # Internal finite checker: abs(x) <= max-f64, otherwise trap.
     signature=lambda args,result:b"\x60"+vec([bytes([TYPE[t]]) for t in args])+vec([bytes([TYPE[result]])])
     types=[signature(("number",),"number")]
+    type_indices=[0]
+    def add_type(sig):
+        if optimize and sig in types: return types.index(sig)
+        types.append(sig)
+        return len(types)-1
     bodies=[]
     check=b"\x00"+get(0)+b"\x99"+f64(sys.float_info.max)+b"\x65\x04\x40\x05\x00\x0b"+get(0)+b"\x0b"
     bodies.append(u(len(check))+check)
-    indices={f.name:i+1 for i,f in enumerate(module.functions)}
-    for f in module.functions:
-        types.append(signature(tuple(t for _,t in f.inputs),f.result))
+    indices={f.name:i+1 for i,f in enumerate(functions)}
+    for f in functions:
+        type_indices.append(add_type(signature(tuple(t for _,t in f.inputs),f.result)))
         locals_={k:i for i,(k,_) in enumerate(f.inputs)}
         local_types=[]
         for k,e in f.locals:
@@ -57,6 +74,8 @@ def emit(module):
             return result+call(0) if e.op in ("add","sub","mul","div","root") else result
         code=vec(local_types)
         for i,(_,t) in enumerate(f.inputs):
+            # Internal calls receive only checked typed values.
+            if optimize and f.name not in module.exports: continue
             if t=="number": code+=get(i)+call(0)+b"\x1a"
             else:
                 # Require canonical truth 0/1 after host ABI coercion.
@@ -68,6 +87,37 @@ def emit(module):
     for key in module.exports:
         n=key.encode("ascii")
         exports.append(u(len(n))+n+b"\x00"+u(indices[key]))
+    memory=b""
+    if batch:
+        # Fixed 1 MiB arena; planar inputs followed by output.
+        pages=16
+        memory=section(5,vec([b"\x01"+u(pages)+u(pages)]))
+        name=b"batch.memory"
+        exports.append(u(len(name))+name+b"\x02\x00")
+        for f in functions:
+            arity=len(f.inputs)
+            if f.name not in module.exports or not arity or f.result!="number" or any(t!="number" for _,t in f.inputs):
+                continue
+            idx=len(bodies)
+            type_indices.append(add_type(b"\x60\x01\x7f\x00"))
+            def iconst(n):
+                raw=u(n)
+                if raw[-1]&64:raw=raw[:-1]+bytes([raw[-1]|128,0])
+                return b"\x41"+raw
+            limit=pages*65536//(8*(arity+1))
+            # local 0=count, local 1=index. Unsigned comparison rejects negatives.
+            code=b"\x01\x01\x7f"+get(0)+iconst(limit)+b"\x4b\x04\x40\x00\x0b"
+            code+=b"\x02\x40\x03\x40"+get(1)+get(0)+b"\x4f\x0d\x01"
+            def address(plane):
+                return get(0)+iconst(plane)+b"\x6c"+get(1)+b"\x6a"+iconst(3)+b"\x74"
+            code+=address(arity)
+            for plane in range(arity):
+                code+=address(plane)+b"\x2b\x03\x00"
+            code+=call(indices[f.name])+b"\x39\x03\x00"
+            code+=get(1)+iconst(1)+b"\x6a\x21\x01\x0c\x00\x0b\x0b\x0b"
+            bodies.append(u(len(code))+code)
+            name=("batch."+f.name).encode("ascii")
+            exports.append(u(len(name))+name+b"\x00"+u(idx))
     return (b"\x00asm\x01\x00\x00\x00"+section(1,vec(types))
-            +section(3,vec([u(i) for i in range(len(types))]))
+            +section(3,vec([u(i) for i in type_indices]))+memory
             +section(7,vec(exports))+section(10,vec(bodies)))

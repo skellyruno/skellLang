@@ -21,7 +21,7 @@ def _emit_verified(module,target,optimize=True,*,optimized=None):
             module=rune_ir.optimize(module)
             rune_ir.verify(module)
         else: module=optimized
-    if target=="wasm": return rune_wasm.emit(module)
+    if target in ("wasm","wasm-batch"): return rune_wasm.emit(module,optimize=optimize,batch=target=="wasm-batch")
     if target=="realtime": return rune_realtime.emit(module).encode("utf-8")
     if target=="vector": return rune_vector.emit(module).encode("utf-8")
     if target=="audio-f32": return rune_audio.emit(module).encode("utf-8")
@@ -33,7 +33,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("source",type=Path)
     p.add_argument("output",type=Path)
-    p.add_argument("--target",choices=("wasm","cpp","web","ir","realtime","vector","audio-f32","magic-f32","magic-ir","kernel-f32","kernel-f64","kernel-f32x4","kernel-f32-array","kernel-llvm-f64"),default="wasm")
+    p.add_argument("--target",choices=("wasm","wasm-batch","cpp","web","ir","realtime","vector","audio-f32","magic-f32","magic-ir","kernel-f32","kernel-f64","kernel-f32x4","kernel-f32-array","kernel-llvm-f64"),default="wasm")
     p.add_argument("--no-opt",action="store_true")
     a=p.parse_args()
     try:

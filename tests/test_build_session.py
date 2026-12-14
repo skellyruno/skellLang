@@ -11,7 +11,7 @@ SOURCE=(Path(__file__).resolve().parents[1]/"examples/SkellRune.skell").read_tex
 class SessionTests(unittest.TestCase):
     def test_exact_outputs_and_reuse(self):
         expected={(target,opt):compile_rune(SOURCE,target,opt)
-                  for target in ("wasm","web","cpp","ir","realtime") for opt in (True,False)}
+                  for target in ("wasm","wasm-batch","web","cpp","ir","realtime") for opt in (True,False)}
         with patch.object(rune_ir,"parse",wraps=rune_ir.parse) as parse:
             with patch.object(rune_ir,"optimize",wraps=rune_ir.optimize) as optimize:
                 with RuneBuildSession(SOURCE) as session:
