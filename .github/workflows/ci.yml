@@ -69,6 +69,18 @@ jobs:
         run: cmake --build build-frontend --config Release
       - name: Test standalone native frontend
         run: ctest --test-dir build-frontend -C Release --output-on-failure --no-tests=error
+      - name: Windows standalone compiler artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skell-windows-x64
+          path: build-frontend/Release/skell.exe
+          if-no-files-found: error
+      - name: Standalone native machine code and trap parity
+        run: python tests/native/check_standalone_llvm.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
+      - name: Standalone compiler cold CLI benchmark
+        if: runner.os == 'Linux'
+        run: python -m benchmarks.standalone_cli build-frontend/skell
       - name: Configure native Codex
         run: cmake -S tests/native -B build-codex -DCMAKE_BUILD_TYPE=Release
       - name: Compile native Codex
@@ -98,6 +110,12 @@ jobs:
         run: |
           cmake -S native/compiler -B build-frontend -DCMAKE_BUILD_TYPE=Release
           cmake --build build-frontend --config Release --parallel 2
+      - name: Standalone compiler artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: skell-linux-x64
+          path: build-frontend/skell
+          if-no-files-found: error
       - name: Standalone compiler execution parity
         run: |
           build-frontend/skell check examples/RuneAudio.skell

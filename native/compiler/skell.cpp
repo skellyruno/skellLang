@@ -1,11 +1,11 @@
-#include "rune_wasm.h"
+#include "rune_llvm.h"
 #include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <string>
 int main(int argc,char** argv){
     try{
-        if(argc<3)throw std::runtime_error("usage: skell check SOURCE.skell | skell compile SOURCE.skell OUTPUT.wasm [--no-opt]");
+        if(argc<3)throw std::runtime_error("usage: skell check SOURCE.skell | skell compile SOURCE.skell OUTPUT.wasm|OUTPUT.ll [--no-opt]");
         const std::string action=argv[1],path=argv[2];
         if(path.size()<6||path.substr(path.size()-6)!=".skell")throw std::runtime_error("plaintext .skell required");
         const bool check=action=="check"&&argc==3;
@@ -19,8 +19,12 @@ int main(int argc,char** argv){
         auto m=skell::parse_module(source);
         if(check){std::cout<<"Valid Rune 2 module\n";return 0;}
         const std::string dest=argv[3];
-        if(dest.size()<5||dest.substr(dest.size()-5)!=".wasm")throw std::runtime_error("output must be .wasm");
-        auto bytes=skell::emit_wasm(m,argc==4);
+        const bool wasm=dest.size()>=5&&dest.substr(dest.size()-5)==".wasm";
+        const bool llvm=dest.size()>=3&&dest.substr(dest.size()-3)==".ll";
+        if(!wasm&&!llvm)throw std::runtime_error("output must be .wasm or .ll");
+        skell::Bytes bytes;
+        if(wasm)bytes=skell::emit_wasm(m,argc==4);
+        else {const auto ir=skell::emit_llvm(m,argc==4);bytes.assign(ir.begin(),ir.end());}
         // C11 exclusive create: never replace an existing artifact.
         std::FILE* file=nullptr;
 #ifdef _MSC_VER
