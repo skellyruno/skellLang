@@ -120,11 +120,15 @@ inline Module parse_module(View source){
                 else if(prefix(s,"skell let ")){
                     s.remove_prefix(10);const auto sep=s.find(" = ");
                     if(sep==View::npos)throw std::runtime_error("invalid local");
-                    const auto name=s.substr(0,sep);
+                    const auto declaration=s.substr(0,sep);
+                    const auto as=declaration.find(" as ");
+                    const auto name=declaration.substr(0,as);
                     if(!valid_name(name)||f.locals.size()>=32||local_kind(f,name)!=Kind::invalid||m.find(name)!=m.functions.size())
                         throw std::runtime_error("invalid or duplicate local");
                     auto e=parse_expression(s.substr(sep+3),m,f);
                     const Kind t=e.types.kinds[e.nodes.size()-1];
+                    if(as!=View::npos&&kind(declaration.substr(as+4))!=t)
+                        throw std::runtime_error("local type mismatch for "+std::string(name));
                     f.locals.push_back(Local{Symbol{std::string(name),t},std::move(e)});
                 }else if(prefix(s,"skell return ")){
                     auto e=parse_expression(s.substr(13),m,f);

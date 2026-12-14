@@ -1,0 +1,17 @@
+skelly rune 2
+# Bootstrap byte predicates for canonical ASCII Rune tokens.
+skell recipe digit with code as number yields truth
+skell return code >= 48 and code <= 57
+skell end
+skell recipe alpha with code as number yields truth
+skell let upper as truth = code >= 65 and code <= 90
+skell let lower as truth = code >= 97 and code <= 122
+skell return upper or lower
+skell end
+skell recipe continuation with code as number yields truth
+skell return alpha(code) or digit(code) or code == 95
+skell end
+reveal digit
+reveal alpha
+reveal continuation
+awaken

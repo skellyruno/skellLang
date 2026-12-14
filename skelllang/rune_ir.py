@@ -109,12 +109,14 @@ def parse(source):
                 active=None
             elif ret is not None: fail("return must end function")
             elif s.startswith("skell let "):
-                m=re.fullmatch(r"skell let (\w+) = (.+)",s)
+                m=re.fullmatch(r"skell let (\w+)(?: as (number|truth))? = (.+)",s)
                 if not m: fail("invalid local")
-                k,expr=m.groups()
+                k,annotation,expr=m.groups()
+                if annotation and not rune2: fail("typed locals require Rune 2")
                 name(k)
                 if k in scope or k in funcs or len(locals_)>=32: fail("duplicate or too many locals")
                 e=expression(expr,scope)
+                if annotation and annotation!=e.kind: fail("local type mismatch for "+k)
                 scope[k]=e.kind
                 locals_.append((k,e))
             elif s.startswith("skell return "):

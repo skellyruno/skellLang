@@ -14,5 +14,11 @@ int main(){
     const auto variants=skell::emit_llvm(m,true,1,nullptr,true);
     if(variants.find("_avx2")!=std::string::npos)return 6; // no uniform signature for one input
     if(skell::emit_llvm(m,false,1,&cache)!=skell::emit_llvm(m,false,1)||cache.hits!=0)return 7;
+    const auto pair=skell::parse_module("skelly rune 2\nskell recipe sum with x as number, y as number yields number\nskell return x+y\nskell end\nreveal sum\nawaken\n");
+    const auto base=skell::emit_llvm(pair,true,4,&cache);
+    if(cache.module_ir!=base||base.find("_avx2")!=std::string::npos)return 8;
+    const auto wide=skell::emit_llvm(pair,true,4,&cache,true);
+    if(wide.find("_avx2")==std::string::npos||wide!=skell::emit_llvm(pair,true,1,nullptr,true))return 9;
+    if(skell::emit_llvm(pair,true,4,&cache)!=base)return 10;
     std::puts("PASS: deterministic parallel and incremental native emission, changed-body invalidation, conservative range analysis");
 }

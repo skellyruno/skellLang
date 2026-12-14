@@ -37,6 +37,17 @@ reveal twice
 awaken
 `;
 try {
+  const lexer=path.resolve("examples/RuneLexer.skell");
+  for(const mode of ["raw","opt"]){
+    run("compile",lexer,mode+".lexer.wasm",...(mode==="raw"?["--no-opt"]:[]));
+    const predicates=wasm(mode+".lexer.wasm");
+    for(let i=0;i<256;i++){
+      const c=String.fromCharCode(i);
+      assert.equal(predicates.alpha(i),Number(/[a-zA-Z]/.test(c)));
+      assert.equal(predicates.digit(i),Number(/[0-9]/.test(c)));
+      assert.equal(predicates.continuation(i),Number(/[a-zA-Z0-9_]/.test(c)));
+    }
+  }
   fs.writeFileSync(path.join(dir,"math.skell"),source);
   for (const ext of ["wasm","ll"]) {
     run("compile","math.skell","opt."+ext);

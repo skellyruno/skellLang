@@ -129,6 +129,7 @@ jobs:
           node tests/native/check_skell_interactive.mjs skelly-interactive
           build-frontend/skell web examples/SkellyCompute.skell skelly-compute --wasm examples/SkellyComputeMath.skell
           node tests/native/check_skell_compute.mjs skelly-compute
+          python tests/native/browser_compute.py skelly-compute google-chrome
           if build-frontend/skell web examples/SkellyCompute.skell missing-math; then exit 1; fi
       - name: Standalone compiler execution parity
         run: |

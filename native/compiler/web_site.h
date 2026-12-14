@@ -224,6 +224,15 @@ inline std::map<std::string,std::string> emit(const Site& s,const Module* math=n
   const values = new Map();
   for (const el of document.querySelectorAll("output[data-skell-value]"))
     if (!values.has(el.dataset.skellValue)) values.set(el.dataset.skellValue, el);
+  const bySource = new Map();
+  for (const el of outputs) {
+    const key = el.dataset.skellSource;
+    if (!bySource.has(key)) bySource.set(key, new Map());
+    const functions = bySource.get(key);
+    const name = el.dataset.skellCompute;
+    if (!functions.has(name)) functions.set(name, []);
+    functions.get(name).push(el);
+  }
   let module;
   try {
     const response = await fetch("site.wasm", {credentials:"same-origin"});
@@ -234,16 +243,18 @@ inline std::map<std::string,std::string> emit(const Site& s,const Module* math=n
     return;
   }
   function update(key) {
-    for (const el of outputs) {
-      const source = el.dataset.skellSource;
-      if (key && source !== key) continue;
+    const functions = bySource.get(key);
+    if (!functions) return;
+    for (const [name, targets] of functions) {
+      let text = "Calculation failed";
       try {
-        const value = module[el.dataset.skellCompute](Number(values.get(source).textContent));
-        el.textContent = Number.isFinite(value) ? String(value) : "Calculation failed";
-      } catch (_) { el.textContent = "Calculation failed"; }
+        const value = module[name](Number(values.get(key).textContent));
+        if (Number.isFinite(value)) text = String(value);
+      } catch (_) { /* Keep the failure scoped to this calculation. */ }
+      for (const el of targets) if (el.textContent !== text) el.textContent = text;
     }
   }
-  update();
+  for (const key of bySource.keys()) update(key);
   document.addEventListener("click", event => {
     const button = event.target.closest("button[data-skell-action]");
     if (button) update(button.dataset.skellKey);

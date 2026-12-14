@@ -57,4 +57,24 @@ inline void map_uniform(WorkerPool& pool,Numbers& output,const Numbers& a,const 
         kernel(static_cast<std::int64_t>(size),output.data()+begin,a.data()+begin,b.data()+begin,held);
     });
 }
+
+// Unary skell_batch_NAME ABI. The caller owns both buffers and the pool.
+using UnaryBatch=void(*)(std::int64_t,double*,const double*);
+inline void map_unary(WorkerPool& pool,Numbers& output,const Numbers& input,
+                      UnaryBatch kernel,std::size_t grain=65536){
+    if(!kernel||!grain||&output==&input||
+       input.size()>static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()))
+        throw std::invalid_argument("invalid unary collection map");
+    const auto count=input.size();
+    output.resize(count);
+    if(!count)return;
+    const auto workers=std::min(pool.size(),1+(count-1)/grain);
+    const auto run=[&](std::size_t i){
+        const auto base=count/workers,extra=count%workers;
+        const auto begin=i*base+std::min(i,extra),size=base+(i<extra?1:0);
+        kernel(static_cast<std::int64_t>(size),output.data()+begin,input.data()+begin);
+    };
+    if(workers==1)run(0);
+    else pool.dispatch(workers,run);
+}
 }

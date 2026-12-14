@@ -29,8 +29,42 @@ microbenchmarks with warm filesystem caches. Only the size reduction is
 established. Next measure in-process analysis cost on application modules
 and browser loading separately from JS call overhead.
 
-LLVMCache is an explicit bounded one-generation in-memory cache for verified checked-function SSA bodies. Exact source, types, local symbols, optimization and linkage form the key. Fresh module parsing, reachability and numerical proofs still run; nothing is written to disk. Reuse across edits is tested against cold output. No persistent cache, incremental linker or CLI build daemon yet.
+LLVMCache is an explicit bounded one-generation in-memory cache for verified checked-function SSA bodies. Exact source, types, local symbols, optimization and linkage form the key. Fresh module parsing and reachability still run. Proofs are recomputed on a module miss; nothing is written to disk. Reuse across edits is tested against cold output. No persistent cache, incremental linker or CLI build daemon yet.
 
 `skell compile input.skell input.ll --x86-variants` emits portable uniform kernels and explicit AVX2/AVX-512F variants for eligible functions. The host helper cpu_dispatch.h detects CPU and OS support before selecting a function pointer; AVX-512 preference is explicit because wider instructions are not universally faster. Target is x86 only for this flag; compile/link with a baseline target to preserve portability. This is host dispatch, not automatic arbitrary program multiversioning. Test on Linux with -march=x86-64 and exact numeric parity, including forced portable selection. Windows dispatch remains unverified unless separately exercised.
 
 `skell web examples/SkellyCompute.skell out --wasm examples/SkellyComputeMath.skell` builds a site and an actual Rune 2 WASM module. `calculate STATE FUNCTION LABEL` binds a declared state to a verified exported unary numeric function; initial load and state changes update the result, traps and load failures display an error. Only pages that need WASM permit same-origin fetch and wasm-unsafe-eval in CSP. No arbitrary JS or eval. Static pages remain script-free. Density adds a compact layout option. Serve over HTTP(S), not file://. Automated Node tests use real WASM execution and a DOM test double; real browser and design inspection outstanding. WebGPU, server-side runtime, full language collections, self-hosting and PGO not implemented here.
+
+
+## Typed locals and incremental builds
+
+Rune 2 accepts `skell let upper as truth = code >= 65 and code <= 90`.
+Annotations must match the inferred number or truth type. Both frontends
+keep unannotated locals and reject implicit conversions. Rune 1 is unchanged.
+`examples/RuneLexer.skell` implements byte predicates for the bootstrap
+lexer. It expects integer bytes and does not yet tokenize a stream.
+
+An explicit LLVMCache reuses the complete IR when ordered live body keys
+and target mode match. The one-generation payload cap of 1 MiB includes
+both body entries and module output. Larger modules fall back to body
+reuse. Only incremental misses use caller-assisted lowering. This cache
+is for sequential in-process builds of verified modules, never disk storage.
+
+Compile benchmarks/incremental.cpp with native/compiler on the include
+path, C++17, MSVC /O2 /fp:strict /EHsc. On a Ryzen 5 3450U Windows x64
+against 12364f0, six runs per build in ABBA order (101 iterations per
+mode per run) gave medians of run medians of 1237.25 vs 101.25 us for
+unchanged warm IR and 1056 vs 1120.1 us without a cache. The uncached
+result was slower and variable even after restoring uncached scheduling.
+This measures 30 parsed recipes with four jobs and checks identical IR
+against serial emission. It excludes parsing, linking, disk and startup.
+
+Host code can call skell::runtime::map_unary(pool, out, in, kernel, grain)
+with a generated unary skell_batch_NAME. Output must be distinct from
+input. Small batches execute directly. This API is synchronous and unsuitable
+for audio callbacks. Language-level collection syntax remains open.
+
+Generated compute.js indexes outputs by state and recipe and calls WASM
+once per distinct calculation on each affected update. Test the generated
+SkellyCompute directory with tests/native/browser_compute.py DIR google-chrome.
+The browser check covers initial values. Node covers clicks and duplicate outputs.

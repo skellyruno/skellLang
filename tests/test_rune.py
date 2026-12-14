@@ -7,6 +7,15 @@ from skelllang.rune_ir import parse,optimize
 SOURCE=Path(__file__).resolve().parents[1].joinpath("examples/SkellRune.skell").read_text(encoding="utf-8")
 
 class RuneTests(unittest.TestCase):
+    def test_typed_locals(self):
+        source=Path(__file__).resolve().parents[1].joinpath("examples/RuneLexer.skell").read_text(encoding="utf-8")
+        self.assertEqual(parse(source),parse(source.replace(" as truth =", " =")))
+        for annotation in ("number","unknown"):
+            with self.assertRaises(SkellLangError):
+                parse(source.replace("upper as truth","upper as "+annotation))
+        with self.assertRaises(SkellLangError):
+            parse(source.replace("rune 2","rune 1"))
+
     def test_shared_ir_and_optimization(self):
         before=parse(SOURCE)
         after=optimize(before)

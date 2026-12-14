@@ -228,6 +228,7 @@ inline std::string bulk_llvm(const Function& f,bool uniform=false,View variant={
 // implementation bodies. Whole-module reachability and proof are recomputed.
 struct LLVMCache {
     std::map<std::string,std::string> bodies;
+    std::string module_key,module_ir;
     std::size_t hits=0,misses=0;
 };
 inline std::string body_key(const Function& f,bool optimize,bool exported){
@@ -280,35 +281,52 @@ good:
     const auto keep=reachable(m,m.exports,optimize);
     std::vector<std::string> emitted(m.functions.size()),keys(m.functions.size());
     std::vector<unsigned char> cached(m.functions.size(),0);
-    const auto one=[&](std::size_t i){
-        if(optimize&&!keep[i])return;
-        const bool exported=std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end();
-        if(cache){
-            keys[i]=body_key(m.functions[i],optimize,exported);
-            const auto& previous=cache->bodies;
-            const auto it=previous.find(keys[i]);
-            if(it!=previous.end()){emitted[i]=it->second;cached[i]=1;return;}
-        }
-        LLVMFunction f(m,m.functions[i],optimize);
-        emitted[i]=f.emit(exported);
-    };
+    // Resolve cache hits before scheduling. Only live misses need workers.
+    std::string module_key;
+    if(cache)module_key=x86_variants?"x":"p";
+    std::vector<std::size_t> work;
+    if(cache)work.reserve(m.functions.size());
     std::size_t nodes=0;
-    for(std::size_t i=0;i<m.functions.size();++i)if(keep[i]&&!jobs){
+    const auto exported=[&](std::size_t i){
+        return std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end();
+    };
+    for(std::size_t i=0;i<m.functions.size();++i)if(keep[i]){
         const auto& f=m.functions[i];
+        if(cache){
+            keys[i]=body_key(f,optimize,exported(i));
+            // Include order, linkage, modes and every live dependency.
+            module_key+=std::to_string(keys[i].size())+":"+keys[i];
+            const auto it=cache->bodies.find(keys[i]);
+            if(it!=cache->bodies.end()){emitted[i]=it->second;cached[i]=1;continue;}
+        }
+        if(cache)work.push_back(i);
         nodes+=f.returns.nodes.size();
         for(const auto& l:f.locals)nodes+=l.expr.nodes.size();
     }
-    if(!jobs)jobs=nodes>=512?std::min(4u,std::max(1u,std::thread::hardware_concurrency())):1;
-    jobs=std::max(1u,std::min(jobs,4u));
-    if(jobs==1){for(std::size_t i=0;i<m.functions.size();++i)one(i);}
-    else{
-        std::vector<std::future<void>> pending;
-        for(unsigned worker=0;worker<jobs;++worker)
-            pending.push_back(std::async(std::launch::async,[&,worker]{
-                for(std::size_t i=worker;i<m.functions.size();i+=jobs)one(i);
-            }));
-        for(auto& work:pending)work.get();
+    if(cache&&module_key==cache->module_key&&!cache->module_ir.empty()){
+        cache->hits=static_cast<std::size_t>(std::count(keep.begin(),keep.end(),true));
+        cache->misses=0;
+        return cache->module_ir;
     }
+    if(!jobs)jobs=nodes>=512?std::max(1u,std::thread::hardware_concurrency()):1;
+    const auto count=cache?work.size():m.functions.size();
+    jobs=std::min({jobs,4u,static_cast<unsigned>(count)});
+    const auto lower=[&](unsigned worker){
+        for(std::size_t k=worker;k<count;k+=jobs){
+            const auto i=cache?work[k]:k;
+            if(!keep[i])continue;
+            LLVMFunction f(m,m.functions[i],optimize);
+            emitted[i]=f.emit(exported(i));
+        }
+    };
+    std::vector<std::future<void>> pending;
+    // Retain the uncached parallel path. Incremental builds enlist the caller.
+    const unsigned first=cache||jobs==1?1u:0u;
+    for(unsigned worker=first;worker<jobs;++worker)
+        pending.push_back(std::async(std::launch::async,lower,worker));
+    if(first&&jobs)lower(0);
+    for(auto& task:pending)task.get();
+    std::size_t retained=0;
     if(cache){
         std::map<std::string,std::string> next;
         std::size_t bytes=0;cache->hits=cache->misses=0;
@@ -317,6 +335,7 @@ good:
             bytes+=keys[i].size()+emitted[i].size();
             if(bytes<=1048576)next.emplace(keys[i],emitted[i]);
         }
+        retained=bytes;
         cache->bodies.swap(next); // retain one generation, no disk or global cache
     }
     for(const auto& code:emitted)result+=code;
@@ -348,6 +367,14 @@ good:
                     }
                 }
             }
+        }
+    }
+    if(cache){
+        cache->module_key.clear();
+        cache->module_ir.clear();
+        if(retained+module_key.size()+result.size()<=1048576){
+            cache->module_ir=result;
+            cache->module_key=std::move(module_key);
         }
     }
     return result;
