@@ -138,6 +138,20 @@ struct LLVMFunction {
             line("store double "+value+", ptr "+ptr+", align 8");
             return llvm_number(0.);
         }
+        if(n.op==ExprOp::fold){
+            const auto count=arg(0);
+            (void)checked_integer(count,llvm_number(static_cast<double>(fold_limit)),true);
+            const auto initial=arg(1),start=block,header=label(),body=label(),exit=label();
+            const auto index_next="%v"+std::to_string(next++),value_next="%v"+std::to_string(next++);
+            line("br label %"+header);enter(header);
+            const auto index=instruction("phi double [ "+llvm_number(0.)+", %"+start+" ], [ "+index_next+", %"+body+" ]");
+            const auto value=instruction("phi double [ "+initial+", %"+start+" ], [ "+value_next+", %"+body+" ]");
+            const auto done=instruction("fcmp oge double "+index+", "+count);
+            line("br i1 "+done+", label %"+exit+", label %"+body);enter(body);
+            line(value_next+" = call double @sk_"+std::string(token(e,n))+"(double "+value+", double "+index+")");
+            line(index_next+" = fadd double "+index+", "+llvm_number(1.));
+            line("br label %"+header);enter(exit);return value;
+        }
         if(n.op==ExprOp::checked_count){
             const auto count=arg(0);
             const auto cap=decimal(token(e,n));

@@ -1,0 +1,29 @@
+skelly rune 2
+# Midpoint quadrature for pi; step and complete loop written in SkellLang.
+skell recipe midpoint with acc as number, i as number yields number
+skell let x = (i+.5)/1024
+skell return acc+4/(1+x*x)/1024
+skell end
+skell recipe integrate with count as number yields number
+skell return fold midpoint over count from 0
+skell end
+skell recipe accumulate with acc as number, i as number yields number
+skell return acc+i
+skell end
+skell recipe series with count as number, initial as number yields number
+skell return fold accumulate over count from initial
+skell end
+# Rosenbrock objective and automatic gradients.
+skell recipe rosen with x as number, y as number yields number
+skell let a = 1-x
+skell let b = y-x*x
+skell return a*a+100*b*b
+skell end
+skell reverse rosen_x from rosen by x
+skell reverse rosen_y from rosen by y
+reveal integrate
+reveal series
+reveal rosen
+reveal rosen_x
+reveal rosen_y
+awaken

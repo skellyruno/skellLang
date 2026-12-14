@@ -214,7 +214,39 @@ inline int tensor_checked_axis(Expression& e,int child,std::size_t extent){
     e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);++e.cost;
     return static_cast<int>(e.nodes.size()-1);
 }
+inline constexpr std::size_t fold_limit=1024;
 inline Expression parse_expression(View source,const Module& m,const Function& f){
+    if(prefix(source,"fold ")){
+        if(source.size()>512)throw std::runtime_error("fold source budget");
+        const auto over=source.find(" over ",5),from=source.find(" from ",5);
+        if(over==View::npos||from==View::npos||from<=over+6)
+            throw std::runtime_error("expected fold STEP over COUNT from INITIAL");
+        const auto name=source.substr(5,over-5);
+        const auto id=m.find(name);
+        if(!valid_name(name)||id==m.functions.size())throw std::runtime_error("unknown fold recipe");
+        const auto& step=m.functions[id];
+        if(step.inputs.size()!=2||step.inputs[0].type!=Kind::number||step.inputs[1].type!=Kind::number||step.result!=Kind::number)
+            throw std::runtime_error("fold requires number,number -> number recipe");
+        const auto count=source.substr(over+6,from-over-6),initial=source.substr(from+6);
+        // Keep operands ordinary scalar syntax. The step may itself invoke
+        // earlier verified recipes; its full expanded cost is charged.
+        const auto ordinary=[](View v){
+            return !prefix(v,"fold ")&&!prefix(v,"cell ")&&!prefix(v,"lookup ")&&!prefix(v,"length ");
+        };
+        if(!ordinary(count)||!ordinary(initial))throw std::runtime_error("fold operands require scalar expressions or locals");
+        Expression e;
+        const auto c=parse_expression(count,m,f),v=parse_expression(initial,m,f);
+        if(c.types.kinds[c.nodes.size()-1]!=Kind::number||v.types.kinds[v.nodes.size()-1]!=Kind::number)
+            throw std::runtime_error("fold count and initial value must be numeric");
+        const int a=append_expression(e,c),b=append_expression(e,v);
+        const auto cost=static_cast<std::uint64_t>(e.cost)+fold_limit*(static_cast<std::uint64_t>(step.cost)+4)+1;
+        if(cost>100000||e.nodes.size()>=64||e.source.size()+1+name.size()>512)
+            throw std::runtime_error("fold expanded work budget");
+        const auto offset=e.source.size()+1;e.source+=' ';e.source+=name;
+        ExprNode n{};n.op=ExprOp::fold;n.token={offset,name.size()};n.args[0]=a;n.args[1]=b;n.argc=2;
+        e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);e.cost=static_cast<std::uint32_t>(cost);
+        return e;
+    }
     if(prefix(source,"cell ")){
         if(source.size()>512)throw std::runtime_error("tensor expression length");
         const auto at=source.find(" at ",5);
@@ -750,7 +782,7 @@ inline Module parse_module(View source,Module m={}){
                     if(f.returns.nodes.empty())throw std::runtime_error("missing return");
                     if(imported){
                         const auto verify=[&](const Expression& e){
-                            for(const auto& n:e.nodes)if(n.op==ExprOp::call){
+                            for(const auto& n:e.nodes)if(n.op==ExprOp::call||n.op==ExprOp::fold){
                                 const auto id=m.find(token(e,n));
                                 if(id<imported&&std::find(visible.begin(),visible.end(),id)==visible.end())
                                     throw std::runtime_error("private dependency recipe");

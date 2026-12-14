@@ -1,14 +1,10 @@
 #include "../runtime/scientific.h"
 #include <chrono>
-#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <new>
 using namespace skell::math;
-static std::atomic<std::size_t> allocations{0};
-void* operator new(std::size_t n){++allocations;if(auto* p=std::malloc(n?n:1))return p;throw std::bad_alloc();}
-void operator delete(void* p) noexcept{std::free(p);}
-void operator delete(void* p,std::size_t) noexcept{std::free(p);}
+std::size_t scientific_allocation_count() noexcept;
 int main(){
     if(dot({1e16,1.,-1e16},{1.,1.,1.})!=1.)return 1;
     const auto stat=statistics({1,2,3,4,5});
@@ -24,8 +20,8 @@ int main(){
         std::vector<Complex> data(n);
         for(std::size_t i=0;i<n;++i)data[i]={std::sin(static_cast<double>(i)*.31),std::cos(static_cast<double>(i)*.17)};
         const auto original=data;
-        const auto before=allocations.load();
-        if(!plan.execute(data)||allocations!=before)return 6;
+        const auto before=scientific_allocation_count();
+        if(!plan.execute(data)||scientific_allocation_count()!=before)return 6;
         for(std::size_t k=0;k<n;++k){
             Complex ref{};
             for(std::size_t j=0;j<n;++j){
@@ -34,7 +30,7 @@ int main(){
             }
             if(std::abs(data[k]-ref)>1e-9)return 7;
         }
-        if(!plan.execute(data,true)||allocations!=before)return 8;
+        if(!plan.execute(data,true)||scientific_allocation_count()!=before)return 8;
         for(std::size_t i=0;i<n;++i)if(std::abs(data[i]-original[i])>1e-11)return 9;
         data[0]={std::numeric_limits<double>::infinity(),0};
         if(plan.execute(data)||!std::isinf(data[0].real()))return 10;

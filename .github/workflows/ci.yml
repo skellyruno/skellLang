@@ -69,6 +69,8 @@ jobs:
         run: cmake --build build-frontend --config Release
       - name: Test standalone native frontend
         run: ctest --test-dir build-frontend -C Release --output-on-failure --no-tests=error
+      - name: Report scientific challenge measurements
+        run: ctest --test-dir build-frontend -C Release -R 'NativeScientific' -V --no-tests=error
       - name: Windows standalone compiler artifact
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
@@ -94,6 +96,7 @@ jobs:
           python tests/native/check_lookup.py build-frontend/skell
           python tests/native/check_owned_collection.py build-frontend/skell
           python tests/native/check_science.py build-frontend/skell
+          python tests/native/check_challenges.py build-frontend/skell
       - name: Compare SkellLang scanner and linked collections with native references
         if: runner.os == 'Linux'
         run: |
@@ -195,6 +198,7 @@ jobs:
           node tests/native/check_lookup.mjs build-frontend/skell
           node tests/native/check_owned_collection.mjs build-frontend/skell
           node tests/native/check_science.mjs build-frontend/skell
+          node tests/native/check_challenges.mjs build-frontend/skell
           if build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm; then exit 1; fi
       - name: Compile and execute JavaScript backend
         run: |

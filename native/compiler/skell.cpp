@@ -101,7 +101,7 @@ void inspect(const skell::Module& m){
                  <<",\"slots\":"<<f.locals.size()<<",\"calls\":[";
         std::set<std::string> calls;
         const auto visit=[&](const skell::Expression& e){
-            for(const auto& n:e.nodes)if(n.op==skell::ExprOp::call)calls.emplace(skell::token(e,n));
+            for(const auto& n:e.nodes)if(n.op==skell::ExprOp::call||n.op==skell::ExprOp::fold)calls.emplace(skell::token(e,n));
         };
         for(const auto& local:f.locals)visit(local.expr);
         visit(f.returns);

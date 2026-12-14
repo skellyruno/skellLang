@@ -85,3 +85,7 @@ Exact-head CI 7/7: https://github.com/skellyruno/skellLang/actions/runs/49248937
 ## Follow-up after 863e3f5
 
 Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/49267121595. Native scientific smoke and LLVM/WASM polynomial differentiation passed. Python million-value medians 397.300934/0.920672 ms (431.534x against tested Python reference; output reuse slower at 2.011742 ms). New revision adds fixed rank 2–4 tensor syntax with checked axes, bounded reverse-mode scalar partial derivatives, and persistent multicore tiled matrix multiplication plus parity and benchmark coverage. New exact-head CI pending. No general tensor heap, physical GPU acceleration, foreign imports, complete self-hosting, or universal performance claim. Main and plugin pins unchanged.
+
+## Follow-up after e88fce6
+
+Previous CI 5/7: https://github.com/skellyruno/skellLang/actions/runs/49268700992. Windows scientific smoke passed; Linux native/web builds failed on GCC inlined allocation instrumentation diagnostic. New revision separates replacement allocation functions into a translation unit, adds actual source-level bounded fold loops in LLVM/WASM, Rosenbrock objective and reverse-gradient tests with independent Python optimizer, native host sparse CSR/PCG Poisson challenge, permanent challenge curriculum. Exact-head CI pending. No official NAS score or language-wide speed claim. General loops, heap tensor ABI, source sparse solver, full self-hosting remain open. Main unchanged.

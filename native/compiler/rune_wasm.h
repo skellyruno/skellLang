@@ -37,7 +37,7 @@ inline Constant constant(const Expression& e,int i){
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
     if(n.op==ExprOp::literal)return {Kind::number,decimal(token(e,n)),false};
     if(n.op==ExprOp::truth)return {Kind::truth,0,token(e,n)=="true"};
-    if(n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup||n.op==ExprOp::checked_count||n.op==ExprOp::heap_alloc||n.op==ExprOp::heap_store||n.op==ExprOp::heap_length||n.op==ExprOp::heap_resize||n.op==ExprOp::heap_move||n.op==ExprOp::heap_release||n.op==ExprOp::heap_text_alloc||n.op==ExprOp::heap_text_move||n.op==ExprOp::heap_borrow||n.op==ExprOp::heap_text_borrow||n.op==ExprOp::heap_endborrow||n.op==ExprOp::heap_borrow_mut||n.op==ExprOp::heap_text_borrow_mut)return {};
+    if(n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup||n.op==ExprOp::checked_count||n.op==ExprOp::heap_alloc||n.op==ExprOp::heap_store||n.op==ExprOp::heap_length||n.op==ExprOp::heap_resize||n.op==ExprOp::heap_move||n.op==ExprOp::heap_release||n.op==ExprOp::heap_text_alloc||n.op==ExprOp::heap_text_move||n.op==ExprOp::heap_borrow||n.op==ExprOp::heap_text_borrow||n.op==ExprOp::heap_endborrow||n.op==ExprOp::heap_borrow_mut||n.op==ExprOp::heap_text_borrow_mut||n.op==ExprOp::fold)return {};
     const auto a=constant(e,n.args[0]);
     if(a.kind==Kind::invalid)return {};
     if(n.op==ExprOp::positive)return a;
@@ -79,7 +79,7 @@ inline void mark_calls(const Module& m,const Expression& e,int index,std::vector
     const auto& n=e.nodes[static_cast<std::size_t>(index)];
     const int selected=selected_child(e,n);
     if(selected>=0){mark_calls(m,e,n.args[selected],keep);return;}
-    if(n.op==ExprOp::call){
+    if(n.op==ExprOp::call||n.op==ExprOp::fold){
         const auto target=m.find(token(e,n));
         if(target<m.functions.size())keep[target]=true;
     }
@@ -117,6 +117,27 @@ inline void emit_expr(Bytes& b,const std::vector<std::size_t>& indices,const Mod
     case ExprOp::heap_text_alloc:case ExprOp::heap_text_move:case ExprOp::heap_borrow:case ExprOp::heap_text_borrow:case ExprOp::heap_endborrow:case ExprOp::heap_borrow_mut:case ExprOp::heap_text_borrow_mut:
     case ExprOp::heap_length:case ExprOp::heap_resize:case ExprOp::heap_move:case ExprOp::heap_release:
     case ExprOp::heap_alloc:case ExprOp::heap_store:throw std::runtime_error("heap collections require native LLVM output");
+    case ExprOp::fold:{
+        // Three dedicated f64 scratch locals follow the lookup scratch.
+        // Source operands cannot recursively contain a fold; a called
+        // recipe has its own separate frame.
+        const auto count=f.inputs.size()+f.locals.size()+1,index=count+1,acc=count+2;
+        arg(0);byte(b,0x21);uleb(b,count);
+        get(b,count);f64(b,0.);byte(b,0x66);
+        get(b,count);f64(b,static_cast<double>(fold_limit));byte(b,0x65);byte(b,0x71);
+        get(b,count);get(b,count);byte(b,0x9d);byte(b,0x61);byte(b,0x71);
+        append(b,Bytes{0x04,0x40,0x05,0,0x0b});
+        arg(1);byte(b,0x21);uleb(b,acc);
+        f64(b,0.);byte(b,0x21);uleb(b,index);
+        append(b,Bytes{0x02,0x40,0x03,0x40});
+        get(b,index);get(b,count);byte(b,0x66);append(b,Bytes{0x0d,1});
+        get(b,acc);get(b,index);
+        const auto target=indices.at(m.find(token(e,n)));
+        if(!target)throw std::logic_error("missing fold target");
+        call(b,target);byte(b,0x21);uleb(b,acc);
+        get(b,index);f64(b,1.);byte(b,0xa0);byte(b,0x21);uleb(b,index);
+        append(b,Bytes{0x0c,0,0x0b,0x0b});get(b,acc);return;
+    }
     case ExprOp::checked_count:{
         const auto scratch=f.inputs.size()+f.locals.size();
         arg(0);byte(b,0x21);uleb(b,scratch);
@@ -341,11 +362,16 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
             for(const auto& n:e.nodes)if(n.op==ExprOp::lookup||n.op==ExprOp::checked_count)return true;
             return false;
         };
-        bool scratch=has_lookup(f.returns);
-        for(const auto& l:f.locals)if(has_lookup(l.expr))scratch=true;
-        uleb(body,f.locals.size()+(scratch?1u:0u));
+        const auto has_fold=[](const Expression& e){
+            for(const auto& n:e.nodes)if(n.op==ExprOp::fold)return true;
+            return false;
+        };
+        bool scratch=has_lookup(f.returns),fold=has_fold(f.returns);
+        for(const auto& l:f.locals){if(has_lookup(l.expr))scratch=true;if(has_fold(l.expr))fold=true;}
+        const unsigned scratch_count=fold?4u:scratch?1u:0u;
+        uleb(body,f.locals.size()+(scratch_count?1u:0u));
         for(const auto& l:f.locals){byte(body,1);byte(body,type(l.symbol.type));}
-        if(scratch){byte(body,1);byte(body,0x7c);}
+        if(scratch_count){uleb(body,scratch_count);byte(body,0x7c);}
         // Only exported functions can receive unchecked values from the host.
         if(!optimize||std::find(roots.begin(),roots.end(),fi)!=roots.end()){
             for(std::size_t i=0;i<f.inputs.size();++i){
