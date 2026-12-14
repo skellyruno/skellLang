@@ -13,6 +13,8 @@ OPS = {"add": "fadd", "sub": "fsub", "mul": "fmul", "div": "fdiv"}
 
 def emit(module):
     verify(module)
+    from .rune_flash import fuse
+    functions={f.name:f for f in module.functions}
     lines = ["; SkellLang ordered binary64 LLVM IR",
              "declare double @llvm.fabs.f64(double)", ""]
     for f in module.functions:
@@ -54,4 +56,31 @@ def emit(module):
             scope[key] = expr(value)
         result = expr(f.returns)
         lines.extend(["  ret double " + result, "}", ""])
+
+        if f.name not in module.exports or not f.inputs:
+            continue
+        # Same ordered IEEE arithmetic, contiguous bulk ABI. No noalias
+        # promise: the optimizer must prove independence or version the loop.
+        candidate=fuse(f,functions) or f
+        arity=len(f.inputs)
+        bulk_params=", ".join(["i64 %count","ptr %out"]+
+                              ["ptr %in"+str(i) for i in range(arity)])
+        lines.extend(["define void @skell_batch_"+f.name+"("+bulk_params+") {",
+                      "entry:", "  %empty = icmp sle i64 %count, 0",
+                      "  br i1 %empty, label %exit, label %loop",
+                      "loop:", "  %i = phi i64 [ 0, %entry ], [ %next, %loop ]"])
+        counter=0
+        scope={}
+        for i,(key,_) in enumerate(f.inputs):
+            ptr=instruction("getelementptr double, ptr %in"+str(i)+", i64 %i")
+            scope[key]=instruction("load double, ptr "+ptr+", align 8")
+        for key,value in candidate.locals:
+            scope[key]=expr(value)
+        result=expr(candidate.returns)
+        dst=instruction("getelementptr double, ptr %out, i64 %i")
+        lines.extend(["  store double "+result+", ptr "+dst+", align 8",
+                      "  %next = add i64 %i, 1",
+                      "  %done = icmp eq i64 %next, %count",
+                      "  br i1 %done, label %exit, label %loop",
+                      "exit:", "  ret void", "}", ""])
     return "\n".join(lines)

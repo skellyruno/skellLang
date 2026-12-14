@@ -54,3 +54,33 @@ class LLVMTests(unittest.TestCase):
                 self.assertEqual(struct.pack("d", f(a,b,c)), struct.pack("d", a+(b-a)*c))
             for a,b,c in ((-0.,-0.,1.),(-0.,0.,-0.),(0.,-0.,1.)):
                 self.assertEqual(struct.pack("d", f(a,b,c)), struct.pack("d", a+(b-a)*c))
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("clang"),
+                         "native execution requires Linux Clang")
+    def test_native_bulk(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ir,binary=Path(folder)/"bulk.ll",Path(folder)/"bulk.so"
+            ir.write_bytes(compile_rune(SOURCE,"kernel-llvm-f64"))
+            subprocess.run(["clang","-O3","-shared","-fPIC",str(ir),"-o",str(binary)],
+                           check=True,capture_output=True,timeout=60)
+            dll=ctypes.CDLL(str(binary))
+            f=dll.skell_batch_advance
+            f.argtypes=[ctypes.c_int64]+[ctypes.POINTER(ctypes.c_double)]*4
+            f.restype=None
+            for n in (0,1,2,3,15,16,17,8191,8192):
+                arr=ctypes.c_double*max(n,1)
+                a=arr(*[(i-7)/32 for i in range(n)])
+                b=arr(*[(i%77-38)/32 for i in range(n)])
+                c=arr(*[1/60 for i in range(n)])
+                out=arr()
+                if n:a[0]=b[0]=-0.;c[0]=1.
+                f(n,out,a,b,c)
+                for i in range(n):
+                    self.assertEqual(struct.pack("d",out[i]),struct.pack("d",a[i]+(b[i]-a[i])*c[i]))
+                # Exact in-place alias is defined by the sequential loop.
+                expected=[a[i]+(b[i]-a[i])*c[i] for i in range(n)]
+                f(n,a,a,b,c)
+                for i in range(n):
+                    self.assertEqual(struct.pack("d",a[i]),struct.pack("d",expected[i]))
+            f(0,None,None,None,None)
+            f(-1,None,None,None,None)

@@ -4,6 +4,7 @@ import ast
 from dataclasses import dataclass, asdict, replace
 import json
 import math
+import struct
 import re
 from . import SkellLangError
 from .codex import NUMBER, symbol
@@ -272,7 +273,44 @@ def optimize(module):
             kept.append((k,e))
             collect(e)
         optimized.append(replace(f,locals=tuple(reversed(kept)),returns=result))
-    return Module(tuple(optimized),module.exports)
+    return eliminate_duplicate_expressions(Module(tuple(optimized),module.exports))
+
+
+def eliminate_duplicate_expressions(module):
+    """Reuse already-evaluated pure numeric expressions across eager locals.
+
+    Never move computations across branches or discard their first evaluation.
+    Exact floating-point literal bits distinguish signed zeros.
+    """
+    pure=frozenset(("const","local","add","sub","mul","div","neg","abs","root"))
+    result=[]
+    for f in module.functions:
+        known={}
+        aliases={}
+        def key(e):
+            if e.kind!="number" or e.op not in pure:return None
+            if e.op=="const":return ("const",struct.pack(">d",e.value))
+            if e.op=="local":return ("local",e.value)
+            children=tuple(key(a) for a in e.args)
+            return None if any(k is None for k in children) else (e.op,children)
+        def reuse(e):
+            if e.op=="local" and e.value in aliases:return aliases[e.value]
+            if e.args:e=replace(e,args=tuple(reuse(a) for a in e.args))
+            k=key(e)
+            return known.get(k,e) if k is not None else e
+        kept=[]
+        for name,e in f.locals:
+            e=reuse(e)
+            if e.op=="local":
+                aliases[name]=e
+                continue
+            kept.append((name,e))
+            k=key(e)
+            if k is not None and e.op!="const":
+                known[k]=Expr("local",e.kind,value=name)
+        result.append(replace(f,locals=tuple(kept),returns=reuse(f.returns)))
+    return Module(tuple(result),module.exports)
+
 
 def manifest(module):
     return json.dumps({"schema":"skelly-rune-ir-1",**asdict(module)},sort_keys=True,indent=2,allow_nan=False)+"\n"

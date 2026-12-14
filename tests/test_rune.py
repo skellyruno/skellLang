@@ -87,3 +87,35 @@ awaken
         self.assertEqual(m.functions[0].returns.value,20.0)
         self.assertEqual([k for k,_ in m.functions[0].locals],["invalid"])
         self.assertEqual(optimize(m),m)
+
+    def test_shared_exact_common_subexpression(self):
+        source="""skelly rune 2
+skell recipe repeated with x as number, y as number yields number
+    skell let a = x * y
+    skell let b = x * y
+    skell let c = x * 0
+    skell let d = x * -0
+    skell return a + b + c + d
+skell end
+reveal repeated
+awaken
+"""
+        from skelllang.rune_ir import verify
+        raw=verify(parse(source))
+        opt=verify(optimize(raw))
+        self.assertEqual([k for k,_ in opt.functions[0].locals],["a","c","d"])
+        self.assertEqual(opt,optimize(opt))
+        self.assertLess(len(compile_rune(source)),len(compile_rune(source,optimize=False)))
+
+    def test_first_trap_preserved(self):
+        source="""skelly rune 2
+skell recipe repeated with x as number yields number
+    skell let a = 1 / x
+    skell let b = 1 / x
+    skell return 7
+skell end
+reveal repeated
+awaken
+"""
+        opt=optimize(parse(source))
+        self.assertEqual([(k,e.op) for k,e in opt.functions[0].locals],[("a","div")])
