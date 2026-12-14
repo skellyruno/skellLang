@@ -19,6 +19,7 @@ struct LLVMFunction {
     const Module& module;
     const Function& function;
     bool optimize;
+    RangeProof ranges;
     bool proven=false;
     std::string code;
     std::vector<std::string> locals;
@@ -28,7 +29,7 @@ struct LLVMFunction {
     unsigned next=0,labels=0;
     std::string block="entry",active_owner;
 
-    LLVMFunction(const Module& m,const Function& f,bool opt):module(m),function(f),optimize(opt){}
+    LLVMFunction(const Module& m,const Function& f,bool opt):module(m),function(f),optimize(opt),ranges(f,opt){}
     void line(const std::string& s){code+="  "+s+"\n";}
     std::string instruction(const std::string& rhs){
         const auto name="%v"+std::to_string(next++);
@@ -54,9 +55,9 @@ struct LLVMFunction {
         // Conversion is dominated by a proven nonnegative integral range.
         return instruction("fptoui double "+value+" to i64");
     }
-    std::string heap_address(View name,const std::string& index){
+    std::string heap_address(View name,const std::string& index,const ExprNode& node){
         const auto& owner=heap.at(std::string(name));
-        const auto offset=checked_integer(index,owner.length,false);
+        const auto offset=ranges.bounds.count(&node)?instruction("fptoui double "+index+" to i64"):checked_integer(index,owner.length,false);
         return instruction("getelementptr double, ptr "+owner.pointer+", i64 "+offset);
     }
     Owner allocate_owner(const std::string& count){
@@ -68,6 +69,7 @@ struct LLVMFunction {
         return {ptr,count,bytes};
     }
     void release_owner(const Owner& owner){
+        if(owner.bytes.empty())return; // fixed stack storage
         line("call void @skell_heap_free(ptr "+owner.pointer+", i64 "+owner.bytes+")");
     }
     std::string expr(const Expression& e,int i){
@@ -90,7 +92,14 @@ struct LLVMFunction {
         if(n.op==ExprOp::positive)return arg(0);
         if(is_alloc_op(n.op)){
             const auto count=arg(0),name=std::string(token(e,n));
-            heap.emplace(name,allocate_owner(count));allocations.push_back(name);
+            const auto fixed=ranges.stack_cells.find(&n);
+            if(fixed!=ranges.stack_cells.end()){
+                const auto type="["+std::to_string(fixed->second)+" x double]";
+                const auto ptr=instruction("alloca "+type+", align 8");
+                line("store "+type+" zeroinitializer, ptr "+ptr+", align 8");
+                heap.emplace(name,Owner{ptr,count,{}});
+            }else heap.emplace(name,allocate_owner(count));
+            allocations.push_back(name);
             return count;
         }
         if(n.op==ExprOp::heap_length)return heap.at(std::string(token(e,n))).length;
@@ -132,7 +141,7 @@ struct LLVMFunction {
         }
         if(n.op==ExprOp::heap_store){
             const auto index=arg(0);
-            const auto ptr=heap_address(token(e,n),index);
+            const auto ptr=heap_address(token(e,n),index,n);
             const auto value=arg(1);
             if(heap_text(function,token(e,n))){
                 const auto scalar=checked_integer(value,llvm_number(1114111.),true);
@@ -190,6 +199,7 @@ struct LLVMFunction {
             line("br label %"+header);enter(exit);return value;
         }
         if(n.op==ExprOp::checked_count){
+            if(ranges.bounds.count(&n))return arg(0);
             const auto count=arg(0);
             const auto cap=decimal(token(e,n));
             const auto lower=instruction("fcmp oge double "+count+", "+llvm_number(0.));
@@ -206,7 +216,7 @@ struct LLVMFunction {
         if(n.op==ExprOp::lookup){
             if(has_heap(function,token(e,n))){
                 const auto index=arg(0);
-                return instruction("load double, ptr "+heap_address(token(e,n),index)+", align 8");
+                return instruction("load double, ptr "+heap_address(token(e,n),index,n)+", align 8");
             }
             const auto slots=numeric_slots(function,token(e,n));
             if(slots.empty()&&!has_length(function,token(e,n)))throw std::logic_error("missing lookup slots");
@@ -274,7 +284,10 @@ struct LLVMFunction {
         case ExprOp::div:op="fdiv";break;
         default:break;
         }
-        if(!op.empty())return finite(instruction(op+" double "+a+", "+b));
+        if(!op.empty()){
+            const auto result=instruction(op+" double "+a+", "+b);
+            return ranges.finite.count(&n)?result:finite(result);
+        }
         const auto operand=e.types.kinds[n.args[0]];
         switch(n.op){
         case ExprOp::eq:op=operand==Kind::truth?"icmp eq i32":"fcmp oeq double";break;

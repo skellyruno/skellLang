@@ -91,6 +91,7 @@ skell::Module link_sources(const std::string& root,int count,char** paths){
 }
 // Verified identifiers and fixed type names are ASCII JSON-safe.
 void inspect(const skell::Module& m){
+    std::vector<skell::WasmFrame> frames(m.functions.size());
     std::cout<<"{\"version\":1,\"recipes\":[";
     for(std::size_t i=0;i<m.functions.size();++i){
         const auto& f=m.functions[i];
@@ -111,7 +112,24 @@ void inspect(const skell::Module& m){
             first=false;
             std::cout<<'"'<<name<<'"';
         }
-        std::cout<<"]}";
+        const skell::RangeProof proof(f);
+        bool supported=true;
+        for(const auto& l:f.locals){
+            const auto op=l.expr.nodes.back().op;
+            if(op==skell::ExprOp::heap_text_alloc||
+               op==skell::ExprOp::heap_scan)supported=false;
+        }
+        std::cout<<"],\"proof\":{\"induction_variables\":"<<proof.inductions
+                 <<",\"bounds_proven\":"<<proof.bounds.size()
+                 <<",\"bounds_retained\":"<<(proof.guards-proof.bounds.size())
+                 <<",\"finite_proven\":"<<proof.finite.size()
+                 <<",\"native_stack_buffers\":"<<proof.stack_cells.size()
+                 <<",\"wasm_local_reuse_bytes\":";
+        try{
+            frames[i]=skell::plan_frame(m,f,frames,true);
+            if(supported)std::cout<<frames[i].reused;else std::cout<<"null";
+        }catch(const std::runtime_error&){std::cout<<"null";}
+        std::cout<<"}}";
     }
     std::cout<<"]}\n";
 }

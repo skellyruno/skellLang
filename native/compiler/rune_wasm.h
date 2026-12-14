@@ -1,5 +1,5 @@
 #pragma once
-#include "rune_module.h"
+#include "rune_ranges.h"
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -22,13 +22,6 @@ inline void f64(Bytes& b,double x){
     static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559,"binary64 required");
     std::uint64_t bits=0;std::memcpy(&bits,&x,8);byte(b,0x44);
     for(unsigned i=0;i<8;++i)byte(b,static_cast<unsigned>(bits>>(i*8)));
-}
-inline double decimal(View v){
-    // Locale-independent conversion of the grammar's bounded decimal.
-    std::istringstream in{std::string(v)};in.imbue(std::locale::classic());
-    double x=0;in>>x;
-    if(!in||!in.eof()||!std::isfinite(x))throw std::runtime_error("invalid decimal");
-    return x;
 }
 // Fold only finite constant expressions. Invalid arithmetic remains in
 // the program so eager traps and lazy short-circuit semantics are preserved.
@@ -102,9 +95,9 @@ inline std::vector<bool> reachable(const Module& m,const std::vector<std::size_t
 // reuse the same space; every allocation clears its logical range.
 struct WasmFrame {
     std::vector<std::size_t> offsets;
-    std::size_t end=0;
+    std::size_t end=0,reused=0;
 };
-inline WasmFrame plan_frame(const Module& m,const Function& f,const std::vector<WasmFrame>& frames){
+inline WasmFrame plan_frame(const Module& m,const Function& f,const std::vector<WasmFrame>& frames,bool optimize){
     WasmFrame frame;
     const auto visit=[&](const Expression& e){
         for(const auto& n:e.nodes)if(n.op==ExprOp::call||n.op==ExprOp::fold){
@@ -116,6 +109,29 @@ inline WasmFrame plan_frame(const Module& m,const Function& f,const std::vector<
     visit(f.returns);
     if(!uses_heap(f))return frame;
     frame.offsets.resize(f.inputs.size()+f.locals.size());
+    // All allocations dominate their uses and are outside blocks. A
+    // lexical last use is sufficient because no back edge can cross a birth.
+    std::vector<std::size_t> root(frame.offsets.size()),last(frame.offsets.size());
+    std::set<std::size_t> resized;
+    const auto base=f.inputs.size();
+    for(std::size_t j=0;j<=f.locals.size();++j){
+        const auto& e=j==f.locals.size()?f.returns:f.locals[j].expr;
+        for(const auto& n:e.nodes){
+            if(n.op==ExprOp::heap_alloc){
+                root[base+j]=base+j;last[base+j]=j;
+            }else if(is_move_op(n.op)||is_borrow_op(n.op)||n.op==ExprOp::heap_store||
+                     n.op==ExprOp::heap_length||n.op==ExprOp::lookup||
+                     n.op==ExprOp::heap_release||n.op==ExprOp::heap_resize||n.op==ExprOp::heap_endborrow){
+                if(!has_heap(f,token(e,n)))continue;
+                const auto owner=root.at(length_slot(f,token(e,n)));
+                last.at(owner)=j;
+                if(n.op==ExprOp::heap_resize)resized.insert(owner);
+                if(is_move_op(n.op)||is_borrow_op(n.op))root.at(base+j)=owner;
+            }
+        }
+    }
+    struct Region {std::size_t start,bytes,until;};
+    std::vector<Region> regions;
     for(std::size_t j=0;j<f.locals.size();++j){
         const auto& e=f.locals[j].expr;
         const auto& n=e.nodes.back();
@@ -123,11 +139,21 @@ inline WasmFrame plan_frame(const Module& m,const Function& f,const std::vector<
         if(n.op==ExprOp::heap_alloc){
             std::size_t capacity=1048576;
             const auto& size=e.nodes[static_cast<std::size_t>(n.args[0])];
-            if(size.op==ExprOp::literal){
+            if(size.op==ExprOp::literal&&!resized.count(base+j)){
                 const auto v=decimal(token(e,size));
                 if(v>=0&&v<=1048576&&v==std::floor(v))capacity=static_cast<std::size_t>(v);
             }
-            offset=frame.end;frame.end+=capacity*8;
+            const auto bytes=capacity*8;
+            auto best=regions.end();
+            if(optimize)for(auto it=regions.begin();it!=regions.end();++it){
+                if(it->until<j&&it->bytes>=bytes&&(best==regions.end()||it->bytes<best->bytes))best=it;
+            }
+            if(best!=regions.end()){
+                offset=best->start;best->until=last[base+j];frame.reused+=bytes;
+            }else{
+                offset=frame.end;frame.end+=bytes;
+                regions.push_back({offset,bytes,last[base+j]});
+            }
             if(frame.end>67108864)throw std::runtime_error("WASM live heap exceeds 64 MiB");
         }else if(is_move_op(n.op)||is_borrow_op(n.op)){
             offset=frame.offsets.at(length_slot(f,token(e,n)));
@@ -142,22 +168,24 @@ inline void wasm_natural(Bytes& b,std::size_t slot){
     get(b,slot);f64(b,0.);byte(b,0x66);
     get(b,slot);get(b,slot);append(b,Bytes{0x9d,0x61,0x71});wasm_check(b);
 }
-inline void wasm_address(Bytes& b,const Function& f,const WasmFrame& frame,View name){
+inline void wasm_address(Bytes& b,const Function& f,const WasmFrame& frame,View name,bool safe){
     const auto slot=length_slot(f,name),scratch=f.inputs.size()+f.locals.size();
-    byte(b,0x21);uleb(b,scratch);
-    get(b,scratch);get(b,slot);byte(b,0x63);wasm_check(b);
-    wasm_natural(b,scratch);
-    get(b,scratch);append(b,Bytes{0xab,0x41,3,0x74}); // trunc_u, shift by 3
-    f64(b,static_cast<double>(frame.offsets.at(slot)));append(b,Bytes{0xab,0x6a});
+    if(!safe){
+        byte(b,0x21);uleb(b,scratch);
+        get(b,scratch);get(b,slot);byte(b,0x63);wasm_check(b);
+        wasm_natural(b,scratch);get(b,scratch);
+    }
+    append(b,Bytes{0xab,0x41,3,0x74}); // trunc_u, shift by 3
+    if(frame.offsets.at(slot)){f64(b,static_cast<double>(frame.offsets.at(slot)));append(b,Bytes{0xab,0x6a});}
 }
-inline void emit_expr(Bytes& b,const WasmFrame& frame,const std::vector<std::size_t>& indices,const Module& m,const Function& f,const Expression& e,int i,bool optimize){
+inline void emit_expr(Bytes& b,const RangeProof& proof,const WasmFrame& frame,const std::vector<std::size_t>& indices,const Module& m,const Function& f,const Expression& e,int i,bool optimize){
     if(optimize){
         const auto c=constant(e,i);
         if(c.kind==Kind::number){f64(b,c.number);return;}
         if(c.kind==Kind::truth){byte(b,0x41);byte(b,c.truth?1:0);return;}
     }
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
-    const auto arg=[&](int j){emit_expr(b,frame,indices,m,f,e,n.args[j],optimize);};
+    const auto arg=[&](int j){emit_expr(b,proof,frame,indices,m,f,e,n.args[j],optimize);};
     if(optimize){
         const int selected=selected_child(e,n);
         if(selected>=0){arg(selected);return;}
@@ -178,14 +206,27 @@ inline void emit_expr(Bytes& b,const WasmFrame& frame,const std::vector<std::siz
         get(b,scratch);return;
     }
     case ExprOp::heap_store:
-        arg(0);wasm_address(b,f,frame,token(e,n));arg(1);
+        arg(0);wasm_address(b,f,frame,token(e,n),proof.bounds.count(&n)!=0);arg(1);
         append(b,Bytes{0x39,3,0});f64(b,0.);return;
     case ExprOp::heap_length:case ExprOp::heap_move:case ExprOp::heap_borrow:case ExprOp::heap_borrow_mut:
         get(b,length_slot(f,token(e,n)));return;
     case ExprOp::heap_endborrow:case ExprOp::heap_release:f64(b,0.);return;
     case ExprOp::heap_scan:case ExprOp::heap_text_alloc:case ExprOp::heap_text_move:
-    case ExprOp::heap_text_borrow:case ExprOp::heap_text_borrow_mut:case ExprOp::heap_resize:
-        throw std::runtime_error("heap text, resize and scan require native LLVM output");
+    case ExprOp::heap_text_borrow:case ExprOp::heap_text_borrow_mut:
+        throw std::runtime_error("heap text and scan require native LLVM output");
+    case ExprOp::heap_resize:{
+        const auto slot=length_slot(f,token(e,n)),scratch=f.inputs.size()+f.locals.size();
+        arg(0);byte(b,0x21);uleb(b,scratch);
+        get(b,scratch);f64(b,1048576.);byte(b,0x65);wasm_check(b);
+        wasm_natural(b,scratch);
+        // Storage is reserved for the entire lifetime. On growth clear
+        // the exposed suffix, even when re-growing a previously shrunk view.
+        get(b,slot);get(b,scratch);append(b,Bytes{0x63,0x04,0x40});
+        get(b,slot);wasm_address(b,f,frame,token(e,n),true);
+        append(b,Bytes{0x41,0});
+        get(b,scratch);get(b,slot);append(b,Bytes{0xa1,0xab,0x41,3,0x74,0xfc,11,0,0x0b});
+        get(b,scratch);byte(b,0x22);uleb(b,slot);return;
+    }
     case ExprOp::fold:{
         // Three dedicated f64 scratch locals follow the lookup scratch.
         // Source operands cannot recursively contain a fold; a called
@@ -210,6 +251,7 @@ inline void emit_expr(Bytes& b,const WasmFrame& frame,const std::vector<std::siz
         append(b,Bytes{0x0c,0,0x0b,0x0b});get(b,acc);return;
     }
     case ExprOp::checked_count:{
+        if(proof.bounds.count(&n)){arg(0);return;}
         const auto scratch=f.inputs.size()+f.locals.size();
         arg(0);byte(b,0x21);uleb(b,scratch);
         get(b,scratch);f64(b,0.);byte(b,0x66); // >= 0
@@ -221,7 +263,7 @@ inline void emit_expr(Bytes& b,const WasmFrame& frame,const std::vector<std::siz
     }
     case ExprOp::lookup:{
         if(has_heap(f,token(e,n))){
-            arg(0);wasm_address(b,f,frame,token(e,n));append(b,Bytes{0x2b,3,0});return;
+            arg(0);wasm_address(b,f,frame,token(e,n),proof.bounds.count(&n)!=0);append(b,Bytes{0x2b,3,0});return;
         }
         const auto slots=numeric_slots(f,token(e,n));
         if(slots.empty()&&!has_length(f,token(e,n)))throw std::logic_error("missing lookup slots");
@@ -280,7 +322,7 @@ inline void emit_expr(Bytes& b,const WasmFrame& frame,const std::vector<std::siz
     case ExprOp::le:op=0x65;break;case ExprOp::ge:op=0x66;break;
     default:throw std::runtime_error("unknown typed operation");
     }
-    byte(b,op);if(checked)call(b,0);
+    byte(b,op);if(checked&&!proof.finite.count(&n))call(b,0);
 }
 inline void wasm_name(Bytes& out,View name){
     uleb(out,name.size());
@@ -391,7 +433,7 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
     if(uses_heap(m)){
         if(batch)throw std::runtime_error("owned batch memory cannot contain heap recipes");
         for(std::size_t i=0;i<keep.size();++i)if(keep[i]){
-            frames[i]=plan_frame(m,m.functions[i],frames);
+            frames[i]=plan_frame(m,m.functions[i],frames,optimize);
             arena=std::max(arena,frames[i].end);
         }
         arena=std::max<std::size_t>(arena,1);
@@ -460,6 +502,7 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
         uleb(body,f.locals.size()+(scratch_count?1u:0u));
         for(const auto& l:f.locals){byte(body,1);byte(body,type(l.symbol.type));}
         if(scratch_count){uleb(body,scratch_count);byte(body,0x7c);}
+        const RangeProof proof(f,optimize);
         // Only exported functions can receive unchecked values from the host.
         if(!optimize||std::find(roots.begin(),roots.end(),fi)!=roots.end()){
             for(std::size_t i=0;i<f.inputs.size();++i){
@@ -477,7 +520,7 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
             if(l.flow==Flow::finish){
                 append(body,Bytes{0x0c,0,0x0b,0x0b});continue;
             }
-            emit_expr(body,frames[fi],indices,m,f,e,static_cast<int>(e.nodes.size()-1),optimize);
+            emit_expr(body,proof,frames[fi],indices,m,f,e,static_cast<int>(e.nodes.size()-1),optimize);
             if(l.flow==Flow::exit){byte(body,0x0f);continue;}
             if(l.flow==Flow::branch){append(body,Bytes{0x04,0x40});continue;}
             byte(body,0x21);uleb(body,l.flow==Flow::assign?l.operand:slot);
@@ -490,7 +533,7 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
                 get(body,slot);f64(body,1.);append(body,Bytes{0xa1,0x21});uleb(body,slot);
             }
         }
-        emit_expr(body,frames[fi],indices,m,f,f.returns,static_cast<int>(f.returns.nodes.size()-1),optimize);
+        emit_expr(body,proof,frames[fi],indices,m,f,f.returns,static_cast<int>(f.returns.nodes.size()-1),optimize);
         byte(body,0x0b);sized(code,body);
     }
     if(batch)for(auto i:roots){

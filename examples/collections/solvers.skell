@@ -1,0 +1,52 @@
+skelly rune 2
+# Matrix-free screened Poisson solve with fixed zero boundary values.
+# 4*u[i] - u[i-1] - u[i+1] = load, i = 1..31.
+skell recipe screened with steps as number, load as number, probe as number yields number
+skell let field as tensor = allocate 2,33
+skell var row = 0
+skell var i = 1
+skell var left = 0
+skell var right = 0
+skell repeat steps limit 48
+    skell set i = 1
+    skell repeat 31 limit 31
+        skell set left = cell field at row,i-1
+        skell set right = cell field at row,i+1
+        skell put field at 1-row,i = (load+left+right)*0.25
+        skell set i = i+1
+    skell endrepeat
+    skell set row = 1-row
+skell endrepeat
+skell return cell field at row,probe
+skell end
+
+# Two square hidden units, linear output and trainable output bias.
+# Online backpropagation cycles through three user-supplied targets.
+skell recipe network with steps as number, rate as number, low as number, middle as number, high as number, query as number yields number
+skell var a = 0.5
+skell var b = 0.5
+skell var c = 0.25
+skell var d = 0.25
+skell var bias = 0
+skell var x = -1
+skell var y = 0
+skell var h = 0
+skell var k = 0
+skell var delta = 0
+skell repeat steps limit 768
+    skell set y = when x < 0 then low otherwise when x > 0 then high otherwise middle
+    skell set h = a*x+1
+    skell set k = b*x-1
+    skell set delta = rate*(c*h*h+d*k*k+bias-y)
+    skell set a = a-delta*2*c*h*x
+    skell set b = b-delta*2*d*k*x
+    skell set c = c-delta*h*h
+    skell set d = d-delta*k*k
+    skell set bias = bias-delta
+    skell set x = when x > 0 then -1 otherwise x+1
+skell endrepeat
+skell return c*(a*query+1)*(a*query+1)+d*(b*query-1)*(b*query-1)+bias
+skell end
+reveal screened
+reveal network
+awaken

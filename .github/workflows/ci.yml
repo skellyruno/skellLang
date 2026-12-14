@@ -60,6 +60,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -87,6 +89,24 @@ jobs:
       - name: Native C Rust and Python interoperability
         if: runner.os == 'Linux'
         run: python tests/native/check_bindings.py build-frontend/skell
+      - name: Replay pinned Python acceleration revisions on one runner
+        if: runner.os == 'Linux'
+        run: |
+          if ! git log -3 --format=%s | grep -Fq '[replay-bindings]'; then exit 0; fi
+          for rev in 42ca6605301a1b3443b96085a449e99249a8bd81 c2c1cc3cc29fa7be3a788f1b144da9ac9b3d3bd7; do
+            echo "Replay $rev"
+            git fetch --no-tags --depth=1 origin "$rev"
+            dest="build-frontend/$rev"
+            mkdir -p "$dest"
+            git archive "$rev" native/compiler tests/native/check_bindings.py examples/collections/interop.skell | tar -x -C "$dest"
+            cmp tests/native/check_bindings.py "$dest/tests/native/check_bindings.py"
+            cmp examples/collections/interop.skell "$dest/examples/collections/interop.skell"
+            g++ -std=c++17 -O3 -pthread -ffp-contract=off "$dest/native/compiler/skell.cpp" -o "$dest/skell"
+            python "$dest/tests/native/check_bindings.py" "$dest/skell"
+            "$dest/skell" compile examples/collections/interop.skell "$dest/kernel.ll"
+            "$dest/skell" bindings examples/collections/interop.skell "$dest/client.py"
+            sha256sum "$dest/kernel.ll" "$dest/client.py"
+          done
       - name: Guarded native bulk benchmark
         if: runner.os == 'Linux'
         run: python tests/native/check_standalone_bulk.py build-frontend/skell
@@ -103,6 +123,10 @@ jobs:
           build-frontend/skell compile examples/collections/flow.skell raw-flow.ll --no-opt
           clang++ -std=c++17 -O0 -ffp-contract=off tests/native/flow.cpp raw-flow.ll -o build-frontend/raw-flow
           build-frontend/raw-flow
+          build-frontend/skell compile examples/collections/solvers.skell solvers.ll
+          rustc --edition 2021 -O --crate-type staticlib tests/native/ranges.rs -o build-frontend/libranges.a
+          clang++ -std=c++17 -O3 -ffp-contract=off tests/native/ranges.cpp solvers.ll build-frontend/libranges.a -ldl -pthread -o build-frontend/ranges
+          build-frontend/ranges
       - name: Compare SkellLang scanner and linked collections with native references
         if: runner.os == 'Linux'
         run: |
@@ -206,6 +230,8 @@ jobs:
           node tests/native/check_science.mjs build-frontend/skell
           node tests/native/check_challenges.mjs build-frontend/skell
           node tests/native/check_flow.mjs build-frontend/skell
+          node tests/native/check_ranges.mjs build-frontend/skell
+          node tests/native/bench_ranges.mjs build-frontend/skell
           if build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm; then exit 1; fi
       - name: Compile and execute JavaScript backend
         run: |

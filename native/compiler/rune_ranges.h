@@ -1,0 +1,142 @@
+#pragma once
+#include "rune_module.h"
+#include <cmath>
+#include <locale>
+#include <sstream>
+#include <map>
+#include <set>
+namespace skell {
+inline double decimal(View v){
+    // Locale-independent conversion of the grammar's bounded decimal.
+    std::istringstream in{std::string(v)};in.imbue(std::locale::classic());
+    double x=0;in>>x;
+    if(!in||!in.eof()||!std::isfinite(x))throw std::runtime_error("invalid decimal");
+    return x;
+}
+
+// Integer intervals only. Restrict every endpoint to half the exact
+// binary64 integer domain. Unknown facts can never authorize a removal.
+struct IndexRange {
+    double lo=1,hi=0;
+    bool known() const{return lo<=hi;}
+    bool within(double limit) const{return known()&&lo>=0&&hi<=limit;}
+};
+inline IndexRange exact_range(double lo,double hi){
+    constexpr double bound=4503599627370496.;
+    if(!(lo>=-bound&&lo<=hi&&hi<=bound)||lo!=std::trunc(lo)||hi!=std::trunc(hi))return {};
+    return {lo,hi};
+}
+inline IndexRange unite(IndexRange a,IndexRange b){
+    if(!a.known()||!b.known())return {};
+    return {std::min(a.lo,b.lo),std::max(a.hi,b.hi)};
+}
+struct RangeProof {
+    std::set<const ExprNode*> bounds,finite;
+    std::map<const ExprNode*,std::size_t> stack_cells;
+    std::size_t guards=0,inductions=0;
+    using State=std::vector<IndexRange>;
+
+    // Exactly one unconditional update, no nested writes. The counter
+    // at body entry can have seen 0 through limit-1 completed updates.
+    static IndexRange induction(const Function& f,std::size_t slot,const Expression& e,
+                                IndexRange initial,std::size_t limit){
+        if(!initial.known())return {};
+        const auto& op=e.nodes.back();
+        if(op.op!=ExprOp::add&&op.op!=ExprOp::sub)return {};
+        const auto& a=e.nodes[op.args[0]];
+        const auto& b=e.nodes[op.args[1]];
+        const auto self=[&](const ExprNode& n){return n.op==ExprOp::name&&local_index(f,token(e,n))==slot;};
+        if(self(a)&&b.op==ExprOp::literal){
+            const double step=decimal(token(e,b))*(op.op==ExprOp::add?1.:-1.);
+            if(!exact_range(step,step).known())return {};
+            const auto delta=step*static_cast<double>(limit-1);
+            if(!exact_range(delta,delta).known())return {};
+            return unite(initial,exact_range(initial.lo+delta,initial.hi+delta));
+        }
+        if(op.op==ExprOp::sub&&self(b)&&a.op==ExprOp::literal){
+            const auto c=decimal(token(e,a));
+            if(exact_range(c,c).known())return unite(initial,exact_range(c-initial.hi,c-initial.lo));
+        }
+        return {};
+    }
+    explicit RangeProof(const Function& f,bool enabled=true){
+        if(!enabled||(!structured(f)&&!uses_heap(f)))return;
+        const auto base=f.inputs.size();
+        State state(base+f.locals.size());
+        std::vector<State> saved;
+        bool resize=false;
+        for(const auto& l:f.locals)if(l.expr.nodes.back().op==ExprOp::heap_resize)resize=true;
+        const auto analyze=[&](const Expression& e){
+            State values(e.nodes.size());
+            for(std::size_t k=0;k<e.nodes.size();++k){
+                const auto& n=e.nodes[k];
+                auto& out=values[k];
+                const auto a=n.argc?values[n.args[0]]:IndexRange{};
+                const auto b=n.argc>1?values[n.args[1]]:IndexRange{};
+                if(n.op==ExprOp::literal){
+                    const auto v=decimal(token(e,n));out=exact_range(v,v);
+                }else if(n.op==ExprOp::name)out=state.at(local_index(f,token(e,n)));
+                else if(n.op==ExprOp::checked_count){
+                    ++guards;
+                    const auto cap=decimal(token(e,n));
+                    if(a.within(cap)){bounds.insert(&n);out=a;}
+                    else out=exact_range(0,cap);
+                }else if(n.op==ExprOp::heap_alloc&&!resize){
+                    if(a.within(1048576)){
+                        out=a;
+                        if(structured(f)&&a.lo==a.hi&&a.lo>0&&a.hi<=512)
+                            stack_cells.emplace(&n,static_cast<std::size_t>(a.lo));
+                    }
+                }else if(is_move_op(n.op)||is_borrow_op(n.op)||n.op==ExprOp::heap_length){
+                    if(!resize)out=state.at(length_slot(f,token(e,n)));
+                }else if((n.op==ExprOp::lookup||n.op==ExprOp::heap_store)&&has_heap(f,token(e,n))){
+                    ++guards;
+                    const auto size=state.at(length_slot(f,token(e,n)));
+                    if(!resize&&size.known()&&a.within(size.lo-1))bounds.insert(&n);
+                }else if(a.known()&&b.known()){
+                    if(n.op==ExprOp::add)out=exact_range(a.lo+b.lo,a.hi+b.hi);
+                    if(n.op==ExprOp::sub)out=exact_range(a.lo-b.hi,a.hi-b.lo);
+                    if(n.op==ExprOp::mul){
+                        const auto ends={a.lo*b.lo,a.lo*b.hi,a.hi*b.lo,a.hi*b.hi};
+                        out=exact_range(*std::min_element(ends.begin(),ends.end()),*std::max_element(ends.begin(),ends.end()));
+                    }
+                    if(out.known())finite.insert(&n);
+                }
+            }
+            return values.back();
+        };
+        for(std::size_t i=0;i<f.locals.size();++i){
+            const auto& l=f.locals[i];
+            const auto value=analyze(l.expr);
+            if(l.flow==Flow::assign)state.at(l.operand)=value;
+            else if(l.flow==Flow::repeat){
+                State head=state;
+                std::set<std::size_t> written;
+                int depth=0;
+                for(std::size_t j=i+1;j<f.locals.size();++j){
+                    const auto& inner=f.locals[j];
+                    if(inner.flow==Flow::finish&&inner.operand==i)break;
+                    if(inner.flow==Flow::repeat||inner.flow==Flow::branch)++depth;
+                    if(inner.flow==Flow::finish||inner.flow==Flow::join)--depth;
+                    if(inner.flow!=Flow::assign)continue;
+                    auto& range=head.at(inner.operand);
+                    const bool first=written.insert(inner.operand).second;
+                    range=first&&!depth?induction(f,inner.operand,inner.expr,state[inner.operand],l.operand):IndexRange{};
+                }
+                for(auto slot:written){
+                    if(head[slot].known())++inductions;
+                    state[slot]={}; // conservative loop exit including zero trips
+                }
+                saved.push_back(state);state=std::move(head);
+            }else if(l.flow==Flow::finish){state=std::move(saved.back());saved.pop_back();}
+            else if(l.flow==Flow::branch)saved.push_back(state);
+            else if(l.flow==Flow::alternate)state.swap(saved.back());
+            else if(l.flow==Flow::join){
+                for(std::size_t j=0;j<state.size();++j)state[j]=unite(state[j],saved.back()[j]);
+                saved.pop_back();
+            }else if(l.flow==Flow::variable||l.flow==Flow::value)state[base+i]=value;
+        }
+        analyze(f.returns);
+    }
+};
+}
