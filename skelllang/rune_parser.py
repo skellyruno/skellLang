@@ -9,7 +9,13 @@ PRECEDENCE={"or":10,"and":20,"==":30,"!=":30,"<":30,">":30,"<=":30,">=":30,
 OPERATORS={"+":"add","-":"sub","*":"mul","/":"div","==":"eq","!=":"ne",
            "<":"lt",">":"gt","<=":"le",">=":"ge","and":"and","or":"or"}
 
-def parse_expression(source,scope,functions,fail):
+try:
+    from ._native_lexer import tokenize as _native_tokenize
+except ImportError:
+    _native_tokenize=None
+
+
+def tokenize_reference(source,fail):
     tokens=[]
     pos=0
     while pos<len(source):
@@ -19,6 +25,24 @@ def parse_expression(source,scope,functions,fail):
         if not token.isspace(): tokens.append(token)
         pos=m.end()
         if len(tokens)>128: fail("Rune 2 token budget exceeded")
+    return tokens
+
+
+def tokenize(source,fail):
+    if _native_tokenize is None:
+        return tokenize_reference(source,fail)
+    # Unpaired surrogates are rejected by the reference scanner, not by
+    # an encoding exception leaking from the native adapter.
+    try:
+        return _native_tokenize(source)
+    except UnicodeEncodeError:
+        return tokenize_reference(source,fail)
+    except ValueError as exc:
+        fail(str(exc))
+
+
+def parse_expression(source,scope,functions,fail):
+    tokens=tokenize(source,fail)
     tokens.append("")
     index=0
     nodes=0
