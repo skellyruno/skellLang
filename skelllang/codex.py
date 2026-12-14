@@ -31,7 +31,8 @@ def symbol(name):
     return "sk_" + name
 
 class Compiler:
-    def __init__(self, target):
+    def __init__(self, target, *, trace=False):
+        self.trace_enabled = trace
         self.web = target == "web"
         self.flow = []
         self.loop_id = 0
@@ -63,7 +64,7 @@ class Compiler:
     def expression(self, source, scope, calls=True):
         from .codex_expr import parse, emit
         node = parse(source,self,scope,calls)
-        self.expression_trace.append((self.line,node))
+        if self.trace_enabled:self.expression_trace.append((self.line,node))
         return emit(node,self,scope),node.kind
 
     def let(self,line,scope,output,calls=True):
@@ -233,9 +234,9 @@ def inspect_expressions(source,target="cpp",relics=None):
     rows=[(i,l.strip()) for i,l in enumerate(source.splitlines(),1) if l.strip() and not l.lstrip().startswith("#")]
     if rows and rows[0][1]=="skelly codex 2":
         from .soul import analyze_soul
-        c,_=analyze_soul(rows,target,relics)
+        c,_=analyze_soul(rows,target,relics,trace=True)
     elif rows and rows[0][1]=="skelly codex 1" and len(rows)<=256:
-        c=Compiler(target)
+        c=Compiler(target,trace=True)
         for c.line,line in rows[1:]:c.feed(line)
         if c.block or c.flow or not c.ended:c.fail("close every block with skell end, then awaken")
     else:raise SkellLangError("invalid Codex header or sentence budget")

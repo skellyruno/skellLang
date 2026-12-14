@@ -8,13 +8,19 @@ from . import rune_llvm, rune_ir, rune_wasm, rune_realtime, rune_vector, rune_au
 def compile_rune(source,target="wasm",optimize=True):
     module=rune_ir.parse(source)
     rune_ir.verify(module)
+    return _emit_verified(module,target,optimize)
+
+def _emit_verified(module,target,optimize=True,*,optimized=None):
     if target=="kernel-llvm-f64": return rune_llvm.emit(module).encode("utf-8")
     # Magic has explicit f32 semantics; never fold it using the f64 optimizer.
     if target in ("kernel-f32","kernel-f64","kernel-f32x4","kernel-f32-array"): return rune_kernel.emit(module,target.removeprefix("kernel-")).encode("utf-8")
     if target=="magic-f32": return rune_magic.emit(module).encode("utf-8")
     if target=="magic-ir": return rune_magic.manifest(module).encode("utf-8")
-    if optimize: module=rune_ir.optimize(module)
-    rune_ir.verify(module)
+    if optimize:
+        if optimized is None:
+            module=rune_ir.optimize(module)
+            rune_ir.verify(module)
+        else: module=optimized
     if target=="wasm": return rune_wasm.emit(module)
     if target=="realtime": return rune_realtime.emit(module).encode("utf-8")
     if target=="vector": return rune_vector.emit(module).encode("utf-8")

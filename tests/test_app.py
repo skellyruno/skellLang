@@ -23,3 +23,15 @@ class AppTests(unittest.TestCase):
     def test_library_type_checks(self):
         for bad in ("rune.floor(true)","rune.ceil(1,2)","rune.lerp(1,2,true)"):
             with self.assertRaises(SkellLangError):compile_codex(SOURCE.replace("rune.floor(2.9)",bad))
+
+    def test_direct_compiler(self):
+        import os, shutil, subprocess
+        if os.name=="nt" or not shutil.which("c++"):
+            self.skipTest("POSIX GCC/Clang driver required")
+        with TemporaryDirectory() as d:
+            dest=Path(d)/"program"
+            build_native(SOURCE,dest,compiler="c++")
+            result=subprocess.run([str(dest)],check=True,capture_output=True,timeout=15)
+            self.assertTrue(result.stdout)
+            with self.assertRaises(SkellLangError):
+                build_native(SOURCE,Path(d)/"other",cmake="cmake",compiler="c++")

@@ -46,8 +46,8 @@ class SoulIR:
     parallel: bool = False
 
 class SoulCompiler(Compiler):
-    def __init__(self,target):
-        super().__init__(target)
+    def __init__(self,target,*,trace=False):
+        super().__init__(target,trace=trace)
         self.ir=SoulIR()
         self.signature_block=None
         self.record=None
@@ -457,13 +457,13 @@ class SoulCompiler(Compiler):
             line="skell end"
         super().feed(line)
 
-def analyze_soul(rows,target,relics=None):
+def analyze_soul(rows,target,relics=None,*,trace=False):
     from .relic import link
     rows, linked = link(rows,relics)
     if len(rows)>256:
         from . import SkellLangError
         raise SkellLangError("Codex supports at most 256 sentences")
-    c=SoulCompiler(target)
+    c=SoulCompiler(target,trace=trace)
     previous_unit=None
     for line_number,line in rows[1:]:
         unit=line_number.split(":",1)[0] if isinstance(line_number,str) else None
