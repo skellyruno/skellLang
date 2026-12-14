@@ -1,22 +1,25 @@
 #include "native_build.h"
+#include "web_site.h"
 #include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <string>
 int main(int argc,char** argv){
     try{
-        if(argc<3)throw std::runtime_error("usage: skell check SOURCE.skell | skell compile SOURCE.skell OUTPUT.wasm|OUTPUT.ll [--no-opt] | skell build SOURCE.skell OUTPUT --clang ABSOLUTE_PATH [--no-opt]");
+        if(argc<3)throw std::runtime_error("usage: skell web SOURCE.skell OUTPUT_DIRECTORY | skell check SOURCE.skell | skell compile SOURCE.skell OUTPUT.wasm|OUTPUT.ll [--no-opt] | skell build SOURCE.skell OUTPUT --clang ABSOLUTE_PATH [--no-opt]");
         const std::string action=argv[1],path=argv[2];
         if(path.size()<6||path.substr(path.size()-6)!=".skell")throw std::runtime_error("plaintext .skell required");
         const bool check=action=="check"&&argc==3;
         const bool compile=action=="compile"&&(argc==4||(argc==5&&std::string(argv[4])=="--no-opt"));
         const bool build=action=="build"&&(argc==6||(argc==7&&std::string(argv[6])=="--no-opt"))&&std::string(argv[4])=="--clang";
-        if(!check&&!compile&&!build)throw std::runtime_error("invalid command");
+        const bool web=action=="web"&&argc==4;
+        if(!check&&!compile&&!build&&!web)throw std::runtime_error("invalid command");
         std::ifstream input(path,std::ios::binary);
         if(!input)throw std::runtime_error("cannot open source");
-        std::string source(32769,'\0');input.read(&source[0],static_cast<std::streamsize>(source.size()));
+        std::string source(web?131073:32769,'\0');input.read(&source[0],static_cast<std::streamsize>(source.size()));
         if(input.bad())throw std::runtime_error("source read failed");
         source.resize(static_cast<std::size_t>(input.gcount()));
+        if(web){skell::web::build(source,argv[3]);return 0;}
         auto m=skell::parse_module(source);
         if(check){std::cout<<"Valid Rune 2 module\n";return 0;}
         const std::string dest=argv[3];

@@ -121,6 +121,10 @@ jobs:
           name: skell-linux-x64
           path: build-frontend/skell
           if-no-files-found: error
+      - name: Compile native SkellLang website
+        run: |
+          build-frontend/skell web examples/SkellyWebsite.skell skelly-site
+          python tests/native/check_skell_website.py skelly-site
       - name: Standalone compiler execution parity
         run: |
           build-frontend/skell check examples/RuneAudio.skell

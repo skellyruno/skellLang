@@ -1,0 +1,35 @@
+skelly web 1
+site "SKELLY"
+theme dark
+accent #76d894
+page home "Skelly"
+description "Independent music software and creative technology."
+text "Tools for a different kind of creator."
+section "Explore"
+grid
+card "Plugins"
+text "Sound design, mixing and production tools."
+goto plugins "Explore plugins"
+end card
+card "SkellLang"
+text "A native language for creative applications."
+goto language "Explore the language"
+end card
+end grid
+end section
+details "What is Skelly?"
+text "An independent creative software ecosystem."
+end details
+end page
+page plugins "Plugins"
+description "Explore the Skelly plugin ecosystem."
+section "Sound"
+text "Discover instruments and effects."
+goto home "Back home"
+end section
+end page
+page language "SkellLang"
+text "Write native applications and websites in .skell."
+goto home "Back home"
+end page
+awaken

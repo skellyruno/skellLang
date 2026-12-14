@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <thread>
 #include <vector>
+#include "worker_pool.h"
 
 namespace skell::runtime {
 using Numbers=std::vector<double>;
@@ -40,5 +41,20 @@ inline void map_uniform(Numbers& output,const Numbers& a,const Numbers& b,double
     try{run(0);}catch(...){failure=std::current_exception();}
     for(auto& task:pending)try{task.get();}catch(...){if(!failure)failure=std::current_exception();}
     if(failure)std::rethrow_exception(failure);
+}
+inline void map_uniform(WorkerPool& pool,Numbers& output,const Numbers& a,const Numbers& b,
+                        double held,UniformBinary kernel,std::size_t grain=65536){
+    if(!kernel||!grain||a.size()!=b.size()||&output==&a||&output==&b||
+       a.size()>static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()))
+        throw std::invalid_argument("invalid numerical collection map");
+    const auto count=a.size();output.resize(count);
+    if(!count)return;
+    const auto workers=std::min(pool.size(),1+(count-1)/grain);
+    if(workers==1){kernel(static_cast<std::int64_t>(count),output.data(),a.data(),b.data(),held);return;}
+    pool.dispatch(workers,[&](std::size_t i){
+        const auto base=count/workers,extra=count%workers;
+        const auto begin=i*base+std::min(i,extra),size=base+(i<extra?1:0);
+        kernel(static_cast<std::int64_t>(size),output.data()+begin,a.data()+begin,b.data()+begin,held);
+    });
 }
 }

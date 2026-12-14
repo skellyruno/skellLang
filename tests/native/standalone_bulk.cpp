@@ -61,17 +61,22 @@ int main(int argc,char** argv){
         const std::size_t n=1048576;
         skell::runtime::Numbers x(n,.25),v(n,.5),out,ref(n);
         for(std::size_t i=0;i<n;++i)ref[i]=sk_integrate(x[i],v[i],1./60.);
-        std::vector<double> serial,parallel;
-        for(int trial=0;trial<9;++trial)for(int k=0;k<2;++k){
-            const bool multi=(trial+k)%2!=0;
+        std::vector<double> serial,parallel,persistent;
+        skell::runtime::WorkerPool pool(4);
+        for(int trial=0;trial<9;++trial)for(int k=0;k<3;++k){
+            const int mode=(trial+k)%3;
             const auto start=std::chrono::steady_clock::now();
-            for(int r=0;r<12;++r)skell::runtime::map_uniform(out,x,v,1./60.,skell_uniform_integrate,multi?4:1);
+            for(int r=0;r<12;++r){
+                if(mode==2)skell::runtime::map_uniform(pool,out,x,v,1./60.,skell_uniform_integrate);
+                else skell::runtime::map_uniform(out,x,v,1./60.,skell_uniform_integrate,mode==1?4:1);
+            }
             const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
             if(std::memcmp(out.data(),ref.data(),out.size()*sizeof(double)))return 5;
-            (multi?parallel:serial).push_back(ms);
+            (mode==0?serial:mode==1?parallel:persistent).push_back(ms);
         }
         std::sort(serial.begin(),serial.end());std::sort(parallel.begin(),parallel.end());
-        std::printf("Native collections: serial %.6f ms 4-worker %.6f ms speedup %.3fx\n",serial[4],parallel[4],serial[4]/parallel[4]);
+        std::sort(persistent.begin(),persistent.end());
+        std::printf("Native collections: serial %.6f ms 4-worker %.6f ms persistent %.6f ms speedup %.3fx / %.3fx\n",serial[4],parallel[4],persistent[4],serial[4]/parallel[4],serial[4]/persistent[4]);
         bool rejected=false;
         try{skell::runtime::map_uniform(x,x,v,1.,skell_uniform_integrate);}catch(const std::invalid_argument&){rejected=true;}
         if(!rejected)return 6;
