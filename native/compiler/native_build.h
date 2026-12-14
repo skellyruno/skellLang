@@ -107,7 +107,12 @@ inline void build_application(const Module& m,const fs::path& output,const fs::p
     if(!driver.is_absolute()||!fs::is_regular_file(driver))
         throw std::runtime_error("--clang must name an absolute trusted compiler executable");
 #ifdef _WIN32
-    if(driver.extension()!=L".exe"||output.extension()!=L".exe")
+    const auto is_exe=[](const fs::path& p){
+        auto ext=p.extension().wstring();
+        for(auto& c:ext)if(c>=L'A'&&c<=L'Z')c=static_cast<wchar_t>(c-L'A'+L'a');
+        return ext==L".exe";
+    };
+    if(!is_exe(driver)||!is_exe(output))
         throw std::runtime_error("Windows compiler and output must be .exe");
 #endif
     const auto dest=fs::absolute(output);

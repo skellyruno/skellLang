@@ -2,6 +2,9 @@
 // Checked native CPU lowering. No Python, C++ source translation or fast-math.
 #include "rune_wasm.h"
 #include <iomanip>
+#include <future>
+#include <thread>
+#include <array>
 
 namespace skell {
 inline std::string llvm_type(Kind k){return k==Kind::number?"double":"i32";}
@@ -15,6 +18,7 @@ struct LLVMFunction {
     const Module& module;
     const Function& function;
     bool optimize;
+    bool proven=false;
     std::string code;
     std::vector<std::string> locals;
     unsigned next=0,labels=0;
@@ -29,7 +33,7 @@ struct LLVMFunction {
     std::string label(){return "b"+std::to_string(labels++);}
     void enter(const std::string& name){block=name;code+=name+":\n";}
     std::string boolean(const std::string& v){return instruction("zext i1 "+v+" to i32");}
-    std::string finite(const std::string& v){return instruction("call double @skell_checked_number(double "+v+")");}
+    std::string finite(const std::string& v){if(proven)return v;return instruction("call double @skell_checked_number(double "+v+")");}
     std::string expr(const Expression& e,int i){
         if(optimize){
             const auto c=constant(e,i);
@@ -53,7 +57,7 @@ struct LLVMFunction {
             const auto name=token(e,n);
             if(name=="abs")return instruction("call double @llvm.fabs.f64("+args+")");
             if(name=="root")return finite(instruction("call double @llvm.sqrt.f64("+args+")"));
-            return instruction("call "+t+" @sk_"+std::string(name)+"("+args+")");
+            return instruction("call "+t+(proven?" @skell_proven_":" @sk_")+std::string(name)+"("+args+")");
         }
         if(n.op==ExprOp::choose||n.op==ExprOp::logical_and||n.op==ExprOp::logical_or){
             const auto& condition=e.nodes[static_cast<std::size_t>(n.args[0])];
@@ -101,14 +105,14 @@ struct LLVMFunction {
         return boolean(instruction(op+" "+a+", "+b));
     }
     std::string emit(bool exported){
-        code="define "+std::string(exported?"":"internal ")+llvm_type(function.result)+" @sk_"+function.name+"(";
+        code="define "+std::string(exported?"":"internal ")+llvm_type(function.result)+(proven?" @skell_proven_":" @sk_")+function.name+"(";
         for(std::size_t i=0;i<function.inputs.size();++i){
             if(i)code+=", ";
             auto name="%a"+std::to_string(i);
             code+=llvm_type(function.inputs[i].type)+" "+name;locals.push_back(name);
         }
-        code+=") {\nentry:\n";
-        if(!optimize||exported)for(std::size_t i=0;i<function.inputs.size();++i){
+        code+=proven?") alwaysinline {\nentry:\n":") {\nentry:\n";
+        if(!proven&&(!optimize||exported))for(std::size_t i=0;i<function.inputs.size();++i){
             if(function.inputs[i].type==Kind::number)(void)finite(locals[i]);
             else line("call void @skell_checked_truth(i32 "+locals[i]+")");
         }
@@ -133,7 +137,94 @@ inline std::vector<bool> reachable(const Module& m){
     }
     return keep;
 }
-inline std::string emit_llvm(const Module& m,bool optimize=true){
+// Conservative inclusive power-of-two bounds, with runtime input guards.
+// Only straight-line finite arithmetic qualifies; no division, root or truth.
+inline int bound_expression(const Module& m,const Function& f,const Expression& e,
+                            const std::vector<int>& locals,int depth);
+inline int bound_function(const Module& m,const Function& f,std::vector<int> locals,int depth){
+    if(depth>32||f.result!=Kind::number||locals.size()!=f.inputs.size())return 2048;
+    for(const auto& input:f.inputs)if(input.type!=Kind::number)return 2048;
+    for(const auto& l:f.locals){
+        const int b=bound_expression(m,f,l.expr,locals,depth);
+        if(b>1023)return 2048;
+        locals.push_back(b);
+    }
+    return bound_expression(m,f,f.returns,locals,depth);
+}
+inline int bound_expression(const Module& m,const Function& f,const Expression& e,
+                            const std::vector<int>& locals,int depth){
+    std::array<int,64> bounds{};
+    for(std::size_t i=0;i<e.nodes.size();++i){
+        const auto& n=e.nodes[i];int b=2048;
+        if(e.types.kinds[i]!=Kind::number)return 2048;
+        switch(n.op){
+        case ExprOp::literal:{
+            int exp=0;std::frexp(std::abs(decimal(token(e,n))),&exp);b=exp;break;
+        }
+        case ExprOp::name:{
+            auto index=local_index(f,token(e,n));
+            if(index>=locals.size())return 2048;
+            b=locals[index];break;
+        }
+        case ExprOp::positive:case ExprOp::neg:b=bounds[n.args[0]];break;
+        case ExprOp::add:case ExprOp::sub:b=std::max(bounds[n.args[0]],bounds[n.args[1]])+1;break;
+        case ExprOp::mul:b=bounds[n.args[0]]+bounds[n.args[1]];break;
+        case ExprOp::call:{
+            const auto name=token(e,n);
+            if(name=="abs"){b=bounds[n.args[0]];break;}
+            if(name=="root")return 2048;
+            const auto j=m.find(name);
+            if(j==m.functions.size())return 2048;
+            std::vector<int> args;
+            for(int k=0;k<n.argc;++k)args.push_back(bounds[n.args[k]]);
+            // Every emitted unchecked callee must itself qualify at the
+            // common entry bound, as well as at this call's actual bounds.
+            // Qualification is established separately in declaration order.
+            b=bound_function(m,m.functions[j],std::move(args),depth+1);break;
+        }
+        default:return 2048;
+        }
+        if(b>1023)return 2048;
+        bounds[i]=std::max(-1074,b);
+    }
+    return bounds[e.nodes.size()-1];
+}
+inline std::string bulk_llvm(const Function& f){
+    const auto arity=f.inputs.size();
+    std::string s="define void @skell_batch_"+f.name+"(i64 %count, ptr noalias %out";
+    for(std::size_t j=0;j<arity;++j)s+=", ptr readonly %in"+std::to_string(j);
+    s+=") {\nentry:\n  %empty = icmp sle i64 %count, 0\n  br i1 %empty, label %exit, label %scan\nscan:\n  %i = phi i64 [ 0, %entry ], [ %next, %scan_next ]\n";
+    std::string valid="true";
+    for(std::size_t j=0;j<arity;++j){
+        auto k=std::to_string(j);
+        s+="  %p"+k+" = getelementptr double, ptr %in"+k+", i64 %i\n";
+        s+="  %x"+k+" = load double, ptr %p"+k+", align 8\n";
+        s+="  %a"+k+" = call double @llvm.fabs.f64(double %x"+k+")\n";
+        s+="  %ok"+k+" = fcmp ole double %a"+k+", "+llvm_number(std::ldexp(1.,128))+"\n";
+        s+="  %all"+k+" = and i1 "+valid+", %ok"+k+"\n";valid="%all"+k;
+    }
+    s+="  br i1 "+valid+", label %scan_next, label %slow\nscan_next:\n  %next = add i64 %i, 1\n  %scanned = icmp eq i64 %next, %count\n  br i1 %scanned, label %fast, label %scan\n";
+    for(bool fast:{true,false}){
+        const std::string tag=fast?"fast":"slow",idx="%"+tag+"_i";
+        s+=tag+":\n  "+idx+" = phi i64 [ 0, %"+(fast?"scan_next":"scan")+" ], [ %"+tag+"_next, %"+tag+" ]\n";
+        std::string args;
+        for(std::size_t j=0;j<arity;++j){
+            const auto k=tag+std::to_string(j);
+            s+="  %"+k+"p = getelementptr double, ptr %in"+std::to_string(j)+", i64 "+idx+"\n";
+            s+="  %"+k+"x = load double, ptr %"+k+"p, align 8\n";
+            if(j)args+=", ";
+            args+="double %"+k+"x";
+        }
+        s+="  %"+tag+"_value = call double @"+(fast?std::string("skell_proven_"):std::string("sk_"))+f.name+"("+args+")\n";
+        s+="  %"+tag+"_out = getelementptr double, ptr %out, i64 "+idx+"\n";
+        s+="  store double %"+tag+"_value, ptr %"+tag+"_out, align 8\n";
+        s+="  %"+tag+"_next = add i64 "+idx+", 1\n";
+        s+="  %"+tag+"_done = icmp eq i64 %"+tag+"_next, %count\n";
+        s+="  br i1 %"+tag+"_done, label %exit, label %"+tag+"\n";
+    }
+    return s+"exit:\n  ret void\n}\n\n";
+}
+inline std::string emit_llvm(const Module& m,bool optimize=true,unsigned jobs=0){
     std::string result=R"IR(; SkellLang checked native binary64 IR
 declare double @llvm.fabs.f64(double)
 declare double @llvm.sqrt.f64(double)
@@ -164,11 +255,48 @@ good:
 
 )IR";
     const auto keep=reachable(m);
-    for(std::size_t i=0;i<m.functions.size();++i){
-        if(optimize&&!keep[i])continue;
+    std::vector<std::string> emitted(m.functions.size());
+    const auto one=[&](std::size_t i){
+        if(optimize&&!keep[i])return;
         const bool exported=std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end();
         LLVMFunction f(m,m.functions[i],optimize);
-        result+=f.emit(exported);
+        emitted[i]=f.emit(exported);
+    };
+    std::size_t nodes=0;
+    for(const auto& f:m.functions){nodes+=f.returns.nodes.size();for(const auto& l:f.locals)nodes+=l.expr.nodes.size();}
+    if(!jobs)jobs=nodes>=512?std::min(4u,std::max(1u,std::thread::hardware_concurrency())):1;
+    jobs=std::max(1u,std::min(jobs,4u));
+    if(jobs==1){for(std::size_t i=0;i<m.functions.size();++i)one(i);}
+    else{
+        std::vector<std::future<void>> pending;
+        for(unsigned worker=0;worker<jobs;++worker)
+            pending.push_back(std::async(std::launch::async,[&,worker]{
+                for(std::size_t i=worker;i<m.functions.size();i+=jobs)one(i);
+            }));
+        for(auto& work:pending)work.get();
+    }
+    for(const auto& code:emitted)result+=code;
+    if(optimize){
+        std::vector<bool> eligible(m.functions.size(),false);
+        for(std::size_t i=0;i<m.functions.size();++i){
+            const auto& f=m.functions[i];
+            if(!keep[i]||bound_function(m,f,std::vector<int>(f.inputs.size(),128),0)>1023)continue;
+            bool valid=true;
+            const auto check=[&](const Expression& e){
+                for(const auto& n:e.nodes)if(n.op==ExprOp::call){
+                    auto j=m.find(token(e,n));
+                    if(j<m.functions.size()&&!eligible[j])valid=false;
+                }
+            };
+            for(const auto& l:f.locals)check(l.expr);
+            check(f.returns);
+            if(!valid)continue;
+            eligible[i]=true;
+            LLVMFunction fast(m,f,true);fast.proven=true;
+            result+=fast.emit(false);
+            if(!f.inputs.empty()&&std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end())
+                result+=bulk_llvm(f);
+        }
     }
     return result;
 }
