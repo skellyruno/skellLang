@@ -1,0 +1,101 @@
+skelly rune 2
+# Velocity Verlet, unit-frequency harmonic oscillator.
+skell recipe orbit with steps as number, dt as number, x as number, v as number, velocity as truth yields number
+skell var position = x
+skell var speed = v
+skell let half = dt*0.5
+skell repeat steps limit 4096
+    skell set speed = speed-half*position
+    skell set position = position+dt*speed
+    skell set speed = speed-half*position
+skell endrepeat
+skell return when velocity then speed otherwise position
+skell end
+
+# Explicit heat conduction. Boundary cells remain zero.
+skell recipe heat with steps as number, ratio as number, pulse as number, probe as number yields number
+skell let grid as tensor = allocate 2,32
+skell if ratio < 0 or ratio > 0.5 or pulse < 1 or pulse > 30
+    skell exit -1
+skell endif
+skell put grid at 0,pulse = 1
+skell var row = 0
+skell var i = 1
+skell var left = 0
+skell var mid = 0
+skell var right = 0
+skell repeat steps limit 32
+    skell set i = 1
+    skell repeat 30 limit 30
+        skell set left = cell grid at row,i-1
+        skell set mid = cell grid at row,i
+        skell set right = cell grid at row,i+1
+        skell put grid at 1-row,i = mid+ratio*(left-2*mid+right)
+        skell set i = i+1
+    skell endrepeat
+    skell set row = 1-row
+skell endrepeat
+skell return cell grid at row,probe
+skell end
+
+# Two-parameter affine regression on symmetric training points.
+skell recipe loss with w as number, b as number, lo as number, hi as number yields number
+skell let u = b-w-lo
+skell let v = b+w-hi
+skell return (u*u+v*v)*0.5
+skell end
+skell reverse slope from loss by w
+skell reverse bias from loss by b
+skell recipe fit with epochs as number, rate as number, lo as number, hi as number, query as number yields number
+skell var w = 0
+skell var b = 0
+skell var dw = 0
+skell var db = 0
+skell var active = true
+skell repeat epochs limit 256
+    skell if active
+        skell set dw = slope(w,b,lo,hi)
+        skell set db = bias(w,b,lo,hi)
+        skell if dw*dw+db*db < 1/1000000/1000000
+            skell set active = false
+        skell else
+            skell set w = w-rate*dw
+            skell set b = b-rate*db
+        skell endif
+    skell endif
+skell endrepeat
+skell return w*query+b
+skell end
+# Public-input modular multiplication. Each intermediate fits exactly.
+# Precondition a < modulus; b can be any u32. Invalid domain returns -1.
+skell recipe modmul with a as number, b as number, modulus as number yields number
+skell let x as u32 = a
+skell let y as u32 = b
+skell let m as u32 = modulus
+skell if x >= m
+    skell exit -1
+skell endif
+skell var bit = 65536*32768
+skell var rest = y
+skell var result = 0
+skell repeat 32 limit 32
+    skell set result = result+result
+    skell if result >= m
+        skell set result = result-m
+    skell endif
+    skell if rest >= bit
+        skell set rest = rest-bit
+        skell set result = result+x
+        skell if result >= m
+            skell set result = result-m
+        skell endif
+    skell endif
+    skell set bit = bit*0.5
+skell endrepeat
+skell return result
+skell end
+reveal modmul
+reveal orbit
+reveal heat
+reveal fit
+awaken

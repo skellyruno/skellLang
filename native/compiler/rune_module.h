@@ -32,7 +32,13 @@ struct Expression {
     TypedArena types{};
     std::uint32_t cost=0;
 };
-struct Local {Symbol symbol;Expression expr;};
+enum class Flow {value,variable,assign,repeat,finish,branch,alternate,join,exit};
+struct Local {
+    Symbol symbol;
+    Expression expr;
+    Flow flow=Flow::value;
+    std::size_t operand=0; // assignment slot, repeat limit or matching opener
+};
 struct Function {
     std::size_t line=0,unit=0;
     std::string name;
@@ -847,6 +853,82 @@ inline Function reverse_derivative(const Module& m,const Function& original,View
     if(cost>100000)throw std::runtime_error("reverse derivative work budget");
     out.cost=static_cast<std::uint32_t>(cost);return out;
 }
+inline bool structured(const Function& f){
+    for(const auto& l:f.locals)if(l.flow!=Flow::value)return true;
+    return false;
+}
+// Structured statements retain their typed expressions and lexical order.
+// No new owner or borrow may be introduced on only one control-flow path.
+struct Blocks {
+    std::vector<std::size_t> stack;
+    bool statement(Function& f,const Module& m,View s){
+        Flow op;
+        View rhs="0",name;
+        std::size_t operand=0;
+        if(prefix(s,"skell var ")||prefix(s,"skell set ")){
+            op=prefix(s,"skell var ")?Flow::variable:Flow::assign;
+            s.remove_prefix(10);
+            const auto eq=s.find(" = ");
+            if(eq==View::npos)throw std::runtime_error("expected NAME = expression");
+            name=s.substr(0,eq);rhs=s.substr(eq+3);
+            if(!valid_name(name))throw std::runtime_error("invalid variable name");
+            operand=local_index(f,name);
+            if(op==Flow::variable){
+                if(!stack.empty()||collection_name(f,name)||local_kind(f,name)!=Kind::invalid||m.find(name)!=m.functions.size())
+                    throw std::runtime_error("variable must be new and outside blocks");
+            }else if(operand<f.inputs.size()||operand>=f.inputs.size()+f.locals.size()||
+                      f.locals[operand-f.inputs.size()].flow!=Flow::variable)
+                throw std::runtime_error("assignment requires a mutable variable");
+        }else if(prefix(s,"skell exit ")){
+            if(stack.empty())throw std::runtime_error("exit requires a block");
+            op=Flow::exit;rhs=s.substr(11);
+        }else if(prefix(s,"skell repeat ")){
+            op=Flow::repeat;s.remove_prefix(13);
+            const auto sep=s.rfind(" limit ");
+            if(sep==View::npos)throw std::runtime_error("repeat requires a static limit");
+            rhs=s.substr(0,sep);
+            for(char c:s.substr(sep+7)){
+                if(!digit(c))throw std::runtime_error("invalid repeat limit");
+                operand=operand*10+static_cast<unsigned>(c-'0');
+                if(operand>4096)throw std::runtime_error("repeat limit exceeds 4096");
+            }
+            if(!operand)throw std::runtime_error("positive repeat limit required");
+        }else if(prefix(s,"skell if ")){
+            op=Flow::branch;rhs=s.substr(9);
+        }else if(s=="skell else"||s=="skell endif"||s=="skell endrepeat"){
+            if(stack.empty())throw std::runtime_error("unmatched block terminator");
+            operand=stack.back();
+            const auto opening=f.locals[operand].flow;
+            if(s=="skell endrepeat"&&opening==Flow::repeat)op=Flow::finish;
+            else if(s=="skell else"&&opening==Flow::branch)op=Flow::alternate;
+            else if(s=="skell endif"&&(opening==Flow::branch||opening==Flow::alternate))op=Flow::join;
+            else throw std::runtime_error("mismatched block terminator");
+            stack.pop_back();
+        }else return false;
+        if(f.locals.size()>=32)throw std::runtime_error("local and statement budget");
+        auto e=parse_expression(rhs,m,f);
+        const auto type=e.types.kinds[e.nodes.size()-1];
+        if((op==Flow::exit&&type!=f.result)||(op==Flow::branch&&type!=Kind::truth)||(op==Flow::repeat&&type!=Kind::number)||
+           (op==Flow::assign&&type!=local_kind(f,name)))throw std::runtime_error("statement type mismatch");
+        if(op==Flow::branch||op==Flow::repeat||op==Flow::alternate){
+            if(stack.size()>=8)throw std::runtime_error("block nesting limit");
+            stack.push_back(f.locals.size());
+        }
+        auto key=op==Flow::variable?std::string(name):"#statement"+std::to_string(f.locals.size());
+        f.locals.push_back({{std::move(key),type},std::move(e),op,operand});
+        return true;
+    }
+};
+inline std::uint32_t work_budget(const Function& f){
+    std::uint64_t total=f.returns.cost,multiplier=1;
+    for(const auto& l:f.locals){
+        total+=multiplier*(l.expr.cost+(l.flow==Flow::value?0u:1u));
+        if(l.flow==Flow::repeat)multiplier*=l.operand;
+        if(l.flow==Flow::finish)multiplier/=f.locals[l.operand].operand;
+        if(total>100000||multiplier>100000)throw std::runtime_error("expanded work budget");
+    }
+    return static_cast<std::uint32_t>(total);
+}
 inline Module parse_module(View source,Module m={}){
     const auto imported=m.functions.size();
     const auto visible=std::move(m.exports);
@@ -862,6 +944,7 @@ inline Module parse_module(View source,Module m={}){
     const auto declared_kind=[&](View text){
         return text=="T"?specialization:kind(text);
     };
+    Blocks blocks;
     Function f;bool active=false,header=false,ended=false;
     std::size_t rows=0,line=0;
     while(!source.empty()){
@@ -875,6 +958,9 @@ inline Module parse_module(View source,Module m={}){
             if(!header){if(s!="skelly rune 2")throw std::runtime_error("expected skelly rune 2");header=true;continue;}
             if(ended)throw std::runtime_error("nothing follows awaken");
             if(active){
+                if(f.returns.nodes.empty()&&blocks.statement(f,m,s))continue;
+                if(!blocks.stack.empty()&&!prefix(s,"skell put "))
+                    throw std::runtime_error("block requires set, put, exit, repeat, if or matching terminator");
                 if(s=="skell end"){
                     if(f.returns.nodes.empty())throw std::runtime_error("missing return");
                     if(imported){
@@ -888,10 +974,7 @@ inline Module parse_module(View source,Module m={}){
                         for(const auto& l:f.locals)verify(l.expr);
                         verify(f.returns);
                     }
-                    std::uint64_t total=f.returns.cost;
-                    for(const auto& l:f.locals)total+=l.expr.cost;
-                    if(total>100000)throw std::runtime_error("expanded work budget");
-                    f.cost=static_cast<std::uint32_t>(total);m.functions.push_back(std::move(f));f=Function{};active=false;
+                    f.cost=work_budget(f);m.functions.push_back(std::move(f));f=Function{};active=false;
                     if(specialization==Kind::number){
                         source=replay;line=replay_line;specialization=Kind::truth;
                     }else specialization=Kind::invalid;
@@ -934,7 +1017,14 @@ inline Module parse_module(View source,Module m={}){
                     }
                     auto e=parse_expression(s.substr(sep+3),m,f);
                     const Kind t=e.types.kinds[e.nodes.size()-1];
-                    if(as!=View::npos&&declared_kind(declaration.substr(as+4))!=t)
+                    if(annotation=="u32"&&t==Kind::number){
+                        // A checked refinement, not wrapping arithmetic.
+                        if(e.nodes.size()>=64||e.cost>=100000)throw std::runtime_error("u32 expression budget");
+                        ExprNode check{};check.op=ExprOp::checked_count;check.argc=1;
+                        check.args[0]=static_cast<int>(e.nodes.size()-1);
+                        check.token={e.source.size()+1,10};e.source+=" 4294967295";
+                        e.types.kinds[e.nodes.size()]=t;e.nodes.push_back(check);++e.cost;
+                    }else if(as!=View::npos&&declared_kind(declaration.substr(as+4))!=t)
                         throw std::runtime_error("local type mismatch for "+std::string(name));
                     f.locals.push_back(Local{Symbol{std::string(name),t},std::move(e)});
                 }else if(prefix(s,"skell put ")){
@@ -963,6 +1053,7 @@ inline Module parse_module(View source,Module m={}){
                 const auto id=m.find(s.substr(from+6,by-from-6));
                 if(id==m.functions.size()||(id<imported&&std::find(visible.begin(),visible.end(),id)==visible.end()))
                     throw std::runtime_error("unknown or private derivative source");
+                if(structured(m.functions[id]))throw std::runtime_error("differentiate the scalar step before looping");
                 auto derived=reverse?reverse_derivative(m,m.functions[id],s.substr(0,from),s.substr(by+4),line):
                                      derive_function(m,m.functions[id],s.substr(0,from),s.substr(by+4),line);
                 m.functions.push_back(std::move(derived));continue;

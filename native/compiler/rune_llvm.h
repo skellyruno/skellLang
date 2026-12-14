@@ -81,7 +81,12 @@ struct LLVMFunction {
         const auto t=llvm_type(e.types.kinds[i]);
         if(n.op==ExprOp::literal)return llvm_number(decimal(token(e,n)));
         if(n.op==ExprOp::truth)return token(e,n)=="true"?"1":"0";
-        if(n.op==ExprOp::name)return locals.at(local_index(function,token(e,n)));
+        if(n.op==ExprOp::name){
+            const auto slot=local_index(function,token(e,n));
+            if(slot>=function.inputs.size()&&function.locals[slot-function.inputs.size()].flow==Flow::variable)
+                return instruction("load "+t+", ptr %slot"+std::to_string(slot));
+            return locals.at(slot);
+        }
         if(n.op==ExprOp::positive)return arg(0);
         if(is_alloc_op(n.op)){
             const auto count=arg(0),name=std::string(token(e,n));
@@ -152,11 +157,11 @@ struct LLVMFunction {
             const auto start=block,header=label(),body=label(),exit=label();
             const auto next_index="%v"+std::to_string(next++),next_value="%v"+std::to_string(next++);
             line("br label %"+header);enter(header);
-            const auto i=instruction("phi double [ "+llvm_number(0.)+", %"+start+" ], [ "+next_index+", %"+body+" ]");
+            const auto scan_index=instruction("phi double [ "+llvm_number(0.)+", %"+start+" ], [ "+next_index+", %"+body+" ]");
             const auto acc=instruction("phi double [ "+initial+", %"+start+" ], [ "+next_value+", %"+body+" ]");
-            const auto done=instruction("fcmp oge double "+i+", "+count);
+            const auto done=instruction("fcmp oge double "+scan_index+", "+count);
             line("br i1 "+done+", label %"+exit+", label %"+body);enter(body);
-            const auto absolute=instruction("fadd double "+start_index+", "+i);
+            const auto absolute=instruction("fadd double "+start_index+", "+scan_index);
             // The checked slice bounds dominate this loop, so every
             // converted index is integral and strictly within the owner.
             const auto offset=instruction("fptoui double "+absolute+" to i64");
@@ -164,7 +169,7 @@ struct LLVMFunction {
             const auto value=instruction("load double, ptr "+ptr+", align 8");
             line(next_value+" = call double @sk_"+std::string(token(e,n))+"(double "+acc+", double "+value+", double "+absolute+captures+")");
             line("store double "+next_value+", ptr "+ptr+", align 8");
-            line(next_index+" = fadd double "+i+", "+llvm_number(1.));
+            line(next_index+" = fadd double "+scan_index+", "+llvm_number(1.));
             line("br label %"+header);enter(exit);return acc;
         }
         if(n.op==ExprOp::fold){
@@ -282,6 +287,12 @@ struct LLVMFunction {
         }
         return boolean(instruction(op+" "+a+", "+b));
     }
+    void cleanup(){
+        for(auto it=allocations.rbegin();it!=allocations.rend();++it){
+            const auto owner=heap.find(*it);
+            if(owner!=heap.end())release_owner(owner->second);
+        }
+    }
     std::string emit(bool exported){
         code="define "+std::string(exported?"":"internal ")+llvm_type(function.result)+(proven?" @skell_proven_":" @sk_")+function.name+"(";
         for(std::size_t i=0;i<function.inputs.size();++i){
@@ -290,19 +301,73 @@ struct LLVMFunction {
             code+=llvm_type(function.inputs[i].type)+" "+name;locals.push_back(name);
         }
         code+=proven?") alwaysinline {\nentry:\n":") {\nentry:\n";
+        // Entry allocas are promoted to SSA by LLVM. Nested loops never
+        // allocate in a back edge, including unoptimized builds.
+        for(std::size_t i=0;i<function.locals.size();++i){
+            const auto& l=function.locals[i];
+            if(l.flow==Flow::variable||l.flow==Flow::repeat)
+                line("%slot"+std::to_string(function.inputs.size()+i)+" = alloca "+llvm_type(l.symbol.type));
+        }
+        struct Frame {std::string head,exit;};
+        std::vector<Frame> frames;
         if(!proven&&(!optimize||exported))for(std::size_t i=0;i<function.inputs.size();++i){
             if(function.inputs[i].type==Kind::number)(void)finite(locals[i]);
             else line("call void @skell_checked_truth(i32 "+locals[i]+")");
         }
         for(const auto& l:function.locals){
             if(is_move_op(l.expr.nodes.back().op)||is_borrow_op(l.expr.nodes.back().op))active_owner=l.symbol.name.substr(0,l.symbol.name.size()-8);
-            locals.push_back(expr(l.expr,static_cast<int>(l.expr.nodes.size()-1)));
+            const auto slot="%slot"+std::to_string(locals.size());
+            const auto type=llvm_type(l.symbol.type);
+            const auto evaluate=[&]{return expr(l.expr,static_cast<int>(l.expr.nodes.size()-1));};
+            std::string value;
+            switch(l.flow){
+            case Flow::value:value=evaluate();break;
+            case Flow::exit:{
+                const auto result=evaluate();
+                cleanup();
+                line("ret "+type+" "+result);
+                enter(label()); // unreachable continuation until enclosing join
+                break;
+            }
+            case Flow::variable:case Flow::assign:{
+                const auto target=l.flow==Flow::variable?slot:"%slot"+std::to_string(l.operand);
+                line("store "+type+" "+evaluate()+", ptr "+target);break;
+            }
+            case Flow::repeat:{
+                const auto count=evaluate();
+                (void)checked_integer(count,llvm_number(static_cast<double>(l.operand)),true);
+                line("store double "+count+", ptr "+slot);
+                Frame loop{label(),label()};
+                line("br label %"+loop.head);enter(loop.head);
+                const auto left=instruction("load double, ptr "+slot);
+                const auto done=instruction("fcmp oeq double "+left+", 0.0");
+                const auto body=label();
+                line("br i1 "+done+", label %"+loop.exit+", label %"+body);enter(body);
+                const auto remaining=instruction("fsub double "+left+", 1.0");
+                line("store double "+remaining+", ptr "+slot);frames.push_back(loop);break;
+            }
+            case Flow::finish:{
+                const auto loop=frames.back();frames.pop_back();
+                line("br label %"+loop.head);enter(loop.exit);break;
+            }
+            case Flow::branch:{
+                const auto test=instruction("icmp ne i32 "+evaluate()+", 0");
+                const auto yes=label(),no=label();
+                line("br i1 "+test+", label %"+yes+", label %"+no);
+                enter(yes);frames.push_back({"",no});break;
+            }
+            case Flow::alternate:{
+                const auto join=label();
+                line("br label %"+join);enter(frames.back().exit);
+                frames.back().exit=join;break;
+            }
+            case Flow::join:
+                line("br label %"+frames.back().exit);enter(frames.back().exit);frames.pop_back();break;
+            }
+            locals.push_back(std::move(value));
         }
         auto value=expr(function.returns,static_cast<int>(function.returns.nodes.size()-1));
-        for(auto it=allocations.rbegin();it!=allocations.rend();++it){
-            const auto owner=heap.find(*it);
-            if(owner!=heap.end())release_owner(owner->second);
-        }
+        cleanup();
         line("ret "+llvm_type(function.result)+" "+value);
         code+="}\n\n";return std::move(code);
     }
@@ -312,7 +377,7 @@ struct LLVMFunction {
 inline int bound_expression(const Module& m,const Function& f,const Expression& e,
                             const std::vector<int>& locals,int depth);
 inline int bound_function(const Module& m,const Function& f,std::vector<int> locals,int depth){
-    if(depth>32||f.result!=Kind::number||locals.size()!=f.inputs.size())return 2048;
+    if(structured(f)||depth>32||f.result!=Kind::number||locals.size()!=f.inputs.size())return 2048;
     for(const auto& input:f.inputs)if(input.type!=Kind::number)return 2048;
     for(const auto& l:f.locals){
         const int b=bound_expression(m,f,l.expr,locals,depth);
@@ -514,7 +579,10 @@ inline std::string body_key(const Function& f,bool optimize,bool exported){
     field(std::to_string(f.inputs.size()));
     for(const auto& s:f.inputs)symbol(s);
     field(std::to_string(f.locals.size()));
-    for(const auto& l:f.locals){symbol(l.symbol);expression(l.expr);}
+    for(const auto& l:f.locals){
+        symbol(l.symbol);expression(l.expr);
+        k+=static_cast<char>(l.flow);field(std::to_string(l.operand));
+    }
     expression(f.returns);return k;
 }
 inline std::vector<bool> proven_functions(const Module& m,const std::vector<bool>& keep,bool optimize){

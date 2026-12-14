@@ -97,6 +97,12 @@ jobs:
           python tests/native/check_owned_collection.py build-frontend/skell
           python tests/native/check_science.py build-frontend/skell
           python tests/native/check_challenges.py build-frontend/skell
+          build-frontend/skell compile examples/collections/flow.skell flow.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off tests/native/flow.cpp flow.ll -o build-frontend/flow
+          build-frontend/flow
+          build-frontend/skell compile examples/collections/flow.skell raw-flow.ll --no-opt
+          clang++ -std=c++17 -O0 -ffp-contract=off tests/native/flow.cpp raw-flow.ll -o build-frontend/raw-flow
+          build-frontend/raw-flow
       - name: Compare SkellLang scanner and linked collections with native references
         if: runner.os == 'Linux'
         run: |
@@ -199,6 +205,7 @@ jobs:
           node tests/native/check_owned_collection.mjs build-frontend/skell
           node tests/native/check_science.mjs build-frontend/skell
           node tests/native/check_challenges.mjs build-frontend/skell
+          node tests/native/check_flow.mjs build-frontend/skell
           if build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm; then exit 1; fi
       - name: Compile and execute JavaScript backend
         run: |
