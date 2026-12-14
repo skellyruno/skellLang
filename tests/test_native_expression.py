@@ -21,7 +21,7 @@ class NativeExpressionTests(unittest.TestCase):
         samples=["x+y*2","-x/y","x - -0","blend(x,root(y))",
                  "flag","when flag then x otherwise y","x < y","x and y",
                  "not flag and x <= y","when x == y then true otherwise false",
-                 "x < y < 2","true == false","true < false","not x","when x then 1 otherwise 2",
+                 "+flag","+x","x < y < 2","true == false","true < false","not x","when x then 1 otherwise 2",
                  "when flag then true otherwise 1","flag or false and true","not x == y",
                  "x +","x + z","0.0000000000","blend(x,)","abs()",
                  "0x10","x\u00a0y","x\ud800","(" * 25 + "x" + ")" * 25,

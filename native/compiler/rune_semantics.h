@@ -35,7 +35,7 @@ bool type_expression(const ArithmeticParser& p,TypedArena& ir,Resolver resolve) 
         case ExprOp::add:case ExprOp::sub:case ExprOp::mul:case ExprOp::div:
             if(n.argc==2&&args[0]==number&&args[1]==number)k=number;
             break;
-        case ExprOp::neg:if(n.argc==1&&args[0]==number)k=number;break;
+        case ExprOp::neg:case ExprOp::positive:if(n.argc==1&&args[0]==number)k=number;break;
         case ExprOp::logical_not:if(n.argc==1&&args[0]==truth)k=truth;break;
         case ExprOp::logical_and:case ExprOp::logical_or:
             if(n.argc==2&&args[0]==truth&&args[1]==truth)k=truth;

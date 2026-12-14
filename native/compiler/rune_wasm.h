@@ -1,0 +1,123 @@
+#pragma once
+#include "rune_module.h"
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <locale>
+#include <sstream>
+
+namespace skell {
+using Bytes=std::vector<std::uint8_t>;
+inline void byte(Bytes& b,unsigned v){b.push_back(static_cast<std::uint8_t>(v));}
+inline void uleb(Bytes& b,std::size_t v){
+    do{unsigned x=static_cast<unsigned>(v&127);v>>=7;byte(b,x|(v?128:0));}while(v);
+}
+inline void append(Bytes& b,const Bytes& a){b.insert(b.end(),a.begin(),a.end());}
+inline void sized(Bytes& b,const Bytes& a){uleb(b,a.size());append(b,a);}
+inline void section(Bytes& b,unsigned id,const Bytes& a){byte(b,id);sized(b,a);}
+inline void get(Bytes& b,std::size_t i){byte(b,0x20);uleb(b,i);}
+inline void call(Bytes& b,std::size_t i){byte(b,0x10);uleb(b,i);}
+inline unsigned type(Kind k){return k==Kind::number?0x7c:0x7f;}
+inline void f64(Bytes& b,double x){
+    static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559,"binary64 required");
+    std::uint64_t bits=0;std::memcpy(&bits,&x,8);byte(b,0x44);
+    for(unsigned i=0;i<8;++i)byte(b,static_cast<unsigned>(bits>>(i*8)));
+}
+inline double decimal(View v){
+    // Locale-independent conversion of the grammar's bounded decimal.
+    std::istringstream in{std::string(v)};in.imbue(std::locale::classic());
+    double x=0;in>>x;
+    if(!in||!in.eof()||!std::isfinite(x))throw std::runtime_error("invalid decimal");
+    return x;
+}
+inline void emit_expr(Bytes& b,const Module& m,const Function& f,const Expression& e,int i,bool optimize){
+    const auto& n=e.nodes[static_cast<std::size_t>(i)];
+    const auto arg=[&](int j){emit_expr(b,m,f,e,n.args[j],optimize);};
+    switch(n.op){
+    case ExprOp::literal:f64(b,decimal(token(e,n)));return;
+    case ExprOp::truth:byte(b,0x41);byte(b,token(e,n)=="true"?1:0);return;
+    case ExprOp::name:get(b,local_index(f,token(e,n)));return;
+    case ExprOp::positive:arg(0);return;
+    case ExprOp::call:
+        for(int j=0;j<n.argc;++j)arg(j);
+        if(token(e,n)=="abs")byte(b,0x99);
+        else if(token(e,n)=="root"){byte(b,0x9f);call(b,0);}
+        else call(b,m.find(token(e,n))+1);
+        return;
+    case ExprOp::choose:
+        // Native optimization: fold only a literal truth condition, never
+        // evaluate an unselected branch or reorder a trapping expression.
+        if(optimize&&e.nodes[static_cast<std::size_t>(n.args[0])].op==ExprOp::truth){
+            arg(token(e,e.nodes[static_cast<std::size_t>(n.args[0])])=="true"?1:2);return;
+        }
+        arg(0);byte(b,0x04);byte(b,type(e.types.kinds[i]));arg(1);byte(b,0x05);arg(2);byte(b,0x0b);return;
+    case ExprOp::logical_and:case ExprOp::logical_or:
+        arg(0);byte(b,0x04);byte(b,0x7f);
+        if(n.op==ExprOp::logical_and)arg(1);else {byte(b,0x41);byte(b,1);}
+        byte(b,0x05);
+        if(n.op==ExprOp::logical_or)arg(1);else {byte(b,0x41);byte(b,0);}
+        byte(b,0x0b);return;
+    default:break;
+    }
+    for(int j=0;j<n.argc;++j)arg(j);
+    unsigned op=0;bool checked=false;
+    switch(n.op){
+    case ExprOp::add:op=0xa0;checked=true;break;
+    case ExprOp::sub:op=0xa1;checked=true;break;
+    case ExprOp::mul:op=0xa2;checked=true;break;
+    case ExprOp::div:op=0xa3;checked=true;break;
+    case ExprOp::neg:op=0x9a;break;
+    case ExprOp::logical_not:op=0x45;break;
+    case ExprOp::eq:op=e.types.kinds[n.args[0]]==Kind::truth?0x46:0x61;break;
+    case ExprOp::ne:op=e.types.kinds[n.args[0]]==Kind::truth?0x47:0x62;break;
+    case ExprOp::lt:op=0x63;break;case ExprOp::gt:op=0x64;break;
+    case ExprOp::le:op=0x65;break;case ExprOp::ge:op=0x66;break;
+    default:throw std::runtime_error("unknown typed operation");
+    }
+    byte(b,op);if(checked)call(b,0);
+}
+inline Bytes emit_wasm(const Module& m,bool optimize=true){
+    Bytes result{0,0x61,0x73,0x6d,1,0,0,0};
+    // Intern identical signatures. Internal finite-check helper index zero.
+    std::vector<Bytes> signatures{{0x60,1,0x7c,1,0x7c}};
+    Bytes functions;uleb(functions,m.functions.size()+1);uleb(functions,0);
+    for(const auto& f:m.functions){
+        Bytes sig{0x60};uleb(sig,f.inputs.size());
+        for(const auto& p:f.inputs)byte(sig,type(p.type));
+        byte(sig,1);byte(sig,type(f.result));
+        auto it=std::find(signatures.begin(),signatures.end(),sig);
+        if(!optimize||it==signatures.end()){uleb(functions,signatures.size());signatures.push_back(std::move(sig));}
+        else uleb(functions,static_cast<std::size_t>(it-signatures.begin()));
+    }
+    Bytes types;uleb(types,signatures.size());for(const auto& s:signatures)append(types,s);
+    section(result,1,types);section(result,3,functions);
+    Bytes exports;uleb(exports,m.exports.size());
+    for(auto i:m.exports){const auto& name=m.functions[i].name;uleb(exports,name.size());
+        for(unsigned char c:name)byte(exports,c);
+        byte(exports,0);uleb(exports,i+1);}
+    section(result,7,exports);
+    Bytes code;uleb(code,m.functions.size()+1);
+    Bytes check{0};get(check,0);byte(check,0x99);f64(check,std::numeric_limits<double>::max());
+    append(check,Bytes{0x65,0x04,0x40,0x05,0x00,0x0b});get(check,0);byte(check,0x0b);sized(code,check);
+    for(std::size_t fi=0;fi<m.functions.size();++fi){
+        const auto& f=m.functions[fi];Bytes body;uleb(body,f.locals.size());
+        for(const auto& l:f.locals){byte(body,1);byte(body,type(l.symbol.type));}
+        // Only exported functions can receive unchecked values from the host.
+        if(!optimize||std::find(m.exports.begin(),m.exports.end(),fi)!=m.exports.end()){
+            for(std::size_t i=0;i<f.inputs.size();++i){
+                get(body,i);
+                if(f.inputs[i].type==Kind::number){call(body,0);byte(body,0x1a);}
+                else append(body,Bytes{0x41,1,0x4b,0x04,0x40,0,0x0b});
+            }
+        }
+        for(std::size_t i=0;i<f.locals.size();++i){
+            const auto& e=f.locals[i].expr;
+            emit_expr(body,m,f,e,static_cast<int>(e.nodes.size()-1),optimize);
+            byte(body,0x21);uleb(body,f.inputs.size()+i);
+        }
+        emit_expr(body,m,f,f.returns,static_cast<int>(f.returns.nodes.size()-1),optimize);
+        byte(body,0x0b);sized(code,body);
+    }
+    section(result,10,code);return result;
+}
+}

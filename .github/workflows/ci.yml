@@ -94,6 +94,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Build independent compiler
+        run: |
+          cmake -S native/compiler -B build-frontend -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-frontend --config Release --parallel 2
+      - name: Standalone compiler execution parity
+        run: |
+          build-frontend/skell check examples/RuneAudio.skell
+          build-frontend/skell compile examples/RuneAudio.skell native-rune.wasm
+          python -m skelllang.rune examples/RuneAudio.skell reference-rune.mjs --target web
+          node tests/native/check_rune2_web.mjs native-rune.wasm reference-rune.mjs
+          build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm
+          python -m skelllang.rune examples/RuneFlash.skell reference-flash.wasm
+          node tests/native/check_standalone_web.mjs native-flash.wasm reference-flash.wasm
+          if build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm; then exit 1; fi
       - name: Compile and execute JavaScript backend
         run: |
           python -m skelllang.codex examples/CodexGame.skell codex-game.mjs --target web

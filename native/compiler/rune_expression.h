@@ -4,7 +4,7 @@
 #include "rune_lexer.h"
 #include <cstring>
 namespace skell {
-enum class ExprOp : int { literal, name, add, sub, mul, div, neg, call, truth, logical_not, logical_and, logical_or, eq, ne, lt, le, gt, ge, choose };
+enum class ExprOp : int { literal, name, add, sub, mul, div, neg, call, truth, logical_not, logical_and, logical_or, eq, ne, lt, le, gt, ge, choose, positive };
 struct ExprNode {
     ExprOp op;
     Token token;
@@ -15,7 +15,7 @@ struct ArithmeticParser {
     const char* source;
     const Token* tokens;
     std::size_t count, pos=0;
-    ExprNode nodes[64];
+    ExprNode nodes[64]{};
     int used=0;
     bool full=false;
 
@@ -75,6 +75,7 @@ struct ArithmeticParser {
             lhs=expr(60,depth+1);
             if(lhs<0)return -1;
             if(c=='-')lhs=add(ExprOp::neg,t,&lhs,1);
+            else if(full)lhs=add(ExprOp::positive,t,&lhs,1);
         }else if(digit(c)||c=='.'){
             // Match NUMBER exactly; conversion is performed by the host.
             int before=0,after=0;bool dot=false;

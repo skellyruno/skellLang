@@ -57,6 +57,7 @@ def _native_expression(source,scope,functions):
         if op==0:node=Expr("const",kind,value=float(token))
         elif op==1:node=Expr("local",kind,value=token)
         elif op==8:node=Expr("const",kind,value=token=="true")
+        elif op==19:node=args[0]
         elif op==7:
             if token in BUILTINS and tuple(a.kind for a in args)==BUILTINS[token]:
                 node=Expr(token,kind,args)
