@@ -66,7 +66,7 @@ const {instance} = compiled;
     return js+R"JS(
 const plans = new Map(), choices = new Map();
 const typedLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float64Array.prototype),"length").get;
-let devicePromise, epoch = 0, retryAfter = 0;
+let devicePromise, epoch = 0, retryAfter = 0, activeGpu = 0;
 function invalidate(pending) {
   if (devicePromise !== pending) return;
   devicePromise = undefined;
@@ -107,12 +107,12 @@ function getPlan(name) {
 }
 async function dispatch(plan, input) {
   const {device,pipeline} = plan;
-  const size=input.length*4;
+  const size=input.byteLength;
   let buffer,readback;
   try {
     buffer=device.createBuffer({size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
     readback=device.createBuffer({size,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
-    device.queue.writeBuffer(buffer,0,new Uint32Array(input));
+    device.queue.writeBuffer(buffer,0,input);
     const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),
       entries:[{binding:0,resource:{buffer}}]});
     const encoder=device.createCommandEncoder();
@@ -142,7 +142,7 @@ export async function mapNumbers(name, values, mode="auto") {
   const key=name+":"+Math.floor(Math.log2(length||1));
   const automatic=mode==="auto";
   const candidate=mode!=="cpu" && length>0 && shaders.has(name) &&
-    (!automatic || (length>=65536 && choices.get(key)!=="cpu" && globalThis.navigator?.gpu && performance.now()>=retryAfter));
+    (!automatic || (length>=65536 && activeGpu<2 && choices.get(key)!=="cpu" && globalThis.navigator?.gpu && performance.now()>=retryAfter));
   // The synchronous path snapshots directly into private WASM memory.
   const input=candidate?new Float64Array(values):values;
   const cpu=()=>{
@@ -154,24 +154,40 @@ export async function mapNumbers(name, values, mode="auto") {
     instance.exports[name](length);
     return cells.slice();
   };
-  const eligible=candidate &&
-    input.every(x=>Number.isInteger(x)&&x>=0&&x<=65535&&!Object.is(x,-0));
+  // Validate and pack together, avoiding a second full conversion pass.
+  let packed;
+  if(candidate){
+    packed=new Uint32Array(length);
+    for(let i=0;i<length;++i){
+      const x=input[i];
+      if(!Number.isInteger(x)||x<0||x>65535||Object.is(x,-0)){packed=undefined;break;}
+      packed[i]=x;
+    }
+  }
+  const eligible=packed!==undefined;
   if (!eligible) {
     if (mode==="gpu") throw new RangeError("batch outside proven GPU domain");
     return {backend:"wasm",values:cpu()};
   }
+  // Bound simultaneous transfers. Auto mode stays responsive under load;
+  // forced mode reports saturation rather than silently choosing CPU.
+  if(activeGpu>=2){
+    if(!automatic)throw new Error("GPU batch capacity");
+    return {backend:"wasm",values:cpu()};
+  }
   let start,result;
   const generation=epoch;
+  ++activeGpu;
   try {
     const plan=await getPlan(name);
     start=performance.now();
-    result=await dispatch(plan,input);
+    result=await dispatch(plan,packed);
     if (plan.pending!==devicePromise) throw new Error("WebGPU device lost");
   } catch(error) {
     if (!automatic) throw error;
     if (generation===epoch) choices.set(key,"cpu");
     return {backend:"wasm",values:cpu()};
-  }
+  } finally { --activeGpu; }
   if (automatic && !choices.has(key)) {
     const middle=performance.now();
     const reference=cpu();

@@ -4,7 +4,7 @@
 #include "rune_lexer.h"
 #include <cstring>
 namespace skell {
-enum class ExprOp : int { literal, name, add, sub, mul, div, neg, call, truth, logical_not, logical_and, logical_or, eq, ne, lt, le, gt, ge, choose, positive, lookup };
+enum class ExprOp : int { literal, name, add, sub, mul, div, neg, call, truth, logical_not, logical_and, logical_or, eq, ne, lt, le, gt, ge, choose, positive, lookup, checked_count };
 struct ExprNode {
     ExprOp op;
     Token token;

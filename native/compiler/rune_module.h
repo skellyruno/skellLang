@@ -76,7 +76,24 @@ inline std::vector<std::size_t> numeric_slots(const Function& f,View name){
     }
     return slots;
 }
+inline std::string length_key(View name){return std::string(name)+".#length";}
+inline std::size_t length_slot(const Function& f,View name){return local_index(f,length_key(name));}
+inline bool has_length(const Function& f,View name){
+    return length_slot(f,name)<f.inputs.size()+f.locals.size();
+}
+inline Expression slot_expression(View name){
+    Expression e;e.source=std::string(name);ExprNode n{};n.op=ExprOp::name;n.token={0,name.size()};
+    e.nodes.push_back(n);e.types.kinds[0]=Kind::number;e.cost=1;return e;
+}
 inline Expression parse_expression(View source,const Module& m,const Function& f){
+    if(prefix(source,"length ")){
+        const auto name=source.substr(7);
+        if(!valid_name(name))throw std::runtime_error("invalid length operand");
+        if(has_length(f,name))return slot_expression(length_key(name));
+        const auto slots=numeric_slots(f,name);
+        if(slots.empty())throw std::runtime_error("length requires existing collection");
+        return parse_expression(std::to_string(slots.size()),m,f);
+    }
     if(prefix(source,"lookup ")){
         const auto split=source.find(" at ",7);
         if(split==View::npos||source.size()>512)throw std::runtime_error("invalid lookup syntax");
@@ -111,7 +128,10 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
         const auto name=source.substr(n.token.start,n.token.size);
         if(!call){
             const auto resolved=local_kind(f,name);
-            if(resolved==Kind::invalid&&name.find('[')!=View::npos)
+            const auto bracket=name.find('[');
+            if(bracket!=View::npos&&has_length(f,name.substr(0,bracket)))
+                throw std::runtime_error("runtime-length collection requires lookup");
+            if(resolved==Kind::invalid&&bracket!=View::npos)
                 throw std::runtime_error("unknown collection or index out of bounds at expression column "+
                                          std::to_string(n.token.start+1));
             return resolved;
@@ -179,6 +199,73 @@ inline void collection(Function& f,const Module& m,View name,View items,bool rec
     }
     for(auto& l:elements)f.locals.push_back(std::move(l));
 }
+// Copy a fixed collection into a new immutable value with runtime logical
+// length. All source elements were already evaluated; inactive capacity
+// remains inaccessible. No raw pointers or heap allocation in generated code.
+inline void take_collection(Function& f,const Module& m,View name,View value){
+    const auto split=value.find(" from ",5);
+    if(split==View::npos)throw std::runtime_error("expected take COUNT from COLLECTION");
+    const auto from=value.substr(split+6);
+    if(!valid_name(from)||has_length(f,from))throw std::runtime_error("take needs a fixed numbers source");
+    const auto slots=numeric_slots(f,from);
+    if(slots.empty()||f.locals.size()+slots.size()+1>32)throw std::runtime_error("take collection capacity");
+    auto count=parse_expression(value.substr(5,split-5),m,f);
+    if(count.types.kinds[count.nodes.size()-1]!=Kind::number||count.nodes.size()>=64)
+        throw std::runtime_error("take count must be numeric");
+    const int child=static_cast<int>(count.nodes.size()-1);
+    const auto capacity=std::to_string(slots.size());
+    const auto offset=count.source.size()+1;
+    count.source+=" ";count.source+=capacity;
+    ExprNode check{};check.op=ExprOp::checked_count;check.token={offset,capacity.size()};check.args[0]=child;check.argc=1;
+    count.types.kinds[count.nodes.size()]=Kind::number;count.nodes.push_back(check);++count.cost;
+    std::vector<Local> elements;
+    elements.push_back({{length_key(name),Kind::number},std::move(count)});
+    for(std::size_t i=0;i<slots.size();++i){
+        const auto index="["+std::to_string(i)+"]";
+        elements.push_back({{std::string(name)+index,Kind::number},slot_expression(std::string(from)+index)});
+    }
+    for(auto& element:elements)f.locals.push_back(std::move(element));
+}
+inline void text_literal(Function& f,const Module& m,View name,View value){
+    if(value.size()<2||value.size()>512||value.front()!='"'||value.back()!='"')
+        throw std::runtime_error("expected quoted text literal");
+    value.remove_prefix(1);value.remove_suffix(1);
+    std::vector<unsigned> scalars;
+    for(std::size_t i=0;i<value.size();){
+        unsigned cp=static_cast<unsigned char>(value[i++]);
+        if(cp=='"')throw std::runtime_error("unescaped quote");
+        if(cp=='\\'){
+            if(i==value.size())throw std::runtime_error("incomplete text escape");
+            const char esc=value[i++];
+            if(esc=='n')cp=10;
+            else if(esc=='r')cp=13;
+            else if(esc=='t')cp=9;
+            else if(esc=='"'||esc=='\\')cp=static_cast<unsigned char>(esc);
+            else if(esc=='u'){
+                if(i==value.size()||value[i++]!='{')throw std::runtime_error("expected Unicode escape");
+                cp=0;unsigned digits=0;
+                while(i<value.size()&&value[i]!='}'){
+                    const char h=value[i++];unsigned hex=0;
+                    if(h>='0'&&h<='9')hex=static_cast<unsigned>(h-'0');
+                    else if(h>='a'&&h<='f')hex=static_cast<unsigned>(h-'a'+10);
+                    else if(h>='A'&&h<='F')hex=static_cast<unsigned>(h-'A'+10);
+                    else throw std::runtime_error("invalid Unicode escape");
+                    if(++digits>6)throw std::runtime_error("Unicode escape too long");
+                    cp=cp*16+hex;
+                }
+                if(!digits||i==value.size())throw std::runtime_error("incomplete Unicode escape");
+                ++i;
+            }else throw std::runtime_error("unknown text escape");
+        }else if(cp<32||cp>126)throw std::runtime_error("text requires ASCII or Unicode escape");
+        if(cp>0x10ffff||(cp>=0xd800&&cp<=0xdfff))throw std::runtime_error("invalid Unicode scalar");
+        scalars.push_back(cp);
+        if(f.locals.size()+scalars.size()+1>32)throw std::runtime_error("text local slot budget");
+    }
+    if(f.locals.size()+scalars.size()+1>32)throw std::runtime_error("text local slot budget");
+    f.locals.push_back({{length_key(name),Kind::number},parse_expression(std::to_string(scalars.size()),m,f)});
+    for(std::size_t i=0;i<scalars.size();++i)
+        f.locals.push_back({{std::string(name)+"["+std::to_string(i)+"]",Kind::number},parse_expression(std::to_string(scalars[i]),m,f)});
+}
 inline Module parse_module(View source,Module m={}){
     const auto imported=m.functions.size();
     const auto visible=std::move(m.exports);
@@ -237,8 +324,13 @@ inline Module parse_module(View source,Module m={}){
                     if(!valid_name(name)||collection_name(f,name)||f.locals.size()>=32||local_kind(f,name)!=Kind::invalid||m.find(name)!=m.functions.size())
                         throw std::runtime_error("invalid or duplicate local");
                     const auto annotation=as==View::npos?View{}:declaration.substr(as+4);
+                    if(annotation=="text"){
+                        text_literal(f,m,name,s.substr(sep+3));continue;
+                    }
                     if(annotation=="numbers"||annotation=="record"){
-                        collection(f,m,name,s.substr(sep+3),annotation=="record");
+                        const auto value=s.substr(sep+3);
+                        if(annotation=="numbers"&&prefix(value,"take "))take_collection(f,m,name,value);
+                        else collection(f,m,name,value,annotation=="record");
                         continue;
                     }
                     auto e=parse_expression(s.substr(sep+3),m,f);

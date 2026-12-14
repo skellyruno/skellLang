@@ -49,3 +49,7 @@ The exact checkpoint passed all seven jobs: https://github.com/skellyruno/skellL
 ## Follow-up after aa48e47
 
 Exact-head CI 7/7 passed (https://github.com/skellyruno/skellLang/actions/runs/49230588060). Same-run checked JS/WASM batch medians for 1024 values: .050706/.015219 ms; for 1048576 values: 3.830760/2.139653 ms. Persistent native collection 9.871288/4.077866 ms serial/pool. Simulated GPU recovery and software Vulkan execution passed; physical GPU unverified. Added runtime-indexed immutable Rune collections, bounded move-only native host numbers/text, and SkellLang-authored Pratt binding powers. New exact-head CI pending. Dynamic source lengths, source string types, full ownership checking, profiling, physical GPU and full-stack security remain open. Keep main and plugin pins untouched.
+
+## Follow-up after b634648
+
+Exact-head 7/7 CI passed: https://github.com/skellyruno/skellLang/actions/runs/49231886918. Native and WASM checked lookup parity and bootstrap binding powers passed. This revision implements runtime logical collection lengths, local escaped Unicode text literals, topology-aware LLVM cache keys, and bounded GPU transfers. New validation pending. Full heap ownership, general strings, self-hosting, physical GPU qualification and production server security remain open. No production merge.

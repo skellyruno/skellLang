@@ -23,7 +23,7 @@ bool type_expression(const ArithmeticParser& p,TypedArena& ir,Resolver resolve) 
         const auto number=Kind::number,truth=Kind::truth;
         Kind k=Kind::invalid;
         switch(n.op){
-        case ExprOp::lookup:return false; // standalone module constructs and verifies lookup nodes
+        case ExprOp::checked_count:case ExprOp::lookup:return false; // standalone module constructs and verifies lookup nodes
         case ExprOp::literal:k=number;break;
         case ExprOp::truth:k=truth;break;
         case ExprOp::name:k=resolve(n,args,false);break;

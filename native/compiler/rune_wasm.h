@@ -37,7 +37,7 @@ inline Constant constant(const Expression& e,int i){
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
     if(n.op==ExprOp::literal)return {Kind::number,decimal(token(e,n)),false};
     if(n.op==ExprOp::truth)return {Kind::truth,0,token(e,n)=="true"};
-    if(n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup)return {};
+    if(n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup||n.op==ExprOp::checked_count)return {};
     const auto a=constant(e,n.args[0]);
     if(a.kind==Kind::invalid)return {};
     if(n.op==ExprOp::positive)return a;
@@ -114,11 +114,25 @@ inline void emit_expr(Bytes& b,const std::vector<std::size_t>& indices,const Mod
     case ExprOp::truth:byte(b,0x41);byte(b,token(e,n)=="true"?1:0);return;
     case ExprOp::name:get(b,local_index(f,token(e,n)));return;
     case ExprOp::positive:arg(0);return;
+    case ExprOp::checked_count:{
+        const auto scratch=f.inputs.size()+f.locals.size();
+        arg(0);byte(b,0x21);uleb(b,scratch);
+        get(b,scratch);f64(b,0.);byte(b,0x66); // >= 0
+        get(b,scratch);f64(b,decimal(token(e,n)));byte(b,0x65); // <= capacity
+        byte(b,0x71);
+        get(b,scratch);get(b,scratch);byte(b,0x9d);byte(b,0x61); // == trunc
+        byte(b,0x71);byte(b,0x04);byte(b,0x40);byte(b,0x05);byte(b,0);byte(b,0x0b);
+        get(b,scratch);return;
+    }
     case ExprOp::lookup:{
         const auto slots=numeric_slots(f,token(e,n));
         if(slots.empty())throw std::logic_error("missing lookup slots");
         const auto scratch=f.inputs.size()+f.locals.size();
         arg(0);byte(b,0x21);uleb(b,scratch);
+        if(has_length(f,token(e,n))){
+            get(b,scratch);get(b,length_slot(f,token(e,n)));byte(b,0x63); // index < length
+            byte(b,0x04);byte(b,0x40);byte(b,0x05);byte(b,0);byte(b,0x0b);
+        }
         for(std::size_t j=0;j<slots.size();++j){
             get(b,scratch);f64(b,static_cast<double>(j));byte(b,0x61);
             byte(b,0x04);byte(b,0x7c);get(b,slots[j]);byte(b,0x05);
@@ -294,7 +308,7 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
         if(!keep[fi])continue;
         const auto& f=m.functions[fi];Bytes body;
         const auto has_lookup=[](const Expression& e){
-            for(const auto& n:e.nodes)if(n.op==ExprOp::lookup)return true;
+            for(const auto& n:e.nodes)if(n.op==ExprOp::lookup||n.op==ExprOp::checked_count)return true;
             return false;
         };
         bool scratch=has_lookup(f.returns);

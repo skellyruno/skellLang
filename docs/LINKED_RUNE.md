@@ -90,3 +90,7 @@ SkellLang recipe as well as scanner state transitions. The Pratt recursion,
 AST storage, type checker and compiler driver remain C++. Tests compare
 precedence and existing scanner parity, plus optimized/unoptimized WASM and
 LLVM collection lookup including traps and signed zero.
+
+## Runtime-length collection values and text literals
+
+`skell let active as numbers = take count from all` copies a previously declared fixed numerical collection into immutable local slots with a checked logical length from zero to capacity. `length active` returns the runtime length; `lookup active at index` requires an integral in-range index, and direct static indexing of runtime-length values is rejected. Inactive slots cannot be read through source syntax. This is bounded local storage, not variable heap allocation or mutable arrays. `skell let label as text = "SK\\u{1FA7B}"` stores immutable Unicode scalar values; `length label` counts scalars and `lookup label at index` returns a numeric code point. Canonical ASCII source with explicit Unicode escapes, no text ABI, concatenation or general dynamic source strings yet. Both use existing 32-slot budget. Incremental cache keys now include typed node topology rather than relying on synthetic expression text alone. GPU batching validates and packs in one loop and limits concurrent dispatches to two; automatic mode falls back to WASM under saturation, explicit GPU requests report capacity. No physical GPU performance claim.

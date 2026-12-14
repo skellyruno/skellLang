@@ -1,0 +1,29 @@
+skelly rune 2
+skell recipe prefixvalue with count as number, index as number, x as number yields number
+skell let all as numbers = [x, x+2, x*x, -x]
+skell let active as numbers = take count from all
+skell return lookup active at index
+skell end
+skell recipe prefixsize with count as number yields number
+skell let all as numbers = [1, 2, 3, 4]
+skell let active as numbers = take count from all
+skell return length active
+skell end
+skell recipe codepoint with index as number yields number
+skell let label as text = "SK\u{1FA7B}\n"
+skell return lookup label at index
+skell end
+skell recipe textsize yields number
+skell let label as text = "SK\u{1FA7B}\n"
+skell return length label
+skell end
+skell recipe emptytext yields number
+skell let label as text = ""
+skell return length label
+skell end
+reveal prefixvalue
+reveal prefixsize
+reveal codepoint
+reveal textsize
+reveal emptytext
+awaken

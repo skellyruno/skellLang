@@ -48,6 +48,19 @@ struct LLVMFunction {
         if(n.op==ExprOp::truth)return token(e,n)=="true"?"1":"0";
         if(n.op==ExprOp::name)return locals.at(local_index(function,token(e,n)));
         if(n.op==ExprOp::positive)return arg(0);
+        if(n.op==ExprOp::checked_count){
+            const auto count=arg(0);
+            const auto cap=static_cast<unsigned>(decimal(token(e,n)));
+            std::string valid="false";
+            for(unsigned j=0;j<=cap;++j){
+                const auto match=instruction("fcmp oeq double "+count+", "+llvm_number(static_cast<double>(j)));
+                valid=instruction("or i1 "+valid+", "+match);
+            }
+            const auto good=label(),bad=label();
+            line("br i1 "+valid+", label %"+good+", label %"+bad);
+            enter(bad);line("call void @llvm.trap()");line("unreachable");
+            enter(good);return count;
+        }
         if(n.op==ExprOp::lookup){
             const auto slots=numeric_slots(function,token(e,n));
             if(slots.empty())throw std::logic_error("missing lookup slots");
@@ -57,6 +70,10 @@ struct LLVMFunction {
                 const auto match=instruction("fcmp oeq double "+index+", "+llvm_number(static_cast<double>(j)));
                 value=instruction("select i1 "+match+", double "+locals.at(slots[j])+", double "+value);
                 valid=instruction("or i1 "+valid+", "+match);
+            }
+            if(has_length(function,token(e,n))){
+                const auto inside=instruction("fcmp olt double "+index+", "+locals.at(length_slot(function,token(e,n))));
+                valid=instruction("and i1 "+valid+", "+inside);
             }
             const auto good=label(),bad=label();
             line("br i1 "+valid+", label %"+good+", label %"+bad);
@@ -252,8 +269,16 @@ inline std::string body_key(const Function& f,bool optimize,bool exported){
     const auto symbol=[&](const Symbol& s){field(s.name);field(std::to_string(static_cast<int>(s.type)));};
     const auto expression=[&](const Expression& e){
         field(e.source);
-        for(std::size_t i=0;i<e.nodes.size();++i)k+=static_cast<char>('0'+static_cast<int>(e.types.kinds[i]));
-        k+=';';
+        // Synthetic collection nodes may have the same textual spelling as
+        // another expression. Include the complete typed node topology.
+        k+=static_cast<char>(e.nodes.size());
+        const auto span=[&](std::size_t n){k+=static_cast<char>(n&255);k+=static_cast<char>((n>>8)&255);};
+        for(std::size_t i=0;i<e.nodes.size();++i){
+            const auto& n=e.nodes[i];
+            k+=static_cast<char>(n.op);k+=static_cast<char>(e.types.kinds[i]);
+            span(n.token.start);span(n.token.size);k+=static_cast<char>(n.argc);
+            for(int j=0;j<n.argc;++j)k+=static_cast<char>(n.args[j]);
+        }
     };
     field(f.name);field(std::to_string(static_cast<int>(f.result)));
     k+=optimize?'1':'0';k+=exported?'1':'0';

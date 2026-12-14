@@ -20,5 +20,10 @@ int main(){
     const auto wide=skell::emit_llvm(pair,true,4,&cache,true);
     if(wide.find("_avx2")==std::string::npos||wide!=skell::emit_llvm(pair,true,1,nullptr,true))return 9;
     if(skell::emit_llvm(pair,true,4,&cache)!=base)return 10;
-    std::puts("PASS: deterministic parallel and incremental native emission, changed-body invalidation, conservative range analysis");
+    // Two valid parsed expression trees with identical synthetic source
+    // spelling must not reuse the same checked body.
+    auto synthetic=skell::parse_module("skelly rune 2\nskell recipe size with x as number yields number\nskell let a as numbers = [x, x+1]\nskell let b as numbers = take x from a\nskell return length b\nskell end\nreveal size\nawaken\n");
+    if(skell::emit_llvm(synthetic,true,4,&cache)!=skell::emit_llvm(synthetic,true,1))return 11;
+    if(skell::emit_llvm(synthetic,true,4,&cache)!=skell::emit_llvm(synthetic,true,1)||cache.misses!=0)return 12;
+    std::puts("PASS: deterministic parallel and incremental native emission, synthetic collection cache keys");
 }
