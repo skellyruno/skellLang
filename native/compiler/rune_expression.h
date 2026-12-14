@@ -4,7 +4,7 @@
 #include "rune_lexer.h"
 #include <cstring>
 namespace skell {
-enum class ExprOp : int { literal, name, add, sub, mul, div, neg, call };
+enum class ExprOp : int { literal, name, add, sub, mul, div, neg, call, truth, logical_not, logical_and, logical_or, eq, ne, lt, le, gt, ge, choose };
 struct ExprNode {
     ExprOp op;
     Token token;
@@ -17,6 +17,7 @@ struct ArithmeticParser {
     std::size_t count, pos=0;
     ExprNode nodes[64];
     int used=0;
+    bool full=false;
 
     char first() const noexcept { return pos<count ? source[tokens[pos].start] : '\0'; }
     bool is(char c) const noexcept {return pos<count && tokens[pos].size==1 && first()==c;}
@@ -29,7 +30,19 @@ struct ArithmeticParser {
         for(int i=0;i<argc;++i)n.args[i]=args[i];
         return used++;
     }
+    bool next_word(const char* w) const noexcept {return pos<count && word(tokens[pos],w);}
+    bool comparison() const noexcept {
+        if(pos>=count)return false;
+        const auto t=tokens[pos];
+        const char c=source[t.start];
+        return c=='<'||c=='>'||c=='='||c=='!';
+    }
     int precedence() const noexcept {
+        if(full){
+            if(next_word("or"))return 10;
+            if(next_word("and"))return 20;
+            if(comparison())return 30;
+        }
         if(is('+')||is('-'))return 40;
         if(is('*')||is('/'))return 50;
         return -1;
@@ -43,6 +56,21 @@ struct ArithmeticParser {
             lhs=expr(0,depth+1);
             if(lhs<0||!is(')'))return -1;
             ++pos;
+        }else if(full&&word(t,"when")){
+            int condition=expr(0,depth+1);
+            if(condition<0||!next_word("then"))return -1;
+            ++pos;int yes=expr(0,depth+1);
+            if(yes<0||!next_word("otherwise"))return -1;
+            ++pos;int no=expr(0,depth+1);
+            if(no<0)return -1;
+            const int args[]={condition,yes,no};
+            lhs=add(ExprOp::choose,t,args,3);
+        }else if(full&&word(t,"not")){
+            lhs=expr(25,depth+1);
+            if(lhs<0)return -1;
+            lhs=add(ExprOp::logical_not,t,&lhs,1);
+        }else if(full&&(word(t,"true")||word(t,"false"))){
+            lhs=add(ExprOp::truth,t);
         }else if(t.size==1&&(c=='+'||c=='-')){
             lhs=expr(60,depth+1);
             if(lhs<0)return -1;
@@ -79,14 +107,26 @@ struct ArithmeticParser {
             }else lhs=add(ExprOp::name,t);
         }else return -1;
         if(lhs<0)return -1;
+        bool compared=false;
         for(int p=precedence();p>=minprec;p=precedence()){
             Token op=tokens[pos++];
             char ch=source[op.start];
+            if(p==30&&compared)return -1;
+            if(p==30)compared=true;
             int rhs=expr(p+1,depth+1);
             if(rhs<0)return -1;
             int args[]={lhs,rhs};
-            lhs=add(ch=='+'?ExprOp::add:ch=='-'?ExprOp::sub:
-                    ch=='*'?ExprOp::mul:ExprOp::div,op,args,2);
+            ExprOp kind=ExprOp::div;
+            if(p==10)kind=ExprOp::logical_or;
+            else if(p==20)kind=ExprOp::logical_and;
+            else if(p==30){
+                if(ch=='=')kind=ExprOp::eq;
+                else if(ch=='!')kind=ExprOp::ne;
+                else if(ch=='<')kind=op.size==2?ExprOp::le:ExprOp::lt;
+                else kind=op.size==2?ExprOp::ge:ExprOp::gt;
+            }else kind=ch=='+'?ExprOp::add:ch=='-'?ExprOp::sub:
+                         ch=='*'?ExprOp::mul:ExprOp::div;
+            lhs=add(kind,op,args,2);
             if(lhs<0)return -1;
         }
         return lhs;

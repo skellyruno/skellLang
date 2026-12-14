@@ -63,7 +63,7 @@ int main(){
             for(std::size_t i=0;i<N;++i){a[i]=float(.2*std::sin(double(i+N*std::size_t(block))*.043));b[i]=float(.3*std::cos(double(i)*.017));}
             x=a;y=b;
             if(!e->process(p,2,N))return 22;
-            for(std::size_t i=0;i<N;){const auto n=std::min<std::size_t>(N-i,31+i%71);float* q[]{x.data()+i,y.data()+i};if(!split->process(q,2,n))return 23;i+=n;}
+            for(std::size_t i=0;i<N;){const auto n=std::min<std::size_t>(N-i,31+i%71);float* segment[]{x.data()+i,y.data()+i};if(!split->process(segment,2,n))return 23;i+=n;}
             if(a!=x||b!=y)return 24;
         }
         Contour c;

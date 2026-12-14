@@ -11,7 +11,7 @@ OPERATORS={"+":"add","-":"sub","*":"mul","/":"div","==":"eq","!=":"ne",
 
 try:
     from ._native_lexer import tokenize as _native_tokenize
-    from ._native_lexer import parse_arithmetic as _native_parse
+    from ._native_lexer import parse_typed as _native_parse
 except ImportError:
     _native_tokenize=None
     _native_parse=None
@@ -45,27 +45,23 @@ def tokenize(source,fail):
 
 def _native_expression(source,scope,functions):
     if _native_parse is None:return None
-    try: raw=_native_parse(source)
+    try: raw=_native_parse(source,scope,functions)
     except UnicodeEncodeError:return None
     if raw is None:return None
     nodes=[]
-    ops=("add","sub","mul","div","neg")
-    for op,token,indices in raw:
+    ops={2:"add",3:"sub",4:"mul",5:"div",6:"neg",9:"not",10:"and",11:"or",
+         12:"eq",13:"ne",14:"lt",15:"le",16:"gt",17:"ge",18:"choose"}
+    for op,kind_id,token,indices in raw:
+        kind="number" if kind_id==1 else "truth"
         args=tuple(nodes[i] for i in indices)
-        if op==0:node=Expr("const","number",value=float(token))
-        elif op==1:
-            if scope.get(token)!="number":return None
-            node=Expr("local","number",value=token)
-        elif 2<=op<=6:
-            node=Expr(ops[op-2],"number",args)
+        if op==0:node=Expr("const",kind,value=float(token))
+        elif op==1:node=Expr("local",kind,value=token)
+        elif op==8:node=Expr("const",kind,value=token=="true")
         elif op==7:
-            kinds=tuple(a.kind for a in args)
-            if token in BUILTINS and kinds==BUILTINS[token]:
-                node=Expr(token,"number",args)
-            elif token in functions and functions[token].result=="number" and kinds==tuple(t for _,t in functions[token].inputs):
-                node=Expr("call","number",args,token)
-            else:return None
-        else:return None
+            if token in BUILTINS and tuple(a.kind for a in args)==BUILTINS[token]:
+                node=Expr(token,kind,args)
+            else:node=Expr("call",kind,args,token)
+        else:node=Expr(ops[op],kind,args)
         nodes.append(node)
     return nodes[-1]
 

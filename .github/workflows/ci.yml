@@ -30,7 +30,7 @@ jobs:
       - name: Build native compiler component
         run: python setup.py build_ext --inplace
       - name: Require native compiler component
-        run: python -c "from skelllang._native_lexer import tokenize, parse_arithmetic; assert tokenize('x + 1') == ['x', '+', '1']; assert parse_arithmetic('x + 1')"
+        run: python -c "from skelllang._native_lexer import tokenize, parse_arithmetic, parse_typed; assert tokenize('x + 1') == ['x', '+', '1']; assert parse_arithmetic('x + 1')"
       - name: Validate Python sources
         run: python -m compileall -q skelllang tests
       - name: Compiler and cryptographic regression tests
@@ -63,6 +63,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+      - name: Configure standalone native frontend
+        run: cmake -S native/compiler -B build-frontend -DCMAKE_BUILD_TYPE=Release
+      - name: Build standalone native frontend
+        run: cmake --build build-frontend --config Release
+      - name: Test standalone native frontend
+        run: ctest --test-dir build-frontend -C Release --output-on-failure --no-tests=error
       - name: Configure native Codex
         run: cmake -S tests/native -B build-codex -DCMAKE_BUILD_TYPE=Release
       - name: Compile native Codex

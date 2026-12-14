@@ -20,6 +20,9 @@ class NativeExpressionTests(unittest.TestCase):
                 "("+gen(depth-1)+rng.choice(["+","-","*","/"])+gen(depth-1)+")"])
         samples=["x+y*2","-x/y","x - -0","blend(x,root(y))",
                  "flag","when flag then x otherwise y","x < y","x and y",
+                 "not flag and x <= y","when x == y then true otherwise false",
+                 "x < y < 2","true == false","true < false","not x","when x then 1 otherwise 2",
+                 "when flag then true otherwise 1","flag or false and true","not x == y",
                  "x +","x + z","0.0000000000","blend(x,)","abs()",
                  "0x10","x\u00a0y","x\ud800","(" * 25 + "x" + ")" * 25,
                  "+".join(["x"]*33)]
@@ -29,4 +32,6 @@ class NativeExpressionTests(unittest.TestCase):
             except SkellLangError as exc:return ("error",str(exc))
         for s in samples:self.assertEqual(outcome(p.parse_expression,s),outcome(p.parse_expression_reference,s),repr(s))
         self.assertIsNotNone(p._native_expression("blend(x,y)*2",scope,functions))
-        self.assertIsNone(p._native_expression("when flag then x otherwise y",scope,functions))
+        self.assertIsNotNone(p._native_expression("when flag then x otherwise y",scope,functions))
+        self.assertIsNone(p._native_expression("x and y",scope,functions))
+        self.assertIsNotNone(p._native_expression("not flag or x <= y",scope,functions))

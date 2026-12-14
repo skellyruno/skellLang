@@ -1,0 +1,58 @@
+#pragma once
+#include "rune_expression.h"
+
+namespace skell {
+enum class Kind : int { invalid=0, number=1, truth=2 };
+struct TypedArena {
+    Kind kinds[64]{};
+};
+
+// Resolver receives an immutable node, argument kinds and call/name distinction.
+// All semantic rules are checked here; no Python runtime needed by this core.
+template<class Resolver>
+bool type_expression(const ArithmeticParser& p,TypedArena& ir,Resolver resolve) {
+    if(p.used<=0||p.used>64)return false;
+    for(int i=0;i<p.used;++i){
+        const auto& n=p.nodes[i];
+        if(n.argc<0||n.argc>8)return false;
+        Kind args[8]{};
+        for(int j=0;j<n.argc;++j){
+            if(n.args[j]<0||n.args[j]>=i)return false;
+            args[j]=ir.kinds[n.args[j]];
+        }
+        const auto number=Kind::number,truth=Kind::truth;
+        Kind k=Kind::invalid;
+        switch(n.op){
+        case ExprOp::literal:k=number;break;
+        case ExprOp::truth:k=truth;break;
+        case ExprOp::name:k=resolve(n,args,false);break;
+        case ExprOp::call:
+            if(p.word(n.token,"abs")||p.word(n.token,"root")){
+                if(n.argc==1&&args[0]==number)k=number;
+                else k=resolve(n,args,true); // reference allows a declared function if builtin mismatch
+            }else k=resolve(n,args,true);
+            break;
+        case ExprOp::add:case ExprOp::sub:case ExprOp::mul:case ExprOp::div:
+            if(n.argc==2&&args[0]==number&&args[1]==number)k=number;
+            break;
+        case ExprOp::neg:if(n.argc==1&&args[0]==number)k=number;break;
+        case ExprOp::logical_not:if(n.argc==1&&args[0]==truth)k=truth;break;
+        case ExprOp::logical_and:case ExprOp::logical_or:
+            if(n.argc==2&&args[0]==truth&&args[1]==truth)k=truth;
+            break;
+        case ExprOp::eq:case ExprOp::ne:
+            if(n.argc==2&&args[0]==args[1]&&args[0]!=Kind::invalid)k=truth;
+            break;
+        case ExprOp::lt:case ExprOp::le:case ExprOp::gt:case ExprOp::ge:
+            if(n.argc==2&&args[0]==number&&args[1]==number)k=truth;
+            break;
+        case ExprOp::choose:
+            if(n.argc==3&&args[0]==truth&&args[1]==args[2])k=args[1];
+            break;
+        }
+        if(k==Kind::invalid)return false;
+        ir.kinds[i]=k;
+    }
+    return true;
+}
+}
