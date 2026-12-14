@@ -67,4 +67,13 @@ for audio callbacks. Language-level collection syntax remains open.
 Generated compute.js indexes outputs by state and recipe and calls WASM
 once per distinct calculation on each affected update. Test the generated
 SkellyCompute directory with tests/native/browser_compute.py DIR google-chrome.
-The browser check covers initial values. Node covers clicks and duplicate outputs.
+Install the CI-only Playwright dependency for this check. Chrome waits for actual WASM results and exercises increment and reset. Node also covers duplicate outputs and failure paths.
+
+
+Compile benchmarks/unary_map.cpp with native/runtime on the include path
+and the same MSVC flags. Two Windows runs of the same C++ square callback
+with a persistent four-way pool and 262144 doubles took 160.2 and 128 us
+versus 274.6 and 210.2 us serial (60 alternating timed samples per mode,
+upper median, outputs validated after each call). At 65536 both paths
+ran serially and matched within timer resolution. This isolates dispatch
+and callback work. It excludes pool creation and generated LLVM guards.

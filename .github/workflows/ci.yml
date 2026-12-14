@@ -86,6 +86,13 @@ jobs:
       - name: Standalone compiler cold CLI benchmark
         if: runner.os == 'Linux'
         run: python -m benchmarks.standalone_cli build-frontend/skell
+      - name: Verify cached emission and unary collection benchmarks
+        if: runner.os == 'Linux'
+        run: |
+          c++ -std=c++17 -O3 -ffp-contract=off -pthread -Inative/compiler benchmarks/incremental.cpp -o build-frontend/incremental
+          c++ -std=c++17 -O3 -ffp-contract=off -pthread -Inative/runtime benchmarks/unary_map.cpp -o build-frontend/unary_map
+          build-frontend/incremental
+          build-frontend/unary_map
       - name: Configure native Codex
         run: cmake -S tests/native -B build-codex -DCMAKE_BUILD_TYPE=Release
       - name: Compile native Codex
@@ -129,6 +136,7 @@ jobs:
           node tests/native/check_skell_interactive.mjs skelly-interactive
           build-frontend/skell web examples/SkellyCompute.skell skelly-compute --wasm examples/SkellyComputeMath.skell
           node tests/native/check_skell_compute.mjs skelly-compute
+          python -m pip install playwright==1.56.0
           python tests/native/browser_compute.py skelly-compute google-chrome
           if build-frontend/skell web examples/SkellyCompute.skell missing-math; then exit 1; fi
       - name: Standalone compiler execution parity
