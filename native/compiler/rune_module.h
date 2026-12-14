@@ -430,6 +430,81 @@ inline void text_literal(Function& f,const Module& m,View name,View value){
     for(std::size_t i=0;i<scalars.size();++i)
         f.locals.push_back({{std::string(name)+"["+std::to_string(i)+"]",Kind::number},parse_expression(std::to_string(scalars[i]),m,f)});
 }
+// Forward-mode symbolic lowering of pure polynomial expressions. The
+// ordinary parser verifies every generated derivative expression again.
+inline std::string derivative_expression(const Expression& e,const Function& original,
+                                         const std::vector<std::string>& tangents){
+    std::vector<std::string> primal,tangent;
+    for(const auto& n:e.nodes){
+        std::string p,d;
+        const auto a=[&](int j)->const std::string&{return primal.at(static_cast<std::size_t>(n.args[j]));};
+        const auto b=[&](int j)->const std::string&{return tangent.at(static_cast<std::size_t>(n.args[j]));};
+        switch(n.op){
+        case ExprOp::literal:p=std::string(token(e,n));d="0";break;
+        case ExprOp::name:{
+            p=std::string(token(e,n));const auto slot=local_index(original,p);
+            if(slot>=tangents.size())throw std::runtime_error("derivative symbol unavailable");
+            d=tangents[slot];break;
+        }
+        case ExprOp::positive:p=a(0);d=b(0);break;
+        case ExprOp::neg:p="(-"+a(0)+")";d="(-"+b(0)+")";break;
+        case ExprOp::add:case ExprOp::sub:{
+            const std::string op=n.op==ExprOp::add?"+":"-";
+            p="("+a(0)+op+a(1)+")";d="("+b(0)+op+b(1)+")";break;
+        }
+        case ExprOp::mul:
+            p="("+a(0)+"*"+a(1)+")";
+            d="("+b(0)+"*"+a(1)+"+"+a(0)+"*"+b(1)+")";break;
+        default:throw std::runtime_error("derive supports pure polynomial arithmetic only");
+        }
+        if(p.size()>512||d.size()>512)throw std::runtime_error("derivative expression budget");
+        primal.push_back(std::move(p));tangent.push_back(std::move(d));
+    }
+    return tangent.back();
+}
+inline Function derive_function(const Module& m,const Function& original,View name,View parameter,std::size_t line){
+    if(!valid_name(name)||m.find(name)!=m.functions.size()||m.functions.size()>=32||
+       original.result!=Kind::number||original.locals.size()>15)
+        throw std::runtime_error("invalid derivative declaration or local budget");
+    Function out;out.name=std::string(name);out.line=line;out.inputs=original.inputs;out.result=Kind::number;
+    std::vector<std::string> tangents;
+    bool matched=false;
+    for(const auto& input:out.inputs){
+        if(input.type!=Kind::number)throw std::runtime_error("derive requires numerical inputs");
+        const bool selected=input.name==parameter;matched=matched||selected;
+        tangents.emplace_back(selected?"1":"0");
+    }
+    if(!matched)throw std::runtime_error("unknown derivative parameter");
+    // Reserve generated identifiers against all source names and recipes.
+    std::size_t serial=0;
+    const auto fresh=[&](){
+        for(;;){
+            auto key="skellad"+std::to_string(serial++);
+            if(m.find(key)==m.functions.size()&&local_kind(original,key)==Kind::invalid&&
+               local_kind(out,key)==Kind::invalid&&key!=out.name)return key;
+        }
+    };
+    for(const auto& l:original.locals){
+        if(l.symbol.type!=Kind::number||!valid_name(l.symbol.name))
+            throw std::runtime_error("derive requires scalar numeric locals");
+        auto d=derivative_expression(l.expr,original,tangents);
+        out.locals.push_back(l);
+        auto key=fresh();
+        auto verified=parse_expression(d,m,out);
+        out.locals.push_back({{key,Kind::number},std::move(verified)});
+        tangents.push_back(std::move(key));
+    }
+    const auto derivative=derivative_expression(original.returns,original,tangents);
+    // Evaluate the original return expression as well: no silently discarded
+    // primal overflow. No effects/calls are admitted by the derivative pass.
+    out.locals.push_back({{fresh(),Kind::number},original.returns});
+    out.returns=parse_expression(derivative,m,out);
+    std::uint64_t cost=out.returns.cost;
+    for(const auto& l:out.locals)cost+=l.expr.cost;
+    if(cost>100000)throw std::runtime_error("derivative expanded work budget");
+    out.cost=static_cast<std::uint32_t>(cost);
+    return out;
+}
 inline Module parse_module(View source,Module m={}){
     const auto imported=m.functions.size();
     const auto visible=std::move(m.exports);
@@ -527,6 +602,17 @@ inline Module parse_module(View source,Module m={}){
                     f.returns=std::move(e);
                 }else throw std::runtime_error("invalid function body");
                 continue;
+            }
+            if(prefix(s,"skell derive ")){
+                s.remove_prefix(13);
+                const auto from=s.find(" from "),by=s.find(" by ");
+                if(from==View::npos||by==View::npos||by<=from+6)
+                    throw std::runtime_error("expected derive NAME from RECIPE by PARAMETER");
+                const auto id=m.find(s.substr(from+6,by-from-6));
+                if(id==m.functions.size()||(id<imported&&std::find(visible.begin(),visible.end(),id)==visible.end()))
+                    throw std::runtime_error("unknown or private derivative source");
+                auto derived=derive_function(m,m.functions[id],s.substr(0,from),s.substr(by+4),line);
+                m.functions.push_back(std::move(derived));continue;
             }
             const bool generic=prefix(s,"skell generic ");
             if(generic&&specialization==Kind::invalid){

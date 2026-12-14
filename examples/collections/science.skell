@@ -1,0 +1,18 @@
+skelly rune 2
+skell recipe energy with x as number, y as number yields number
+skell let square = x*x
+skell let cross = square*y
+skell return cross+3*y*y-x
+skell end
+skell derive dx from energy by x
+skell derive dy from energy by y
+skell recipe cubic with x as number yields number
+skell let square = x*x
+skell return square*x+2*x
+skell end
+skell derive slope from cubic by x
+reveal energy
+reveal dx
+reveal dy
+reveal slope
+awaken

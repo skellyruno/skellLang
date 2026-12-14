@@ -77,3 +77,7 @@ Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/4
 ## Follow-up after e00f95b
 
 Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/49239938507. C/Rust/Python native binding qualification passed, Python million-value checked reference/native medians 529.204062/1.538563 ms (343.960x). Heap 71,565 matching allocations/frees per mode. New revision generalizes checked exports to one through eight numeric planes, isolates proven noalias loop, adds Python output reuse and opt-in profiling, retains GIL and removes redundant LLVM emission from bindings via shared proof. New CI pending. General foreign imports, cross-recipe ownership, self-hosting, process-wide accounting, WASM heap, Windows DLL integration and physical GPU/audio remain open. No production merge.
+
+## Follow-up after 42ca660
+
+Exact-head CI 7/7: https://github.com/skellyruno/skellLang/actions/runs/49248937766. C/Rust/Python multi-plane parity passed. Python million-value medians 375.314785/0.942657/1.998791 ms (reference/new output/reused output); 398.146x versus tested reference, reuse slower in this run. New scientific host runtime and actual compiler `derive` declaration, both native and WASM regression tests and tiled matrix benchmark added. New exact-head CI pending. Bounded polynomial differentiation and host-only scientific APIs, not complete scientific language or universal speed claim. No production merge.
