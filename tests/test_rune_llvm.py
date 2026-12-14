@@ -84,3 +84,30 @@ class LLVMTests(unittest.TestCase):
                     self.assertEqual(struct.pack("d",a[i]),struct.pack("d",expected[i]))
             f(0,None,None,None,None)
             f(-1,None,None,None,None)
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("clang"),
+                         "native execution requires Linux Clang")
+    def test_native_uniform(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ir,binary=Path(folder)/"uniform.ll",Path(folder)/"uniform.so"
+            ir.write_bytes(compile_rune(SOURCE,"kernel-llvm-f64"))
+            subprocess.run(["clang","-O3","-shared","-fPIC",str(ir),"-o",str(binary)],
+                           check=True,capture_output=True,timeout=60)
+            dll=ctypes.CDLL(str(binary))
+            f=dll.skell_uniform_advance
+            f.argtypes=[ctypes.c_int64]+[ctypes.POINTER(ctypes.c_double)]*3+[ctypes.c_double]
+            f.restype=None
+            for n in (1,2,3,7,8,9,63,64,65,8191,8192):
+                arr=ctypes.c_double*n
+                a=arr(*[(i-7)/32 for i in range(n)])
+                b=arr(*[(i%77-38)/32 for i in range(n)])
+                a[0]=b[0]=-0.
+                out=arr()
+                for c in (-0.,0.,1/60,1.):
+                    expected=[a[i]+(b[i]-a[i])*c for i in range(n)]
+                    f(n,out,a,b,c)
+                    for i in range(n):
+                        self.assertEqual(struct.pack("d",out[i]),struct.pack("d",expected[i]))
+                f(n,a,a,b,1/60)
+                self.assertEqual(struct.pack("d",a[0]),struct.pack("d",-0.+(-0.- -0.)*(1/60)))
+            f(0,None,None,None,0.)

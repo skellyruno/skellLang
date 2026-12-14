@@ -63,24 +63,33 @@ def emit(module):
         # promise: the optimizer must prove independence or version the loop.
         candidate=fuse(f,functions) or f
         arity=len(f.inputs)
-        bulk_params=", ".join(["i64 %count","ptr %out"]+
-                              ["ptr %in"+str(i) for i in range(arity)])
-        lines.extend(["define void @skell_batch_"+f.name+"("+bulk_params+") {",
-                      "entry:", "  %empty = icmp sle i64 %count, 0",
-                      "  br i1 %empty, label %exit, label %loop",
-                      "loop:", "  %i = phi i64 [ 0, %entry ], [ %next, %loop ]"])
-        counter=0
-        scope={}
-        for i,(key,_) in enumerate(f.inputs):
-            ptr=instruction("getelementptr double, ptr %in"+str(i)+", i64 %i")
-            scope[key]=instruction("load double, ptr "+ptr+", align 8")
-        for key,value in candidate.locals:
-            scope[key]=expr(value)
-        result=expr(candidate.returns)
-        dst=instruction("getelementptr double, ptr %out, i64 %i")
-        lines.extend(["  store double "+result+", ptr "+dst+", align 8",
-                      "  %next = add i64 %i, 1",
-                      "  %done = icmp eq i64 %next, %count",
-                      "  br i1 %done, label %exit, label %loop",
-                      "exit:", "  ret void", "}", ""])
+        # A held last argument (time step, gain, scale) uses a scalar ABI,
+        # avoids a full input plane, and permits a single hardware broadcast.
+        for uniform in (False,True) if arity>=2 else (False,):
+            planes=arity-int(uniform)
+            bulk_params=", ".join(["i64 %count","ptr %out"]+
+                                  ["ptr %in"+str(i) for i in range(planes)]+
+                                  (["double %held"] if uniform else []))
+            prefix="skell_uniform_" if uniform else "skell_batch_"
+            lines.extend(["define void @"+prefix+f.name+"("+bulk_params+") {",
+                          "entry:", "  %empty = icmp sle i64 %count, 0",
+                          "  br i1 %empty, label %exit, label %loop",
+                          "loop:", "  %i = phi i64 [ 0, %entry ], [ %next, %loop ]"])
+            counter=0
+            scope={}
+            for i,(key,_) in enumerate(f.inputs):
+                if uniform and i==planes:
+                    scope[key]="%held"
+                else:
+                    ptr=instruction("getelementptr double, ptr %in"+str(i)+", i64 %i")
+                    scope[key]=instruction("load double, ptr "+ptr+", align 8")
+            for key,value in candidate.locals:
+                scope[key]=expr(value)
+            result=expr(candidate.returns)
+            dst=instruction("getelementptr double, ptr %out, i64 %i")
+            lines.extend(["  store double "+result+", ptr "+dst+", align 8",
+                          "  %next = add i64 %i, 1",
+                          "  %done = icmp eq i64 %next, %count",
+                          "  br i1 %done, label %exit, label %loop",
+                          "exit:", "  ret void", "}", ""])
     return "\n".join(lines)

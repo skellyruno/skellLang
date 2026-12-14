@@ -62,7 +62,9 @@ jobs:
 
       - name: Compare ordered kernels with optimized C++ and Rust
         if: runner.os == 'Linux'
-        run: python benchmarks/run_ordered_crosslang.py
+        run: |
+          python benchmarks/run_ordered_crosslang.py
+          python -m benchmarks.native_bulk
 
   web-codex:
     runs-on: ubuntu-latest
