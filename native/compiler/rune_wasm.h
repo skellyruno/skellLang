@@ -30,7 +30,48 @@ inline double decimal(View v){
     if(!in||!in.eof()||!std::isfinite(x))throw std::runtime_error("invalid decimal");
     return x;
 }
+// Fold only finite constant expressions. Invalid arithmetic remains in
+// the program so eager traps and lazy short-circuit semantics are preserved.
+struct Constant {Kind kind=Kind::invalid;double number=0;bool truth=false;};
+inline Constant constant(const Expression& e,int i){
+    const auto& n=e.nodes[static_cast<std::size_t>(i)];
+    if(n.op==ExprOp::literal)return {Kind::number,decimal(token(e,n)),false};
+    if(n.op==ExprOp::truth)return {Kind::truth,0,token(e,n)=="true"};
+    if(n.op==ExprOp::name||n.op==ExprOp::call)return {};
+    const auto a=constant(e,n.args[0]);
+    if(a.kind==Kind::invalid)return {};
+    if(n.op==ExprOp::positive)return a;
+    if(n.op==ExprOp::neg)return {Kind::number,-a.number,false};
+    if(n.op==ExprOp::logical_not)return {Kind::truth,0,!a.truth};
+    if(n.op==ExprOp::choose)return constant(e,n.args[a.truth?1:2]);
+    if(n.op==ExprOp::logical_and&&!a.truth)return {Kind::truth,0,false};
+    if(n.op==ExprOp::logical_or&&a.truth)return {Kind::truth,0,true};
+    const auto b=constant(e,n.args[1]);
+    if(b.kind==Kind::invalid)return {};
+    double result=0;
+    switch(n.op){
+    case ExprOp::add:result=a.number+b.number;break;
+    case ExprOp::sub:result=a.number-b.number;break;
+    case ExprOp::mul:result=a.number*b.number;break;
+    case ExprOp::div:if(b.number==0)return {};result=a.number/b.number;break;
+    case ExprOp::logical_and:return {Kind::truth,0,a.truth&&b.truth};
+    case ExprOp::logical_or:return {Kind::truth,0,a.truth||b.truth};
+    case ExprOp::eq:return {Kind::truth,0,a.kind==Kind::truth?a.truth==b.truth:a.number==b.number};
+    case ExprOp::ne:return {Kind::truth,0,a.kind==Kind::truth?a.truth!=b.truth:a.number!=b.number};
+    case ExprOp::lt:return {Kind::truth,0,a.number<b.number};
+    case ExprOp::le:return {Kind::truth,0,a.number<=b.number};
+    case ExprOp::gt:return {Kind::truth,0,a.number>b.number};
+    case ExprOp::ge:return {Kind::truth,0,a.number>=b.number};
+    default:return {};
+    }
+    return std::isfinite(result)?Constant{Kind::number,result,false}:Constant{};
+}
 inline void emit_expr(Bytes& b,const Module& m,const Function& f,const Expression& e,int i,bool optimize){
+    if(optimize){
+        const auto c=constant(e,i);
+        if(c.kind==Kind::number){f64(b,c.number);return;}
+        if(c.kind==Kind::truth){byte(b,0x41);byte(b,c.truth?1:0);return;}
+    }
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
     const auto arg=[&](int j){emit_expr(b,m,f,e,n.args[j],optimize);};
     switch(n.op){

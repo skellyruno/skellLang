@@ -31,6 +31,11 @@ struct LLVMFunction {
     std::string boolean(const std::string& v){return instruction("zext i1 "+v+" to i32");}
     std::string finite(const std::string& v){return instruction("call double @skell_checked_number(double "+v+")");}
     std::string expr(const Expression& e,int i){
+        if(optimize){
+            const auto c=constant(e,i);
+            if(c.kind==Kind::number)return llvm_number(c.number);
+            if(c.kind==Kind::truth)return c.truth?"1":"0";
+        }
         const auto& n=e.nodes[static_cast<std::size_t>(i)];
         const auto arg=[&](int j){return expr(e,n.args[j]);};
         const auto t=llvm_type(e.types.kinds[i]);
