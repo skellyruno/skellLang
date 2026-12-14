@@ -72,6 +72,7 @@ set_tests_properties(NativeRealtimePool PROPERTIES TIMEOUT 30)
 
 add_executable(SkellScientificSmoke scientific_smoke.cpp)
 target_compile_features(SkellScientificSmoke PRIVATE cxx_std_17)
+target_link_libraries(SkellScientificSmoke PRIVATE Threads::Threads)
 if(MSVC)
   target_compile_options(SkellScientificSmoke PRIVATE /W4 /WX /fp:strict)
 else()

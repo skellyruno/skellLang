@@ -81,3 +81,7 @@ Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/4
 ## Follow-up after 42ca660
 
 Exact-head CI 7/7: https://github.com/skellyruno/skellLang/actions/runs/49248937766. C/Rust/Python multi-plane parity passed. Python million-value medians 375.314785/0.942657/1.998791 ms (reference/new output/reused output); 398.146x versus tested reference, reuse slower in this run. New scientific host runtime and actual compiler `derive` declaration, both native and WASM regression tests and tiled matrix benchmark added. New exact-head CI pending. Bounded polynomial differentiation and host-only scientific APIs, not complete scientific language or universal speed claim. No production merge.
+
+## Follow-up after 863e3f5
+
+Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/49267121595. Native scientific smoke and LLVM/WASM polynomial differentiation passed. Python million-value medians 397.300934/0.920672 ms (431.534x against tested Python reference; output reuse slower at 2.011742 ms). New revision adds fixed rank 2–4 tensor syntax with checked axes, bounded reverse-mode scalar partial derivatives, and persistent multicore tiled matrix multiplication plus parity and benchmark coverage. New exact-head CI pending. No general tensor heap, physical GPU acceleration, foreign imports, complete self-hosting, or universal performance claim. Main and plugin pins unchanged.

@@ -149,7 +149,104 @@ inline Expression slot_expression(View name){
     Expression e;e.source=std::string(name);ExprNode n{};n.op=ExprOp::name;n.token={0,name.size()};
     e.nodes.push_back(n);e.types.kinds[0]=Kind::number;e.cost=1;return e;
 }
+inline std::string shape_key(View name,std::size_t axis){return std::string(name)+".#axis"+std::to_string(axis);}
+inline std::size_t tensor_axis(const Function& f,View name,std::size_t axis){
+    const auto i=local_index(f,shape_key(name,axis));
+    if(i>=f.inputs.size()+f.locals.size())return 0;
+    const auto& e=f.locals.at(i-f.inputs.size()).expr;
+    return static_cast<std::size_t>(std::stoul(e.source));
+}
+inline std::vector<std::size_t> tensor_shape(const Function& f,View name){
+    std::vector<std::size_t> shape;
+    for(std::size_t axis=0;axis<4;++axis){
+        const auto extent=tensor_axis(f,name,axis);
+        if(!extent)break;
+        shape.push_back(extent);
+    }
+    return shape;
+}
+inline std::vector<View> split_indices(View source){
+    std::vector<View> parts;
+    std::size_t start=0;int depth=0;
+    for(std::size_t i=0;i<=source.size();++i){
+        if(i<source.size()){
+            if(source[i]=='(')++depth;
+            if(source[i]==')')--depth;
+            if(depth<0)throw std::runtime_error("unbalanced tensor expression");
+            if(source[i]!=','||depth)continue;
+        }
+        auto part=trim(source.substr(start,i-start));
+        if(depth||part.empty()||parts.size()>=4)throw std::runtime_error("invalid tensor indices");
+        parts.push_back(part);start=i+1;
+    }
+    return parts;
+}
+// Append a bounded typed expression, remapping every source span and node
+// index. No new runtime operation or unchecked address arithmetic.
+inline int append_expression(Expression& target,const Expression& value){
+    if(target.nodes.size()+value.nodes.size()>64||
+       target.source.size()+1+value.source.size()>512||
+       static_cast<std::uint64_t>(target.cost)+value.cost>100000)
+        throw std::runtime_error("tensor expression budget");
+    const auto base=static_cast<int>(target.nodes.size());
+    const auto offset=target.source.size()+1;
+    target.source+=' ';target.source+=value.source;
+    for(std::size_t i=0;i<value.nodes.size();++i){
+        auto n=value.nodes[i];n.token.start+=offset;
+        for(int j=0;j<n.argc;++j)n.args[j]+=base;
+        target.types.kinds[target.nodes.size()]=value.types.kinds[i];target.nodes.push_back(n);
+    }
+    target.cost+=value.cost;
+    return static_cast<int>(target.nodes.size()-1);
+}
+inline int tensor_binary(Expression& e,ExprOp op,int a,int b){
+    if(e.nodes.size()>=64||e.cost>=100000)throw std::runtime_error("tensor expression budget");
+    ExprNode n{};n.op=op;n.args[0]=a;n.args[1]=b;n.argc=2;
+    e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);++e.cost;
+    return static_cast<int>(e.nodes.size()-1);
+}
+inline int tensor_checked_axis(Expression& e,int child,std::size_t extent){
+    if(e.nodes.size()>=64||e.cost>=100000)throw std::runtime_error("tensor expression budget");
+    const auto limit=std::to_string(extent-1);
+    if(e.source.size()+1+limit.size()>512)throw std::runtime_error("tensor source budget");
+    const auto offset=e.source.size()+1;e.source+=' ';e.source+=limit;
+    ExprNode n{};n.op=ExprOp::checked_count;n.token={offset,limit.size()};n.args[0]=child;n.argc=1;
+    e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);++e.cost;
+    return static_cast<int>(e.nodes.size()-1);
+}
 inline Expression parse_expression(View source,const Module& m,const Function& f){
+    if(prefix(source,"cell ")){
+        if(source.size()>512)throw std::runtime_error("tensor expression length");
+        const auto at=source.find(" at ",5);
+        if(at==View::npos)throw std::runtime_error("expected cell TENSOR at INDICES");
+        const auto name=source.substr(5,at-5);
+        if(!valid_name(name))throw std::runtime_error("invalid tensor name");
+        const auto shape=tensor_shape(f,name);
+        const auto indices=split_indices(source.substr(at+4));
+        if(shape.empty()||indices.size()!=shape.size())throw std::runtime_error("tensor rank mismatch");
+        Expression e;
+        int flat=-1;
+        for(std::size_t axis=0;axis<shape.size();++axis){
+            // Disallow recursively nested synthetic collection expressions.
+            const auto part=indices[axis];
+            if(prefix(part,"cell ")||prefix(part,"lookup "))throw std::runtime_error("nested tensor index requires local");
+            if(flat>=0){
+                const auto stride=append_expression(e,parse_expression(std::to_string(shape[axis]),m,f));
+                flat=tensor_binary(e,ExprOp::mul,flat,stride);
+            }
+            const auto index=parse_expression(part,m,f);
+            if(index.types.kinds[index.nodes.size()-1]!=Kind::number)throw std::runtime_error("tensor index must be number");
+            const auto checked=tensor_checked_axis(e,append_expression(e,index),shape[axis]);
+            flat=flat<0?checked:tensor_binary(e,ExprOp::add,flat,checked);
+        }
+        if(e.nodes.size()>=64||e.source.size()+name.size()+1>512)throw std::runtime_error("tensor lookup budget");
+        const auto offset=e.source.size()+1;e.source+=' ';e.source+=name;
+        ExprNode n{};n.op=ExprOp::lookup;n.token={offset,name.size()};n.args[0]=flat;n.argc=1;
+        e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);
+        e.cost+=static_cast<std::uint32_t>(numeric_slots(f,name).size()+1);
+        if(e.cost>100000)throw std::runtime_error("tensor work budget");
+        return e;
+    }
     if(prefix(source,"length ")){
         const auto name=source.substr(7);
         if(!valid_name(name))throw std::runtime_error("invalid length operand");
@@ -167,6 +264,7 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
         if(split==View::npos||source.size()>512)throw std::runtime_error("invalid lookup syntax");
         const auto name=source.substr(7,split-7);
         if(!valid_name(name))throw std::runtime_error("invalid collection name");
+        if(!tensor_shape(f,name).empty())throw std::runtime_error("tensor requires cell indexing");
         if(has_heap(f,name)&&!heap_readable(f,name))throw std::runtime_error("heap owner unavailable: moved, released or exclusively borrowed");
         const auto slots=numeric_slots(f,name);
         if(slots.empty()&&!has_length(f,name))throw std::runtime_error("lookup requires existing collection");
@@ -198,7 +296,7 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
         if(!call){
             const auto resolved=local_kind(f,name);
             const auto bracket=name.find('[');
-            if(bracket!=View::npos&&has_length(f,name.substr(0,bracket)))
+            if(bracket!=View::npos&&(has_length(f,name.substr(0,bracket))||!tensor_shape(f,name.substr(0,bracket)).empty()))
                 throw std::runtime_error("runtime-length collection requires lookup");
             if(resolved==Kind::invalid&&bracket!=View::npos)
                 throw std::runtime_error("unknown collection or index out of bounds at expression column "+
@@ -268,6 +366,26 @@ inline void collection(Function& f,const Module& m,View name,View items,bool rec
     }
     for(auto& l:elements)f.locals.push_back(std::move(l));
 }
+// Rank 2-4 fixed tensors, with row-major cells and independently checked axes.
+inline void tensor_literal(Function& f,const Module& m,View name,View value){
+    const auto colon=value.find(": ");
+    if(colon==View::npos)throw std::runtime_error("expected tensor SHAPE: [VALUES]");
+    const auto extents=split_indices(value.substr(0,colon));
+    if(extents.size()<2)throw std::runtime_error("tensor needs rank 2-4");
+    std::vector<std::size_t> shape;std::size_t total=1;
+    for(auto extent:extents){
+        if(extent.empty()||extent.size()>2)throw std::runtime_error("invalid tensor extent");
+        std::size_t n=0;
+        for(char c:extent){if(c<'0'||c>'9')throw std::runtime_error("constant tensor extent required");n=n*10+static_cast<std::size_t>(c-'0');}
+        if(!n||n>32||total>32/n)throw std::runtime_error("tensor size budget");
+        total*=n;shape.push_back(n);
+    }
+    if(f.locals.size()+total+shape.size()>32)throw std::runtime_error("tensor slot budget");
+    collection(f,m,name,value.substr(colon+2),false);
+    if(numeric_slots(f,name).size()!=total)throw std::runtime_error("tensor shape/value mismatch");
+    for(std::size_t i=0;i<shape.size();++i)
+        f.locals.push_back({{shape_key(name,i),Kind::number},parse_expression(std::to_string(shape[i]),m,f)});
+}
 // Copy a fixed collection into a new immutable value with runtime logical
 // length. All source elements were already evaluated; inactive capacity
 // remains inaccessible. No raw pointers or heap allocation in generated code.
@@ -275,6 +393,7 @@ inline void take_collection(Function& f,const Module& m,View name,View value){
     const auto split=value.find(" from ",5);
     if(split==View::npos)throw std::runtime_error("expected take COUNT from COLLECTION");
     const auto from=value.substr(split+6);
+    if(!tensor_shape(f,from).empty())throw std::runtime_error("take requires a numbers collection");
     if(!valid_name(from)||has_length(f,from))throw std::runtime_error("take needs a fixed numbers source");
     const auto slots=numeric_slots(f,from);
     if(slots.empty()||f.locals.size()+slots.size()+1>32)throw std::runtime_error("take collection capacity");
@@ -505,6 +624,100 @@ inline Function derive_function(const Module& m,const Function& original,View na
     out.cost=static_cast<std::uint32_t>(cost);
     return out;
 }
+inline Function reverse_derivative(const Module& m,const Function& original,View name,View parameter,std::size_t line){
+    if(!valid_name(name)||m.find(name)!=m.functions.size()||m.functions.size()>=32||original.result!=Kind::number)
+        throw std::runtime_error("invalid reverse derivative declaration");
+    Function out;out.name=std::string(name);out.line=line;out.inputs=original.inputs;out.result=Kind::number;
+    struct Tape {ExprOp op;int a=-1,b=-1;std::string value;};
+    std::vector<Tape> tape;
+    std::vector<int> symbols;
+    int selected=-1;std::size_t serial=0;
+    const auto fresh=[&](){
+        for(;;){
+            auto key="skellrev"+std::to_string(serial++);
+            if(m.find(key)==m.functions.size()&&local_kind(original,key)==Kind::invalid&&
+               local_kind(out,key)==Kind::invalid&&key!=out.name)return key;
+        }
+    };
+    const auto local=[&](const std::string& source){
+        if(out.locals.size()>=32)throw std::runtime_error("reverse derivative slot budget");
+        auto key=fresh();auto e=parse_expression(source,m,out);
+        out.locals.push_back({{key,Kind::number},std::move(e)});return key;
+    };
+    for(const auto& input:original.inputs){
+        if(input.type!=Kind::number)throw std::runtime_error("reverse derivative needs numeric inputs");
+        if(input.name==parameter)selected=static_cast<int>(tape.size());
+        symbols.push_back(static_cast<int>(tape.size()));
+        tape.push_back({ExprOp::name,-1,-1,input.name});
+    }
+    if(selected<0)throw std::runtime_error("unknown derivative parameter");
+    const auto record=[&](const Expression& e){
+        std::vector<int> nodes;
+        for(const auto& n:e.nodes){
+            if(tape.size()>=64)throw std::runtime_error("reverse tape budget");
+            if(n.op==ExprOp::name){
+                const auto slot=local_index(original,token(e,n));
+                if(slot>=symbols.size())throw std::runtime_error("reverse derivative symbol unavailable");
+                nodes.push_back(symbols[slot]);continue;
+            }
+            if(n.op==ExprOp::literal){
+                nodes.push_back(static_cast<int>(tape.size()));
+                tape.push_back({n.op,-1,-1,std::string(token(e,n))});continue;
+            }
+            if(n.op!=ExprOp::positive&&n.op!=ExprOp::neg&&n.op!=ExprOp::add&&n.op!=ExprOp::sub&&n.op!=ExprOp::mul)
+                throw std::runtime_error("reverse derivative supports pure polynomial arithmetic only");
+            const int a=nodes.at(static_cast<std::size_t>(n.args[0]));
+            const auto& x=tape.at(static_cast<std::size_t>(a)).value;
+            if(n.op==ExprOp::positive){nodes.push_back(a);continue;}
+            const bool unary=n.op==ExprOp::neg;
+            const int b=unary?-1:nodes.at(static_cast<std::size_t>(n.args[1]));
+            const std::string op=n.op==ExprOp::add?"+":n.op==ExprOp::sub?"-":"*";
+            const auto primal=local(unary?"(-"+x+")":"("+x+op+tape.at(static_cast<std::size_t>(b)).value+")");
+            nodes.push_back(static_cast<int>(tape.size()));
+            tape.push_back({n.op,a,b,primal});
+        }
+        return nodes.back();
+    };
+    for(const auto& l:original.locals){
+        if(l.symbol.type!=Kind::number||!valid_name(l.symbol.name))throw std::runtime_error("reverse derivative needs scalar locals");
+        symbols.push_back(record(l.expr));
+    }
+    const auto root=record(original.returns);
+    std::vector<std::vector<std::string>> adjoints(tape.size());
+    adjoints.at(static_cast<std::size_t>(root)).push_back("1");
+    std::string result="0";
+    for(std::size_t i=tape.size();i-- >0;){
+        if(adjoints[i].empty())continue;
+        const auto& n=tape[i];
+        if(n.op==ExprOp::literal)continue;
+        std::string sum=adjoints[i][0];
+        for(std::size_t j=1;j<adjoints[i].size();++j){
+            sum="("+sum+"+"+adjoints[i][j]+")";
+            if(sum.size()>512)throw std::runtime_error("reverse adjoint budget");
+        }
+        if(i==static_cast<std::size_t>(selected)){result=sum;continue;}
+        if(n.op==ExprOp::name)continue;
+        const auto d=adjoints[i].size()>1?local(sum):sum;
+        const auto propagate=[&](int dest,std::string expression){
+            if(expression.size()>512)throw std::runtime_error("reverse adjoint budget");
+            auto& target=tape.at(static_cast<std::size_t>(dest));
+            if(target.op!=ExprOp::literal)adjoints.at(static_cast<std::size_t>(dest)).push_back(std::move(expression));
+        };
+        if(n.op==ExprOp::neg)propagate(n.a,"(-"+d+")");
+        else if(n.op==ExprOp::mul){
+            propagate(n.a,"("+d+"*"+tape.at(static_cast<std::size_t>(n.b)).value+")");
+            propagate(n.b,"("+d+"*"+tape.at(static_cast<std::size_t>(n.a)).value+")");
+        }else{
+            propagate(n.a,d);
+            propagate(n.b,n.op==ExprOp::sub?"(-"+d+")":d);
+        }
+    }
+    out.returns=parse_expression(result,m,out);
+    std::uint64_t cost=out.returns.cost;
+    for(const auto& l:out.locals)cost+=l.expr.cost;
+    if(cost>100000)throw std::runtime_error("reverse derivative work budget");
+    out.cost=static_cast<std::uint32_t>(cost);return out;
+}
 inline Module parse_module(View source,Module m={}){
     const auto imported=m.functions.size();
     const auto visible=std::move(m.exports);
@@ -563,6 +776,7 @@ inline Module parse_module(View source,Module m={}){
                     if(!valid_name(name)||collection_name(f,name)||f.locals.size()>=32||local_kind(f,name)!=Kind::invalid||m.find(name)!=m.functions.size())
                         throw std::runtime_error("invalid or duplicate local");
                     const auto annotation=as==View::npos?View{}:declaration.substr(as+4);
+                    if(annotation=="tensor"){tensor_literal(f,m,name,s.substr(sep+3));continue;}
                     if(annotation=="text"){
                         const auto value=s.substr(sep+3);
                         if(prefix(value,"allocate "))allocate_collection(f,m,name,value.substr(9),true);
@@ -603,15 +817,17 @@ inline Module parse_module(View source,Module m={}){
                 }else throw std::runtime_error("invalid function body");
                 continue;
             }
-            if(prefix(s,"skell derive ")){
-                s.remove_prefix(13);
+            if(prefix(s,"skell derive ")||prefix(s,"skell reverse ")){
+                const bool reverse=prefix(s,"skell reverse ");
+                s.remove_prefix(13+(reverse?1:0));
                 const auto from=s.find(" from "),by=s.find(" by ");
                 if(from==View::npos||by==View::npos||by<=from+6)
                     throw std::runtime_error("expected derive NAME from RECIPE by PARAMETER");
                 const auto id=m.find(s.substr(from+6,by-from-6));
                 if(id==m.functions.size()||(id<imported&&std::find(visible.begin(),visible.end(),id)==visible.end()))
                     throw std::runtime_error("unknown or private derivative source");
-                auto derived=derive_function(m,m.functions[id],s.substr(0,from),s.substr(by+4),line);
+                auto derived=reverse?reverse_derivative(m,m.functions[id],s.substr(0,from),s.substr(by+4),line):
+                                     derive_function(m,m.functions[id],s.substr(0,from),s.substr(by+4),line);
                 m.functions.push_back(std::move(derived));continue;
             }
             const bool generic=prefix(s,"skell generic ");

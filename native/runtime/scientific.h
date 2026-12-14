@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "worker_pool.h"
 
 namespace skell::math {
 using Numbers=std::vector<double>;
@@ -54,33 +55,51 @@ inline std::size_t matrix_size(std::size_t rows,std::size_t cols){
         throw std::length_error("matrix shape budget");
     return rows*cols;
 }
-inline Numbers matmul(const Numbers& a,const Numbers& b,std::size_t rows,std::size_t inner,std::size_t cols){
+inline void matrix_domain(const Numbers& a,const Numbers& b,std::size_t rows,std::size_t inner,std::size_t cols){
     const auto out_size=matrix_size(rows,cols);
     if(a.size()!=matrix_size(rows,inner)||b.size()!=matrix_size(inner,cols))
         throw std::invalid_argument("matrix input shape");
     if(out_size>134217728/inner)throw std::length_error("matrix operation budget");
     domain(a);domain(b);
-    Numbers out(out_size,0.);
-    // Contiguous output/input row traversal, cache tiling. The summation
-    // order for each element remains increasing k, without reassociation.
+}
+inline void matrix_rows(const double* a,const double* b,double* out,std::size_t begin,
+                        std::size_t end,std::size_t inner,std::size_t cols) noexcept{
+    // Each worker owns disjoint rows. Each output element sees k in
+    // increasing order. Column loops expose independent SIMD lanes.
     constexpr std::size_t tile=32;
-    for(std::size_t ii=0;ii<rows;ii+=tile)
+    for(std::size_t ii=begin;ii<end;ii+=tile)
         for(std::size_t kk=0;kk<inner;kk+=tile)
             for(std::size_t jj=0;jj<cols;jj+=tile)
-                for(std::size_t i=ii;i<std::min(rows,ii+tile);++i)
+                for(std::size_t i=ii;i<std::min(end,ii+tile);++i)
                     for(std::size_t k=kk;k<std::min(inner,kk+tile);++k){
                         const double v=a[i*inner+k];
                         for(std::size_t j=jj;j<std::min(cols,jj+tile);++j)
                             out[i*cols+j]+=v*b[k*cols+j];
                     }
+}
+inline Numbers matmul(const Numbers& a,const Numbers& b,std::size_t rows,std::size_t inner,std::size_t cols){
+    matrix_domain(a,b,rows,inner,cols);Numbers out(rows*cols,0.);
+    matrix_rows(a.data(),b.data(),out.data(),0,rows,inner,cols);return out;
+}
+inline Numbers matmul(runtime::WorkerPool& pool,const Numbers& a,const Numbers& b,std::size_t rows,std::size_t inner,std::size_t cols){
+    matrix_domain(a,b,rows,inner,cols);Numbers out(rows*cols,0.);
+    // Avoid scheduling overhead for small products. No new threads per call.
+    const auto work=rows*inner*cols;
+    const auto workers=std::min({pool.size(),rows,std::max<std::size_t>(1,work/262144)});
+    const auto run=[&](std::size_t i){
+        const auto begin=rows*i/workers,end=rows*(i+1)/workers;
+        matrix_rows(a.data(),b.data(),out.data(),begin,end,inner,cols);
+    };
+    if(workers==1)run(0);else pool.dispatch(workers,run);
     return out;
 }
 // Partial pivoting; conservative near-singular rejection rather than
 // returning unreliable answers. Inputs copied, output only on success.
-inline Numbers solve(Numbers a,Numbers b,std::size_t n){
-    if(n>256||a.size()!=matrix_size(n,n)||b.size()!=n)
+inline Numbers solve(const Numbers& matrix,const Numbers& rhs,std::size_t n){
+    if(n>256||matrix.size()!=matrix_size(n,n)||rhs.size()!=n)
         throw std::invalid_argument("linear solve shape");
-    domain(a);domain(b);
+    domain(matrix);domain(rhs);
+    Numbers a=matrix,b=rhs;
     double scale=0;for(double v:a)scale=std::max(scale,std::abs(v));
     if(scale==0)throw std::domain_error("singular matrix");
     const double threshold=std::numeric_limits<double>::epsilon()*static_cast<double>(n)*scale;
@@ -155,6 +174,8 @@ class BigUInt {
     void normalize(){while(limbs_.size()>1&&limbs_.back()==0)limbs_.pop_back();}
 public:
     BigUInt()=default;
+    BigUInt(const BigUInt&)=default;
+    BigUInt& operator=(const BigUInt&)=default;
     explicit BigUInt(std::string_view text){
         if(text.empty()||text.size()>9*max_limbs)throw std::length_error("integer digit budget");
         for(char c:text)if(c<'0'||c>'9')throw std::invalid_argument("unsigned decimal integer");

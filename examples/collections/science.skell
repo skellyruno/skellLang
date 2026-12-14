@@ -11,6 +11,22 @@ skell let square = x*x
 skell return square*x+2*x
 skell end
 skell derive slope from cubic by x
+skell reverse rx from energy by x
+skell reverse ry from energy by y
+skell reverse reverse_slope from cubic by x
+skell recipe cell2 with row as number, col as number, x as number yields number
+skell let a as tensor = 2,3: [x, x+1, x+2, x+3, x+4, x+5]
+skell return cell a at row,col
+skell end
+skell recipe cell3 with a as number, b as number, c as number yields number
+skell let cube as tensor = 2,2,2: [0,1,2,3,4,5,6,7]
+skell return cell cube at a,b,c
+skell end
+reveal rx
+reveal ry
+reveal reverse_slope
+reveal cell2
+reveal cell3
 reveal energy
 reveal dx
 reveal dy
