@@ -173,7 +173,7 @@ inline void debug_names(Bytes& result,const Module& m,const std::vector<std::siz
     section(section_data,1,names);section(section_data,2,locals);
     section(result,0,section_data);
 }
-inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& roots,bool optimize,bool debug=false){
+inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& roots,bool optimize,bool debug=false,bool batch=false){
     const auto keep=reachable(m,roots,optimize);
     std::vector<std::size_t> indices(m.functions.size(),0);
     std::size_t count=1; // index zero is the finite-check helper
@@ -181,7 +181,8 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
     Bytes result{0,0x61,0x73,0x6d,1,0,0,0};
     // Intern identical signatures. Internal finite-check helper index zero.
     std::vector<Bytes> signatures{{0x60,1,0x7c,1,0x7c}};
-    Bytes functions;uleb(functions,count);uleb(functions,0);
+    const auto total=count+(batch?roots.size():0);
+    Bytes functions;uleb(functions,total);uleb(functions,0);
     for(std::size_t fi=0;fi<m.functions.size();++fi){
         if(!keep[fi])continue;
         const auto& f=m.functions[fi];
@@ -192,14 +193,29 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
         if(!optimize||it==signatures.end()){uleb(functions,signatures.size());signatures.push_back(std::move(sig));}
         else uleb(functions,static_cast<std::size_t>(it-signatures.begin()));
     }
+    if(batch){
+        for(auto i:roots){
+            const auto& f=m.functions[i];
+            if(f.inputs.size()!=1||f.inputs[0].type!=Kind::number||f.result!=Kind::number)
+                throw std::runtime_error("batch needs unary number exports");
+            uleb(functions,signatures.size());
+        }
+        signatures.push_back(Bytes{0x60,1,0x7f,0}); // (count: i32) -> void
+    }
     Bytes types;uleb(types,signatures.size());for(const auto& s:signatures)append(types,s);
     section(result,1,types);section(result,3,functions);
-    Bytes exports;uleb(exports,roots.size());
+    if(batch){
+        Bytes memory{1,1,0};uleb(memory,128); // private module, 0 to 8 MiB
+        section(result,5,memory);
+    }
+    Bytes exports;uleb(exports,roots.size()+(batch?1:0));
+    if(batch){wasm_name(exports,"__memory");byte(exports,2);uleb(exports,0);}
+    std::size_t wrapper=count;
     for(auto i:roots){const auto& name=m.functions[i].name;uleb(exports,name.size());
         for(unsigned char c:name)byte(exports,c);
-        byte(exports,0);uleb(exports,indices.at(i));}
+        byte(exports,0);uleb(exports,batch?wrapper++:indices.at(i));}
     section(result,7,exports);
-    Bytes code;uleb(code,count);
+    Bytes code;uleb(code,total);
     Bytes check{0};get(check,0);byte(check,0x99);f64(check,std::numeric_limits<double>::max());
     append(check,Bytes{0x65,0x04,0x40,0x05,0x00,0x0b});get(check,0);byte(check,0x0b);sized(code,check);
     for(std::size_t fi=0;fi<m.functions.size();++fi){
@@ -221,6 +237,20 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
         }
         emit_expr(body,indices,m,f,f.returns,static_cast<int>(f.returns.nodes.size()-1),optimize);
         byte(body,0x0b);sized(code,body);
+    }
+    if(batch)for(auto i:roots){
+        // local 0 is the remaining count, local 1 the byte cursor.
+        // The host owns the memory and grows it before each synchronous call.
+        Bytes body{1,1,0x7f};
+        get(body,0);append(body,Bytes{0x45,0x04,0x40,0x0f,0x0b}); // empty
+        append(body,Bytes{0x03,0x40}); // loop
+        get(body,1);get(body,1);
+        append(body,Bytes{0x2b,3,0}); // f64.load
+        call(body,indices.at(i));
+        append(body,Bytes{0x39,3,0}); // f64.store
+        get(body,1);append(body,Bytes{0x41,8,0x6a,0x21,1});
+        get(body,0);append(body,Bytes{0x41,1,0x6b,0x22,0,0x0d,0});
+        append(body,Bytes{0x0b,0x0b});sized(code,body);
     }
     section(result,10,code);
     if(debug)debug_names(result,m,indices,count);

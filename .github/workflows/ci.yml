@@ -155,8 +155,18 @@ jobs:
           build-frontend/skell web examples/package/site.skell skell-service --wasm examples/package/main.skell --package examples/package/package.skell
           build-frontend/skell compile examples/SkellyComputeMath.skell skell-batch.mjs
           node tests/native/check_batch_module.mjs skell-batch.mjs
+          node benchmarks/owned_batch.mjs skell-batch.mjs
           python tests/native/browser_service.py skell-service skell-batch.mjs
           if build-frontend/skell web examples/SkellyCompute.skell missing-math; then exit 1; fi
+      - name: Execute generated WGSL with a software Vulkan adapter
+        run: |
+          if ! compgen -G '/usr/share/vulkan/icd.d/lvp*.json' > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y mesa-vulkan-drivers
+          fi
+          python -m pip install wgpu==0.31.1
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP"
+          python tests/native/check_shader.py skell-batch.mjs
       - name: Standalone compiler execution parity
         run: |
           build-frontend/skell check examples/RuneAudio.skell

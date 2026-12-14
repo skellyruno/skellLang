@@ -45,10 +45,11 @@ inline std::string emit_batch_module(const Module& m){
         if(!shader.empty())js+="shaders.set('"+f.name+"', `"+shader+"`);\n";
     }
     js+="const bytes = new Uint8Array([";
-    for(auto b:emit_wasm_exports(m,roots,true))js+=std::to_string(b)+",";
+    for(auto b:emit_wasm_exports(m,roots,true,false,true))js+=std::to_string(b)+",";
     return js+R"JS(]);
 const {instance} = await WebAssembly.instantiate(bytes);
 const plans = new Map(), choices = new Map();
+const typedLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float64Array.prototype),"length").get;
 let devicePromise;
 async function createPlan(name) {
   devicePromise ??= (async () => {
@@ -90,40 +91,53 @@ async function dispatch(plan, input) {
 // Own the snapshot before awaiting device initialization. Caller mutations
 // must not change a validated input while it is being dispatched.
 export async function mapNumbers(name, values, mode="auto") {
-  if (typeof name !== "string" || !Object.hasOwn(instance.exports,name) ||
-      !(values instanceof Float64Array) || values.length>1048576 ||
+  if (typeof name !== "string" || typeof instance.exports[name]!=="function" || !Object.hasOwn(instance.exports,name) ||
+      !(values instanceof Float64Array) ||
       !["auto","cpu","gpu"].includes(mode)) throw new TypeError("invalid batch");
-  const input=new Float64Array(values);
-  const cpu=()=>input.map(instance.exports[name]);
-  const key=name+":"+Math.floor(Math.log2(input.length||1));
+  const length=typedLength.call(values);
+  if (length>1048576) throw new TypeError("invalid batch length");
+  const key=name+":"+Math.floor(Math.log2(length||1));
   const automatic=mode==="auto";
-  const eligible=mode!=="cpu" && input.length>0 && shaders.has(name) &&
-    (!automatic || (input.length>=65536 && choices.get(key)!=="cpu")) &&
+  const candidate=mode!=="cpu" && length>0 && shaders.has(name) &&
+    (!automatic || (length>=65536 && choices.get(key)!=="cpu" && globalThis.navigator?.gpu));
+  // The synchronous path snapshots directly into private WASM memory.
+  const input=candidate?new Float64Array(values):values;
+  const cpu=()=>{
+    const memory=instance.exports.__memory;
+    const extra=length*8-memory.buffer.byteLength;
+    if (extra>0) memory.grow(Math.ceil(extra/65536));
+    const cells=new Float64Array(memory.buffer,0,length);
+    cells.set(input);
+    instance.exports[name](length);
+    return cells.slice();
+  };
+  const eligible=candidate &&
     input.every(x=>Number.isInteger(x)&&x>=0&&x<=65535&&!Object.is(x,-0));
   if (!eligible) {
     if (mode==="gpu") throw new RangeError("batch outside proven GPU domain");
     return {backend:"wasm",values:cpu()};
   }
+  let start,result;
   try {
     if (!plans.has(name)) plans.set(name,createPlan(name));
     const plan=await plans.get(name);
-    const start=performance.now();
-    const result=await dispatch(plan,input);
-    if (automatic && !choices.has(key)) {
-      const middle=performance.now();
-      const reference=cpu();
-      const end=performance.now();
-      if (!reference.every((x,i)=>Object.is(x,result[i]))) throw new Error("GPU parity failure");
-      const faster=middle-start < end-middle;
-      choices.set(key,faster?"gpu":"cpu");
-      if (!faster) return {backend:"wasm",values:reference};
-    }
-    return {backend:"webgpu",values:result};
+    start=performance.now();
+    result=await dispatch(plan,input);
   } catch(error) {
     if (!automatic) throw error;
     choices.set(key,"cpu");
     return {backend:"wasm",values:cpu()};
   }
+  if (automatic && !choices.has(key)) {
+    const middle=performance.now();
+    const reference=cpu();
+    const end=performance.now();
+    const matches=reference.every((x,i)=>Object.is(x,result[i]));
+    const faster=matches && middle-start < end-middle;
+    choices.set(key,faster?"gpu":"cpu");
+    if (!faster) return {backend:"wasm",values:reference};
+  }
+  return {backend:"webgpu",values:result};
 }
 )JS";
 }
