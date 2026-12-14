@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {pathToFileURL} from "node:url";
 const oldNavigator=Object.getOwnPropertyDescriptor(globalThis,"navigator");
-let requests=0,lose,failPipeline=false,failReadback=false;
+let requests=0,allocations=0,destroyed=0,lose,failPipeline=false,failReadback=false;
 globalThis.GPUBufferUsage={STORAGE:1,COPY_SRC:2,COPY_DST:4,MAP_READ:8};
 globalThis.GPUMapMode={READ:1};
 function device() {
@@ -14,9 +14,9 @@ function device() {
       if(failPipeline){failPipeline=false;throw Error("pipeline failed");}
       return {getBindGroupLayout(){return {};}};
     },
-    createBuffer({size}){return {data:new Uint32Array(size/4),async mapAsync(){
+    createBuffer({size}){++allocations;return {data:new Uint32Array(size/4),async mapAsync(){
       if(failReadback){failReadback=false;lose({reason:"unknown"});throw Error("lost");}
-    },getMappedRange(){return this.data.buffer;},destroy(){}};},
+    },getMappedRange(){return this.data.buffer;},unmap(){},destroy(){++destroyed;}};},
     queue:{writeBuffer(buffer,offset,data){buffer.data.set(data,offset/4);},submit(){}},
     createBindGroup({entries}){return entries[0].resource.buffer;},
     createCommandEncoder(){return {
@@ -36,7 +36,11 @@ try {
   const expected=new Float64Array([4,9,65535**2]);
   const first=await mapNumbers("square",values,"gpu");
   assert.equal(first.backend,"webgpu");assert.deepEqual(first.values,expected);assert.equal(requests,1);
+  assert.deepEqual((await mapNumbers("square",values,"gpu")).values,expected);
+  assert.equal(allocations,2);
+  assert.equal(destroyed,0);
   lose({reason:"unknown"});await Promise.resolve();
+  assert.equal(destroyed,2);
   const recovered=await mapNumbers("square",values,"gpu");
   assert.deepEqual(recovered.values,expected);assert.equal(requests,2);
   lose({reason:"unknown"});await Promise.resolve();

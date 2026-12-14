@@ -53,3 +53,7 @@ Exact-head CI 7/7 passed (https://github.com/skellyruno/skellLang/actions/runs/4
 ## Follow-up after b634648
 
 Exact-head 7/7 CI passed: https://github.com/skellyruno/skellLang/actions/runs/49231886918. Native and WASM checked lookup parity and bootstrap binding powers passed. This revision implements runtime logical collection lengths, local escaped Unicode text literals, topology-aware LLVM cache keys, and bounded GPU transfers. New validation pending. Full heap ownership, general strings, self-hosting, physical GPU qualification and production server security remain open. No production merge.
+
+## Follow-up after 8a74622
+
+Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/49232707973. Runtime length and Unicode scalar parity passed. New revision implements compressed uniform runtime-sized collections, constant-time checked lengths, native host Unicode slicing/search/joining, SIMD fusion of eager numerical locals, GPU buffer reuse and packing-aware selection. New regression/benchmark CI pending. General mutable heap arrays, source text APIs, production networking, self-hosting and physical GPU qualification remain outstanding. Keep main and plugin pins unchanged.

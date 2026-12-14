@@ -74,6 +74,39 @@ public:
     std::size_t bytes() const noexcept{return data_.size();}
     std::size_t scalars() const noexcept{return scalars_;}
     std::string copy() const{return data_;}
+    // The internal bytes are validated on entry. Walk complete Unicode
+    // scalars (not UTF-16 code units or grapheme clusters).
+    std::size_t byte_offset(std::size_t scalar) const{
+        if(scalar>scalars_)throw std::out_of_range("text scalar index");
+        std::size_t i=0;
+        while(scalar--){
+            ++i;while(i<data_.size()&&(static_cast<unsigned char>(data_[i])&0xc0)==0x80)++i;
+        }
+        return i;
+    }
+    std::uint32_t at(std::size_t scalar) const{
+        if(scalar>=scalars_)throw std::out_of_range("text scalar index");
+        auto i=byte_offset(scalar);
+        const auto first=static_cast<unsigned char>(data_[i++]);
+        if(first<128)return first;
+        unsigned cp=first&(first<0xe0?31u:first<0xf0?15u:7u);
+        while(i<data_.size()&&(static_cast<unsigned char>(data_[i])&0xc0)==0x80)
+            cp=(cp<<6)|(static_cast<unsigned char>(data_[i++])&63u);
+        return cp;
+    }
+    OwnedText slice(std::size_t start,std::size_t count) const{
+        if(start>scalars_||count>scalars_-start)throw std::out_of_range("text slice");
+        const auto a=byte_offset(start),b=byte_offset(start+count);
+        return OwnedText(std::string_view(data_).substr(a,b-a));
+    }
+    bool equals(const OwnedText& other) const noexcept{return data_==other.data_;}
+    bool contains(const OwnedText& other) const noexcept{return data_.find(other.data_)!=std::string::npos;}
+    OwnedText joined(const OwnedText& other) const{
+        if(other.bytes()>limit_-bytes())throw std::length_error("text budget");
+        OwnedText result;result.data_.reserve(bytes()+other.bytes());
+        result.data_=data_;result.data_+=other.data_;result.scalars_=scalars_+other.scalars_;
+        return result;
+    }
     void append(std::string_view value){
         if(value.size()>limit_-data_.size())throw std::length_error("text budget");
         const auto count=validate(value);

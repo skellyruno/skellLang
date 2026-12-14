@@ -81,6 +81,9 @@ inline std::size_t length_slot(const Function& f,View name){return local_index(f
 inline bool has_length(const Function& f,View name){
     return length_slot(f,name)<f.inputs.size()+f.locals.size();
 }
+inline std::string fill_key(View name){return std::string(name)+".#fill";}
+inline std::size_t fill_slot(const Function& f,View name){return local_index(f,fill_key(name));}
+inline bool has_fill(const Function& f,View name){return fill_slot(f,name)<f.inputs.size()+f.locals.size();}
 inline Expression slot_expression(View name){
     Expression e;e.source=std::string(name);ExprNode n{};n.op=ExprOp::name;n.token={0,name.size()};
     e.nodes.push_back(n);e.types.kinds[0]=Kind::number;e.cost=1;return e;
@@ -100,7 +103,7 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
         const auto name=source.substr(7,split-7);
         if(!valid_name(name))throw std::runtime_error("invalid collection name");
         const auto slots=numeric_slots(f,name);
-        if(slots.empty())throw std::runtime_error("lookup requires existing numbers collection");
+        if(slots.empty()&&!has_length(f,name))throw std::runtime_error("lookup requires existing collection");
         // Prevent recursively nested lookup syntax. General arithmetic and
         // checked calls are allowed in the single index expression.
         const auto index=source.substr(split+4);
@@ -226,6 +229,23 @@ inline void take_collection(Function& f,const Module& m,View name,View value){
     }
     for(auto& element:elements)f.locals.push_back(std::move(element));
 }
+// Uniform collections have a dynamic logical length and a single owned
+// scalar value. They never allocate or expose a million redundant cells.
+inline void repeat_collection(Function& f,const Module& m,View name,View value){
+    const auto split=value.find(" of ",7);
+    if(split==View::npos||f.locals.size()+2>32)throw std::runtime_error("expected repeat COUNT of VALUE");
+    auto count=parse_expression(value.substr(7,split-7),m,f);
+    auto fill=parse_expression(value.substr(split+4),m,f);
+    if(count.types.kinds[count.nodes.size()-1]!=Kind::number||fill.types.kinds[fill.nodes.size()-1]!=Kind::number||count.nodes.size()>=64)
+        throw std::runtime_error("repeat requires numeric length and value");
+    const int child=static_cast<int>(count.nodes.size()-1);
+    const auto offset=count.source.size()+1;
+    count.source+=" 1048576";
+    ExprNode check{};check.op=ExprOp::checked_count;check.token={offset,7};check.args[0]=child;check.argc=1;
+    count.types.kinds[count.nodes.size()]=Kind::number;count.nodes.push_back(check);++count.cost;
+    f.locals.push_back({{length_key(name),Kind::number},std::move(count)});
+    f.locals.push_back({{fill_key(name),Kind::number},std::move(fill)});
+}
 inline void text_literal(Function& f,const Module& m,View name,View value){
     if(value.size()<2||value.size()>512||value.front()!='"'||value.back()!='"')
         throw std::runtime_error("expected quoted text literal");
@@ -330,6 +350,7 @@ inline Module parse_module(View source,Module m={}){
                     if(annotation=="numbers"||annotation=="record"){
                         const auto value=s.substr(sep+3);
                         if(annotation=="numbers"&&prefix(value,"take "))take_collection(f,m,name,value);
+                        else if(annotation=="numbers"&&prefix(value,"repeat "))repeat_collection(f,m,name,value);
                         else collection(f,m,name,value,annotation=="record");
                         continue;
                     }

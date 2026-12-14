@@ -21,6 +21,21 @@ skell recipe emptytext yields number
 skell let label as text = ""
 skell return length label
 skell end
+skell recipe uniform with count as number, index as number, x as number yields number
+skell let values as numbers = repeat count of x
+skell return lookup values at index
+skell end
+skell recipe uniformlength with count as number yields number
+skell let values as numbers = repeat count of 1
+skell return length values
+skell end
+skell recipe emptylookup with index as number yields number
+skell let label as text = ""
+skell return lookup label at index
+skell end
+reveal uniform
+reveal uniformlength
+reveal emptylookup
 reveal prefixvalue
 reveal prefixsize
 reveal codepoint

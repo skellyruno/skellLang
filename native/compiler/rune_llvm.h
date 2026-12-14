@@ -50,12 +50,13 @@ struct LLVMFunction {
         if(n.op==ExprOp::positive)return arg(0);
         if(n.op==ExprOp::checked_count){
             const auto count=arg(0);
-            const auto cap=static_cast<unsigned>(decimal(token(e,n)));
-            std::string valid="false";
-            for(unsigned j=0;j<=cap;++j){
-                const auto match=instruction("fcmp oeq double "+count+", "+llvm_number(static_cast<double>(j)));
-                valid=instruction("or i1 "+valid+", "+match);
-            }
+            const auto cap=decimal(token(e,n));
+            const auto lower=instruction("fcmp oge double "+count+", "+llvm_number(0.));
+            const auto upper=instruction("fcmp ole double "+count+", "+llvm_number(cap));
+            const auto trunc=instruction("call double @llvm.trunc.f64(double "+count+")");
+            const auto integral=instruction("fcmp oeq double "+count+", "+trunc);
+            const auto range=instruction("and i1 "+lower+", "+upper);
+            const auto valid=instruction("and i1 "+range+", "+integral);
             const auto good=label(),bad=label();
             line("br i1 "+valid+", label %"+good+", label %"+bad);
             enter(bad);line("call void @llvm.trap()");line("unreachable");
@@ -63,13 +64,20 @@ struct LLVMFunction {
         }
         if(n.op==ExprOp::lookup){
             const auto slots=numeric_slots(function,token(e,n));
-            if(slots.empty())throw std::logic_error("missing lookup slots");
+            if(slots.empty()&&!has_length(function,token(e,n)))throw std::logic_error("missing lookup slots");
             const auto index=arg(0);
             std::string value=llvm_number(0.),valid="false";
             for(std::size_t j=0;j<slots.size();++j){
                 const auto match=instruction("fcmp oeq double "+index+", "+llvm_number(static_cast<double>(j)));
                 value=instruction("select i1 "+match+", double "+locals.at(slots[j])+", double "+value);
                 valid=instruction("or i1 "+valid+", "+match);
+            }
+            if(has_fill(function,token(e,n))){
+                const auto lower=instruction("fcmp oge double "+index+", "+llvm_number(0.));
+                const auto trunc=instruction("call double @llvm.trunc.f64(double "+index+")");
+                const auto integral=instruction("fcmp oeq double "+index+", "+trunc);
+                valid=instruction("and i1 "+lower+", "+integral);
+                value=locals.at(fill_slot(function,token(e,n)));
             }
             if(has_length(function,token(e,n))){
                 const auto inside=instruction("fcmp olt double "+index+", "+locals.at(length_slot(function,token(e,n))));
@@ -292,6 +300,7 @@ inline std::string emit_llvm(const Module& m,bool optimize=true,unsigned jobs=0,
     std::string result=R"IR(; SkellLang checked native binary64 IR
 declare double @llvm.fabs.f64(double)
 declare double @llvm.sqrt.f64(double)
+declare double @llvm.trunc.f64(double)
 declare void @llvm.trap()
 
 define internal double @skell_checked_number(double %x) {

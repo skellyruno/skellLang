@@ -126,12 +126,18 @@ inline void emit_expr(Bytes& b,const std::vector<std::size_t>& indices,const Mod
     }
     case ExprOp::lookup:{
         const auto slots=numeric_slots(f,token(e,n));
-        if(slots.empty())throw std::logic_error("missing lookup slots");
+        if(slots.empty()&&!has_length(f,token(e,n)))throw std::logic_error("missing lookup slots");
         const auto scratch=f.inputs.size()+f.locals.size();
         arg(0);byte(b,0x21);uleb(b,scratch);
         if(has_length(f,token(e,n))){
             get(b,scratch);get(b,length_slot(f,token(e,n)));byte(b,0x63); // index < length
             byte(b,0x04);byte(b,0x40);byte(b,0x05);byte(b,0);byte(b,0x0b);
+        }
+        if(has_fill(f,token(e,n))){
+            get(b,scratch);f64(b,0.);byte(b,0x66);
+            get(b,scratch);get(b,scratch);byte(b,0x9d);byte(b,0x61);
+            byte(b,0x71);byte(b,0x04);byte(b,0x40);byte(b,0x05);byte(b,0);byte(b,0x0b);
+            get(b,fill_slot(f,token(e,n)));return;
         }
         for(std::size_t j=0;j<slots.size();++j){
             get(b,scratch);f64(b,static_cast<double>(j));byte(b,0x61);
@@ -204,37 +210,52 @@ inline void debug_names(Bytes& result,const Module& m,const std::vector<std::siz
 // expression. Every intermediate is bounded by 2^exponent, including
 // subtractions and negative values. The guard is checked before each pair.
 // No division, calls (including root), eager locals or truth operations.
-inline bool owned_pair_eligible(const Function& f){
-    if(f.inputs.size()!=1||f.inputs[0].type!=Kind::number||f.result!=Kind::number||!f.locals.empty())return false;
-    const auto& e=f.returns;
+inline int owned_bound(const Function& f,const Expression& e,const std::vector<int>& locals){
     int exponents[64]{};
     for(std::size_t i=0;i<e.nodes.size();++i){
         const auto& n=e.nodes[i];int bound=0;
-        if(e.types.kinds[i]!=Kind::number)return false;
+        if(e.types.kinds[i]!=Kind::number)return 2048;
         switch(n.op){
-        case ExprOp::name:
-            if(token(e,n)!=f.inputs[0].name)return false;
-            bound=128;break;
+        case ExprOp::name:{
+            const auto slot=local_index(f,token(e,n));
+            if(slot>=locals.size())return 2048;
+            bound=locals[slot];break;
+        }
         case ExprOp::literal:(void)std::frexp(std::abs(decimal(token(e,n))),&bound);break;
         case ExprOp::positive:case ExprOp::neg:bound=exponents[n.args[0]];break;
         case ExprOp::add:case ExprOp::sub:bound=std::max(exponents[n.args[0]],exponents[n.args[1]])+1;break;
         case ExprOp::mul:bound=exponents[n.args[0]]+exponents[n.args[1]];break;
-        default:return false;
+        case ExprOp::call:
+            if(token(e,n)!="abs")return 2048;
+            bound=exponents[n.args[0]];break;
+        default:return 2048;
         }
-        if(bound>1023)return false;
+        if(bound>1023)return 2048;
         exponents[i]=std::max(-1074,bound);
     }
-    return true;
+    return exponents[e.nodes.size()-1];
+}
+inline bool owned_pair_eligible(const Function& f){
+    if(f.inputs.size()!=1||f.inputs[0].type!=Kind::number||f.result!=Kind::number)return false;
+    std::vector<int> bounds{128};
+    for(const auto& local:f.locals){
+        if(local.symbol.type!=Kind::number)return false;
+        const auto b=owned_bound(f,local.expr,bounds);
+        if(b>1023)return false;
+        bounds.push_back(b);
+    }
+    return owned_bound(f,f.returns,bounds)<=1023;
 }
 inline void owned_simd(Bytes& b,unsigned op){byte(b,0xfd);uleb(b,op);}
-inline void owned_pair_expr(Bytes& b,const Expression& e,int i){
+inline void owned_pair_expr(Bytes& b,const Function& f,const Expression& e,int i){
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
-    if(n.op==ExprOp::name){get(b,2);return;}
-    if(n.op==ExprOp::literal){f64(b,decimal(token(e,n)));owned_simd(b,20);return;} // f64x2.splat
-    owned_pair_expr(b,e,n.args[0]);
+    if(n.op==ExprOp::name){get(b,2+local_index(f,token(e,n)));return;}
+    if(n.op==ExprOp::literal){f64(b,decimal(token(e,n)));owned_simd(b,20);return;}
+    owned_pair_expr(b,f,e,n.args[0]);
     if(n.op==ExprOp::positive)return;
     if(n.op==ExprOp::neg){owned_simd(b,237);return;}
-    owned_pair_expr(b,e,n.args[1]);
+    if(n.op==ExprOp::call&&token(e,n)=="abs"){owned_simd(b,236);return;}
+    owned_pair_expr(b,f,e,n.args[1]);
     switch(n.op){
     case ExprOp::add:owned_simd(b,240);return;
     case ExprOp::sub:owned_simd(b,241);return;
@@ -252,8 +273,13 @@ inline void emit_owned_pairs(Bytes& body,const Function& f){
     f64(body,std::ldexp(1.,128));owned_simd(body,20);
     owned_simd(body,75);owned_simd(body,195); // f64x2.le; i64x2.all_true
     append(body,Bytes{0x45,0x0d,1}); // if either lane invalid, leave pair untouched
+    for(std::size_t j=0;j<f.locals.size();++j){
+        const auto& e=f.locals[j].expr;
+        owned_pair_expr(body,f,e,static_cast<int>(e.nodes.size()-1));
+        byte(body,0x21);uleb(body,3+j);
+    }
     get(body,1);
-    owned_pair_expr(body,f.returns,static_cast<int>(f.returns.nodes.size()-1));
+    owned_pair_expr(body,f,f.returns,static_cast<int>(f.returns.nodes.size()-1));
     owned_simd(body,11);append(body,Bytes{3,0}); // v128.store, align 8
     get(body,1);append(body,Bytes{0x41,16,0x6a,0x21,1});
     get(body,0);append(body,Bytes{0x41,2,0x6b,0x21,0,0x0c,0});
@@ -336,8 +362,8 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
         // local 0 is the remaining count, local 1 the byte cursor.
         // The host owns the memory and grows it before each synchronous call.
         const bool pair=owned_vector&&owned_pair_eligible(m.functions[i]);
-        Bytes body=pair?Bytes{2,1,0x7f,1,0x7b}:Bytes{1,1,0x7f};
-        if(pair)emit_owned_pairs(body,m.functions[i]);
+        Bytes body=pair?Bytes{2,1,0x7f}:Bytes{1,1,0x7f};
+        if(pair){uleb(body,1+m.functions[i].locals.size());byte(body,0x7b);emit_owned_pairs(body,m.functions[i]);}
         get(body,0);append(body,Bytes{0x45,0x04,0x40,0x0f,0x0b}); // empty
         append(body,Bytes{0x03,0x40}); // loop
         get(body,1);get(body,1);

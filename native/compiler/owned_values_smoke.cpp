@@ -30,5 +30,12 @@ int main(){
     }
     OwnedText moved_text=std::move(text);
     if(text.bytes()!=0||text.scalars()!=0||moved_text.copy()!=prior)return 7;
-    std::puts("PASS: owned dynamic numbers and UTF-8 strings, move semantics, transactional maps and bounds");
+    if(moved_text.at(6)!=0x2603||moved_text.at(7)!=0x1fa7b)return 8;
+    auto tail=moved_text.slice(6,2);
+    if(tail.scalars()!=2||tail.bytes()!=7||!moved_text.contains(tail))return 9;
+    auto combined=tail.joined(tail);
+    if(combined.scalars()!=4||combined.at(2)!=0x2603||!combined.slice(0,2).equals(tail))return 10;
+    rejected=false;try{(void)moved_text.slice(7,2);}catch(const std::out_of_range&){rejected=true;}
+    if(!rejected)return 11;
+    std::puts("PASS: owned numbers and UTF-8 strings, slicing, search, joining, moves and bounds");
 }

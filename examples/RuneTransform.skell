@@ -1,0 +1,16 @@
+skelly rune 2
+# Ordered multi-stage transformation with reused intermediates.
+skell recipe transform with x as number yields number
+skell let scaled = x * .125
+skell let curved = scaled * scaled
+skell let shifted = curved + abs(scaled)
+skell let corrected = shifted * .75 - scaled
+skell return corrected + curved * .25
+skell end
+skell recipe eager with x as number yields number
+skell let unused = x*x
+skell return x
+skell end
+reveal transform
+reveal eager
+awaken

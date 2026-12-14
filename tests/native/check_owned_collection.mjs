@@ -27,6 +27,14 @@ try{
     for(const bad of [-1,0.5,5,Infinity,NaN])assert.throws(()=>m.prefixsize(bad),WebAssembly.RuntimeError);
     for(const bad of [-1,0.5,4,Infinity,NaN])assert.throws(()=>m.prefixvalue(4,bad,1),WebAssembly.RuntimeError);
     assert.equal(m.textsize(),4);assert.equal(m.emptytext(),0);
+    for(const count of [0,1,31,1024,1048576]){
+      assert.equal(m.uniformlength(count),count);
+      if(count)assert(Object.is(m.uniform(count,count-1,-0),-0));
+      assert.throws(()=>m.uniform(count,count,1),WebAssembly.RuntimeError);
+    }
+    for(const bad of [-1,.5,1048577,NaN,Infinity])assert.throws(()=>m.uniformlength(bad),WebAssembly.RuntimeError);
+    for(const bad of [-1,.5,1048576,NaN,Infinity])assert.throws(()=>m.uniform(1048576,bad,2),WebAssembly.RuntimeError);
+    assert.throws(()=>m.emptylookup(0),WebAssembly.RuntimeError);
     assert.deepEqual([0,1,2,3].map(m.codepoint),[83,75,0x1fa7b,10]);
     assert.throws(()=>m.codepoint(4),WebAssembly.RuntimeError);
   }

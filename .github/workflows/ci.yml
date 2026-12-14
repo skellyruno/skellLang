@@ -162,6 +162,8 @@ jobs:
           node tests/native/check_batch_module.mjs skell-batch.mjs
           node tests/native/check_gpu_recovery.mjs skell-batch.mjs
           node benchmarks/owned_batch.mjs skell-batch.mjs
+          build-frontend/skell compile examples/RuneTransform.skell transform.mjs
+          node benchmarks/fused_owned.mjs transform.mjs
           python tests/native/browser_service.py skell-service skell-batch.mjs
           if build-frontend/skell web examples/SkellyCompute.skell missing-math; then exit 1; fi
       - name: Execute generated WGSL with a software Vulkan adapter

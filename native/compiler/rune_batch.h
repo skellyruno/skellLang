@@ -67,12 +67,15 @@ const {instance} = compiled;
 const plans = new Map(), choices = new Map();
 const typedLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float64Array.prototype),"length").get;
 let devicePromise, epoch = 0, retryAfter = 0, activeGpu = 0;
+const idleBuffers = [];
+function discard(pair){pair.readback.destroy();pair.buffer.destroy();}
 function invalidate(pending) {
   if (devicePromise !== pending) return;
   devicePromise = undefined;
   ++epoch;
   plans.clear();
   choices.clear();
+  while(idleBuffers.length)discard(idleBuffers.pop());
   retryAfter = performance.now() + 1000;
 }
 function getDevice() {
@@ -108,10 +111,17 @@ function getPlan(name) {
 async function dispatch(plan, input) {
   const {device,pipeline} = plan;
   const size=input.byteLength;
-  let buffer,readback;
+  let buffer,readback,complete=false;
   try {
-    buffer=device.createBuffer({size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
-    readback=device.createBuffer({size,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+    const cached=idleBuffers.findIndex(p=>p.size===size&&p.pending===plan.pending);
+    if(cached!==-1)({buffer,readback}=idleBuffers.splice(cached,1)[0]);
+    else {
+      // At most two idle/in-flight pairs for a healthy generation.
+      // Evict an idle size mismatch before allocating new resources.
+      if(idleBuffers.length)discard(idleBuffers.pop());
+      buffer=device.createBuffer({size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
+      readback=device.createBuffer({size,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+    }
     device.queue.writeBuffer(buffer,0,input);
     const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),
       entries:[{binding:0,resource:{buffer}}]});
@@ -124,10 +134,14 @@ async function dispatch(plan, input) {
     encoder.copyBufferToBuffer(buffer,0,readback,0,size);
     device.queue.submit([encoder.finish()]);
     await readback.mapAsync(GPUMapMode.READ);
-    return new Float64Array(new Uint32Array(readback.getMappedRange()));
+    const result=new Float64Array(new Uint32Array(readback.getMappedRange()));
+    readback.unmap();
+    complete=true;
+    return result;
   } finally {
-    readback?.destroy();
-    buffer?.destroy();
+    if(complete&&plan.pending===devicePromise&&idleBuffers.length<2)
+      idleBuffers.push({size,pending:plan.pending,buffer,readback});
+    else {readback?.destroy();buffer?.destroy();}
   }
 }
 
@@ -144,6 +158,7 @@ export async function mapNumbers(name, values, mode="auto") {
   const candidate=mode!=="cpu" && length>0 && shaders.has(name) &&
     (!automatic || (length>=65536 && activeGpu<2 && choices.get(key)!=="cpu" && globalThis.navigator?.gpu && performance.now()>=retryAfter));
   // The synchronous path snapshots directly into private WASM memory.
+  const packingStart=candidate?performance.now():0;
   const input=candidate?new Float64Array(values):values;
   const cpu=()=>{
     const memory=instance.exports.__memory;
@@ -165,6 +180,7 @@ export async function mapNumbers(name, values, mode="auto") {
     }
   }
   const eligible=packed!==undefined;
+  const packingTime=candidate?performance.now()-packingStart:0;
   if (!eligible) {
     if (mode==="gpu") throw new RangeError("batch outside proven GPU domain");
     return {backend:"wasm",values:cpu()};
@@ -193,10 +209,11 @@ export async function mapNumbers(name, values, mode="auto") {
     const reference=cpu();
     const end=performance.now();
     const matches=reference.every((x,i)=>Object.is(x,result[i]));
-    const faster=matches && middle-start < end-middle;
+    const faster=matches && packingTime+middle-start < (end-middle)*0.9;
     choices.set(key,faster?"gpu":"cpu");
     if (!faster) return {backend:"wasm",values:reference};
   }
+  if(automatic&&choices.get(key)==="cpu")return {backend:"wasm",values:cpu()};
   return {backend:"webgpu",values:result};
 }
 )JS";
