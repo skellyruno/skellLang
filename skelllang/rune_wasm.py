@@ -22,8 +22,8 @@ def f64(x): return b"\x44"+struct.pack("<d",x)
 def get(i): return b"\x20"+u(i)
 def call(i): return b"\x10"+u(i)
 
-def emit(module, *, optimize=False, batch=False, simd=False):
-    from . import rune_wasm_simd
+def emit(module, *, optimize=False, batch=False, simd=False, flash=False):
+    from . import rune_wasm_simd, rune_flash
     # Retain only reachable functions in their original order.
     functions=module.functions
     if optimize:
@@ -109,8 +109,12 @@ def emit(module, *, optimize=False, batch=False, simd=False):
             def address(plane):
                 return get(0)+iconst(plane)+b"\x6c"+get(1)+b"\x6a"+iconst(3)+b"\x74"
             declarations,pairs=b"\x01\x01\x7f",b""
-            if simd and rune_wasm_simd.eligible(f):
-                declarations,pairs=rune_wasm_simd.pair_loop(f,u,get,iconst,address)
+            candidate=f
+            if flash:
+                candidate=rune_flash.fuse(f,{fn.name:fn for fn in functions}) or f
+            if simd and rune_wasm_simd.eligible(candidate):
+                bound=rune_flash.finite_bound(candidate) if flash else None
+                declarations,pairs=rune_wasm_simd.pair_loop(candidate,u,get,iconst,address,bound=bound)
             # Bounds before all memory operations, even the vector path.
             code=declarations+get(0)+iconst(limit)+b"\x4b\x04\x40\x00\x0b"
             code+=pairs

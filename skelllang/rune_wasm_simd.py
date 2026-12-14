@@ -19,7 +19,7 @@ def eligible(f):
             and all(numeric(e) for _,e in f.locals) and numeric(f.returns))
 
 
-def pair_loop(f, u, get, iconst, address):
+def pair_loop(f, u, get, iconst, address, *, bound=None):
     """Return local declaration vector and a loop leaving index at scalar tail."""
     def op(n):return b"\xfd"+u(n)
     def set_(n):return b"\x21"+u(n)
@@ -39,16 +39,25 @@ def pair_loop(f, u, get, iconst, address):
         if e.op=="const":return constant(e.value)
         if e.op=="local":return get(scope[e.value])
         code=b"".join(expr(a) for a in e.args)+op(OPS[e.op])
-        return checked(code) if e.op in CHECKED else code
+        return checked(code) if bound is None and e.op in CHECKED else code
     # Loop exits when fewer than two elements remain.
     code=b"\x02\x40\x03\x40"+get(1)+iconst(1)+b"\x6a"+get(0)+b"\x4f\x0d\x01"
     code+=op(12)+b"\xff"*16+set_(mask)
     for plane,(key,_) in enumerate(f.inputs):
-        code+=checked(address(plane)+op(0)+b"\x03\x00")+set_(scope[key])
+        load=address(plane)+op(0)+b"\x03\x00"
+        if bound is None:
+            code+=checked(load)+set_(scope[key])
+        else:
+            code+=load+tee(scope[key])+op(0xec)+constant(bound)+op(0x4b)
+            code+=get(mask)+op(0x4e)+set_(mask)
+    if bound is not None:
+        # Failed guard exits the pair loop without advancing index or storing.
+        # The original checked scalar tail handles all remaining elements.
+        code+=get(mask)+op(195)+b"\x45\x0d\x01"
     for key,e in f.locals:code+=expr(e)+set_(scope[key])
     code+=expr(f.returns)+set_(scratch)
-    # Comparison mask is all ones per lane iff every check succeeded.
-    code+=get(mask)+op(195)+b"\x45\x04\x40\x00\x0b"
+    if bound is None:
+        code+=get(mask)+op(195)+b"\x45\x04\x40\x00\x0b"
     code+=address(len(f.inputs))+get(scratch)+op(11)+b"\x03\x00"
     code+=get(1)+iconst(2)+b"\x6a"+set_(1)+b"\x0c\x00\x0b\x0b"
     return declarations,code

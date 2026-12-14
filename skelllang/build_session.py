@@ -9,7 +9,7 @@ from .rune import _emit_verified
 
 ORDERED = frozenset(("kernel-f32","kernel-f64","kernel-f32x4","kernel-f32-array",
                      "kernel-llvm-f64","magic-f32","magic-ir"))
-TARGETS = ORDERED | frozenset(("wasm","wasm-batch","wasm-simd","cpp","web","ir","realtime","vector","audio-f32"))
+TARGETS = ORDERED | frozenset(("wasm","wasm-batch","wasm-simd","wasm-flash","cpp","web","ir","realtime","vector","audio-f32"))
 
 
 class RuneBuildSession:
