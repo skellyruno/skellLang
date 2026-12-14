@@ -41,3 +41,7 @@ and service records), expand generic constraints and dependency versioning,
 move the scanner driver and parser into Rune, and add stepping and source maps.
 The generated server is local development only. Authentication, durable storage,
 security review, full self-hosting and production release approval remain open.
+
+## Follow-up after the a3b4a33 checkpoint
+
+The exact checkpoint passed all seven jobs: https://github.com/skellyruno/skellLang/actions/runs/49229489896, including software Vulkan WGSL parity. The follow-up adds proven binary64 SIMD pairs to owned WASM batches, scalar deoptimization and portable instantiation fallback; WebGPU device-loss and rejected-pipeline recovery tests. New revision must pass CI before qualification. No change to approved audio, source compatibility, or production branch. No measured improvement claimed for this follow-up until benchmarks finish.

@@ -96,3 +96,18 @@ That compiler recompiles the scanner and linked collection example for
 byte comparison. Only the expression scanner state transitions are written
 in Rune. Cursor movement, parsing, typing, lowering and the driver still
 require the native host.
+
+### Guarded SIMD and GPU recovery
+
+Owned batch modules now include a portable scalar module and, when eligible,
+a SIMD128 variant for straight-line unary binary64 arithmetic. Each pair
+checks both input magnitudes against 2^128 before evaluating the proven
+finite expression. If the proof fails at runtime the untouched remainder
+runs through the checked scalar path. No fast-math, reassociation, precision
+narrowing or public memory aliasing. SIMD compile rejection selects portable
+WASM. The same public mapNumbers interface is retained. This increases
+payload size; small-batch and cold-load costs must be measured separately.
+GPU device loss invalidates the device, cached pipelines and timing decisions;
+failed pipeline promises can be retried. Automatic mode uses a one-second
+retry cooldown after device loss; forced mode can retry immediately.
+Mock lifecycle tests exercise recovery but are not physical GPU validation.

@@ -155,6 +155,7 @@ jobs:
           build-frontend/skell web examples/package/site.skell skell-service --wasm examples/package/main.skell --package examples/package/package.skell
           build-frontend/skell compile examples/SkellyComputeMath.skell skell-batch.mjs
           node tests/native/check_batch_module.mjs skell-batch.mjs
+          node tests/native/check_gpu_recovery.mjs skell-batch.mjs
           node benchmarks/owned_batch.mjs skell-batch.mjs
           python tests/native/browser_service.py skell-service skell-batch.mjs
           if build-frontend/skell web examples/SkellyCompute.skell missing-math; then exit 1; fi

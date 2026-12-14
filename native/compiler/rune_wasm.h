@@ -173,7 +173,66 @@ inline void debug_names(Bytes& result,const Module& m,const std::vector<std::siz
     section(section_data,1,names);section(section_data,2,locals);
     section(result,0,section_data);
 }
-inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& roots,bool optimize,bool debug=false,bool batch=false){
+// A conservative binary64 magnitude proof for a straight-line unary
+// expression. Every intermediate is bounded by 2^exponent, including
+// subtractions and negative values. The guard is checked before each pair.
+// No division, calls (including root), eager locals or truth operations.
+inline bool owned_pair_eligible(const Function& f){
+    if(f.inputs.size()!=1||f.inputs[0].type!=Kind::number||f.result!=Kind::number||!f.locals.empty())return false;
+    const auto& e=f.returns;
+    int exponents[64]{};
+    for(std::size_t i=0;i<e.nodes.size();++i){
+        const auto& n=e.nodes[i];int bound=0;
+        if(e.types.kinds[i]!=Kind::number)return false;
+        switch(n.op){
+        case ExprOp::name:
+            if(token(e,n)!=f.inputs[0].name)return false;
+            bound=128;break;
+        case ExprOp::literal:(void)std::frexp(std::abs(decimal(token(e,n))),&bound);break;
+        case ExprOp::positive:case ExprOp::neg:bound=exponents[n.args[0]];break;
+        case ExprOp::add:case ExprOp::sub:bound=std::max(exponents[n.args[0]],exponents[n.args[1]])+1;break;
+        case ExprOp::mul:bound=exponents[n.args[0]]+exponents[n.args[1]];break;
+        default:return false;
+        }
+        if(bound>1023)return false;
+        exponents[i]=std::max(-1074,bound);
+    }
+    return true;
+}
+inline void owned_simd(Bytes& b,unsigned op){byte(b,0xfd);uleb(b,op);}
+inline void owned_pair_expr(Bytes& b,const Expression& e,int i){
+    const auto& n=e.nodes[static_cast<std::size_t>(i)];
+    if(n.op==ExprOp::name){get(b,2);return;}
+    if(n.op==ExprOp::literal){f64(b,decimal(token(e,n)));owned_simd(b,20);return;} // f64x2.splat
+    owned_pair_expr(b,e,n.args[0]);
+    if(n.op==ExprOp::positive)return;
+    if(n.op==ExprOp::neg){owned_simd(b,237);return;}
+    owned_pair_expr(b,e,n.args[1]);
+    switch(n.op){
+    case ExprOp::add:owned_simd(b,240);return;
+    case ExprOp::sub:owned_simd(b,241);return;
+    case ExprOp::mul:owned_simd(b,242);return;
+    default:throw std::runtime_error("invalid owned SIMD expression");
+    }
+}
+inline void emit_owned_pairs(Bytes& body,const Function& f){
+    // Count and cursor already exist as locals 0 and 1; local 2 is v128.
+    // Break to checked scalar remainder at the first unproven pair.
+    append(body,Bytes{0x02,0x40,0x03,0x40}); // block; loop
+    get(body,0);append(body,Bytes{0x41,2,0x49,0x0d,1}); // count <u 2
+    get(body,1);owned_simd(body,0);append(body,Bytes{3,0,0x21,2}); // v128.load, align 8
+    get(body,2);owned_simd(body,236); // f64x2.abs
+    f64(body,std::ldexp(1.,128));owned_simd(body,20);
+    owned_simd(body,75);owned_simd(body,195); // f64x2.le; i64x2.all_true
+    append(body,Bytes{0x45,0x0d,1}); // if either lane invalid, leave pair untouched
+    get(body,1);
+    owned_pair_expr(body,f.returns,static_cast<int>(f.returns.nodes.size()-1));
+    owned_simd(body,11);append(body,Bytes{3,0}); // v128.store, align 8
+    get(body,1);append(body,Bytes{0x41,16,0x6a,0x21,1});
+    get(body,0);append(body,Bytes{0x41,2,0x6b,0x21,0,0x0c,0});
+    append(body,Bytes{0x0b,0x0b});
+}
+inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& roots,bool optimize,bool debug=false,bool batch=false,bool owned_vector=false){
     const auto keep=reachable(m,roots,optimize);
     std::vector<std::size_t> indices(m.functions.size(),0);
     std::size_t count=1; // index zero is the finite-check helper
@@ -241,7 +300,9 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
     if(batch)for(auto i:roots){
         // local 0 is the remaining count, local 1 the byte cursor.
         // The host owns the memory and grows it before each synchronous call.
-        Bytes body{1,1,0x7f};
+        const bool pair=owned_vector&&owned_pair_eligible(m.functions[i]);
+        Bytes body=pair?Bytes{2,1,0x7f,1,0x7b}:Bytes{1,1,0x7f};
+        if(pair)emit_owned_pairs(body,m.functions[i]);
         get(body,0);append(body,Bytes{0x45,0x04,0x40,0x0f,0x0b}); // empty
         append(body,Bytes{0x03,0x40}); // loop
         get(body,1);get(body,1);

@@ -44,23 +44,66 @@ inline std::string emit_batch_module(const Module& m){
         const auto shader=batch_shader(f);
         if(!shader.empty())js+="shaders.set('"+f.name+"', `"+shader+"`);\n";
     }
-    js+="const bytes = new Uint8Array([";
-    for(auto b:emit_wasm_exports(m,roots,true,false,true))js+=std::to_string(b)+",";
-    return js+R"JS(]);
-const {instance} = await WebAssembly.instantiate(bytes);
+    const auto array=[&](const Bytes& bytes){
+        std::string result="new Uint8Array([";
+        for(auto b:bytes)result+=std::to_string(b)+",";
+        return result+"])";
+    };
+    bool vector=false;
+    for(auto i:roots)if(owned_pair_eligible(m.functions[i]))vector=true;
+    js+="const bytes = "+array(emit_wasm_exports(m,roots,true,false,true))+";\n";
+    if(vector){
+        js+="const vectorBytes = "+array(emit_wasm_exports(m,roots,true,false,true,true))+";\n";
+        js+=R"JS(let compiled;
+try { compiled = await WebAssembly.instantiate(vectorBytes); }
+catch (error) {
+  if (!(error instanceof WebAssembly.CompileError)) throw error;
+  compiled = await WebAssembly.instantiate(bytes);
+}
+const {instance} = compiled;
+)JS";
+    }else js+="const {instance} = await WebAssembly.instantiate(bytes);\n";
+    return js+R"JS(
 const plans = new Map(), choices = new Map();
 const typedLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float64Array.prototype),"length").get;
-let devicePromise;
-async function createPlan(name) {
-  devicePromise ??= (async () => {
+let devicePromise, epoch = 0, retryAfter = 0;
+function invalidate(pending) {
+  if (devicePromise !== pending) return;
+  devicePromise = undefined;
+  ++epoch;
+  plans.clear();
+  choices.clear();
+  retryAfter = performance.now() + 1000;
+}
+function getDevice() {
+  if (devicePromise) return devicePromise;
+  const pending = (async () => {
     const adapter = await globalThis.navigator?.gpu?.requestAdapter();
     if (!adapter) throw new Error("WebGPU unavailable");
     return adapter.requestDevice();
   })();
-  const device = await devicePromise;
+  devicePromise = pending;
+  pending.then(device => {
+    device.lost.then(() => invalidate(pending), () => invalidate(pending));
+  }, () => invalidate(pending));
+  return pending;
+}
+async function createPlan(name) {
+  const pending = getDevice();
+  const device = await pending;
+  if (pending !== devicePromise) throw new Error("WebGPU device lost");
   const module = device.createShaderModule({code:shaders.get(name)});
   const pipeline = await device.createComputePipelineAsync({layout:"auto",compute:{module,entryPoint:"main"}});
-  return {device,pipeline};
+  if (pending !== devicePromise) throw new Error("WebGPU device lost");
+  return {device,pipeline,pending};
+}
+function getPlan(name) {
+  if (!plans.has(name)) {
+    const plan = createPlan(name);
+    plans.set(name,plan);
+    plan.catch(() => { if (plans.get(name) === plan) plans.delete(name); });
+  }
+  return plans.get(name);
 }
 async function dispatch(plan, input) {
   const {device,pipeline} = plan;
@@ -99,7 +142,7 @@ export async function mapNumbers(name, values, mode="auto") {
   const key=name+":"+Math.floor(Math.log2(length||1));
   const automatic=mode==="auto";
   const candidate=mode!=="cpu" && length>0 && shaders.has(name) &&
-    (!automatic || (length>=65536 && choices.get(key)!=="cpu" && globalThis.navigator?.gpu));
+    (!automatic || (length>=65536 && choices.get(key)!=="cpu" && globalThis.navigator?.gpu && performance.now()>=retryAfter));
   // The synchronous path snapshots directly into private WASM memory.
   const input=candidate?new Float64Array(values):values;
   const cpu=()=>{
@@ -118,14 +161,15 @@ export async function mapNumbers(name, values, mode="auto") {
     return {backend:"wasm",values:cpu()};
   }
   let start,result;
+  const generation=epoch;
   try {
-    if (!plans.has(name)) plans.set(name,createPlan(name));
-    const plan=await plans.get(name);
+    const plan=await getPlan(name);
     start=performance.now();
     result=await dispatch(plan,input);
+    if (plan.pending!==devicePromise) throw new Error("WebGPU device lost");
   } catch(error) {
     if (!automatic) throw error;
-    choices.set(key,"cpu");
+    if (generation===epoch) choices.set(key,"cpu");
     return {backend:"wasm",values:cpu()};
   }
   if (automatic && !choices.has(key)) {
