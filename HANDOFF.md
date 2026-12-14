@@ -1,5 +1,53 @@
 # SkellLang handoff — 2026-12-14 🩻
 
+## Current checkpoint • mutable control flow and private WebAssembly heaps
+
+Continue [draft PR 7](https://github.com/skellyruno/skellLang/pull/7) on
+`feat/legacy-native-controls-20261212`. Fetch first and check Actions on the
+exact head. The PR update records CI after this file was written. Keep main untouched.
+Read AGENTS.md and SkellWorld/AGENTS.md. Quick4 was unavailable locally.
+
+Code commit `3473f27fde9c1ed5e59428ca54e8a88674003e3a` builds on
+`c87df355ee8d792c39fefe7bb3aa1944d22c5fca`. [Base CI](https://github.com/skellyruno/skellLang/actions/runs/49279015317)
+failed Windows C4457 in rune_llvm.h. Renamed the scan index and rebuilt with warnings fatal.
+
+- Start at [flow.skell](examples/collections/flow.skell). Rune 2 now accepts
+  scalar `skell var x = value`, type-preserving `skell set x = expr`,
+  `skell repeat count limit 32` / `skell endrepeat`, truth-valued
+  `skell if` / optional `skell else` / `skell endif`, indexed puts and
+  typed early `skell exit expr` in blocks. A final return remains required.
+  Count is evaluated once and must be integral in [0, limit]. Invalid counts trap.
+  Limits are 4096 per loop, depth 8, 32 lowered local/statement slots,
+  100000 expanded work units. These checks do not bound allocation bandwidth.
+- rune_module.h keeps typed statements in lexical order. Lifetime operations and
+  declarations stay outside blocks. Derive the scalar step before looping.
+  rune_llvm.h includes flow in cache identity, uses entry allocas and releases
+  live owners on ordinary and early returns. Traps are fatal on native.
+  Proof-based fast paths exclude structured recipes.
+- rune_wasm.h reserves private call frames above the maximum child footprint.
+  Siblings reuse storage. Allocation clears the logical range on every call,
+  including after traps. Literal lengths reserve exact space, dynamic lengths
+  reserve 8 MiB per owner, maximum 64 MiB. Numeric arrays and tensors support
+  local move and borrow. No resize, heap text, scan or heap batch in WASM.
+  Revisit the frame proof before adding recursion, callbacks or shared owners.
+- Next test last-use reuse across sequential owners, then design borrowed
+  slice parameters with escape checks. Foreign imports, recoverable errors,
+  general self-hosting, automatic scheduling and production security qualification
+  remain open. The standalone compiler is the target of these changes.
+
+Local Release CTest 9/9. Rebuilt Python lexer, 176 tests run including Windows
+credential loss/recovery, five skipped, zero failures. Forge v0.1 parity 5/5,
+private filename scan clear. From repository root with a Release compiler,
+run `node tests/native/check_flow.mjs build-frontend/skell` (Windows uses
+`build-frontend/Release/skell.exe`). Linux clang++ commands for raw and optimized
+LLVM are in .github/workflows/ci.yml. Both Node modes passed locally.
+Use serial MSBuild /m:1 /nr:false if parallel builds stall. The decimal parser
+rejected the long threshold literal, so fit uses two divisions by a million.
+The independent heat stencil differed by 2e-18 from regrouping, so its
+absolute tolerance is 1e-15. Integer comparisons stay exact.
+
+## Earlier handoff (historical CI references below)
+
 Continue on feat/legacy-native-controls-20261212, [draft PR 7](https://github.com/skellyruno/skellLang/pull/7).
 Fetch the live head before edits. Read AGENTS.md and SkellWorld/AGENTS.md.
 Keep main untouched. The latest fully CI-qualified checkpoint is

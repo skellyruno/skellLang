@@ -1,5 +1,19 @@
 # Security and cryptology challenge curriculum
 
+## Public arithmetic and memory isolation • 2026-12-14
+
+In [flow.skell](../examples/collections/flow.skell), `skell let x as u32 = a`
+checks an integral value from 0 through 4294967295 at binding time. Subsequent
+arithmetic remains binary64. Public modular multiplication keeps intermediate
+sums below 2^33, reducing after doubling and addition. It returns -1 when
+a >= modulus. tests/native/check_flow.mjs compares 10000 deterministic triples
+per mode against BigInt and checks invalid refinements. Branches depend on
+inputs. Do not use this example for secret values or key handling.
+
+The same suite checks private, import-free WASM memory, nested calls, moved
+and borrowed buffers, invalid sizes and successful zeroed reuse after traps.
+This does not establish secure memory erasure or hostile-code isolation.
+
 SkellCipher source v1 already uses AES-256-GCM and HKDF-SHA256 through the
 cryptography provider. Keep the established envelope, authentication,
 authorized key resolver, explicit encrypted compiler path and compatibility.

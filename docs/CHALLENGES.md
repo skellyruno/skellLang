@@ -1,5 +1,23 @@
 # Challenge-driven development
 
+## Bounded simulation and training • 2026-12-14
+
+[flow.skell](../examples/collections/flow.skell) implements a unit oscillator
+using [velocity Verlet](https://bpb-us-e1.wpmucdn.com/sites.ucsc.edu/dist/7/1905/files/2025/03/leapfrog.pdf#page=4)
+and a two-row [explicit heat stencil](https://solidification.mechanical.illinois.edu/Book/pdf/Chap6-7page.pdf#page=5).
+The heat recipe accepts an interior pulse and diffusion ratio in [0, 0.5].
+The training recipe computes both reverse derivatives at the same parameters
+before updating them. For targets -1 and 3 at inputs -1 and 1, the fitted
+line predicts 9 at 4. Tests compare the orbit to sine/cosine, every probe
+to an independent heat recurrence and training to the closed-form prediction.
+
+Local Windows Node 24.22.1, 2954-byte WASM module. Median of nine timed
+rounds after three warmups, each with 256 varying starts × 4096 steps,
+gave 7.20 ns/step checked WASM and 6.77 ns/step unchecked JS with matching
+checksum. This machine showed a checking and execution cost. No general
+speedup established. The Linux CI harness in tests/native/flow.cpp also
+compares against strict C++ with contraction disabled.
+
 Working identity (not a new required syntax or a promise of performance):
 Skeleton = portable program structure; Awaken = specialization/execution;
 X-Ray = inspectable proofs, ownership, resources and optimization decisions.
