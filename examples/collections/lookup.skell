@@ -1,0 +1,18 @@
+skelly rune 2
+skell recipe sample with index as number, x as number yields number
+skell let values as numbers = [x, x+2, x*x, -x]
+skell let chosen as number = lookup values at index
+skell return chosen
+skell end
+skell recipe shifted with index as number yields number
+skell let values as numbers = [10, 20, 30]
+skell return lookup values at index+1
+skell end
+skell recipe eager with index as number yields number
+skell let values as numbers = [1, 1/0, 3]
+skell return lookup values at index
+skell end
+reveal sample
+reveal shifted
+reveal eager
+awaken

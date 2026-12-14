@@ -83,6 +83,9 @@ jobs:
       - name: Guarded native bulk benchmark
         if: runner.os == 'Linux'
         run: python tests/native/check_standalone_bulk.py build-frontend/skell
+      - name: Native dynamic collection lookup parity
+        if: runner.os == 'Linux'
+        run: python tests/native/check_lookup.py build-frontend/skell
       - name: Compare SkellLang scanner and linked collections with native references
         if: runner.os == 'Linux'
         run: |
@@ -179,6 +182,7 @@ jobs:
           node tests/native/check_standalone_web.mjs native-flash.wasm reference-flash.wasm
           node tests/native/check_reachability.mjs build-frontend/skell
           node tests/native/check_linked.mjs build-frontend/skell
+          node tests/native/check_lookup.mjs build-frontend/skell
           if build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm; then exit 1; fi
       - name: Compile and execute JavaScript backend
         run: |

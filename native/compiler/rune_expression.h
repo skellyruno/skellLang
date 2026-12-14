@@ -4,13 +4,16 @@
 #include "rune_lexer.h"
 #include <cstring>
 namespace skell {
-enum class ExprOp : int { literal, name, add, sub, mul, div, neg, call, truth, logical_not, logical_and, logical_or, eq, ne, lt, le, gt, ge, choose, positive };
+enum class ExprOp : int { literal, name, add, sub, mul, div, neg, call, truth, logical_not, logical_and, logical_or, eq, ne, lt, le, gt, ge, choose, positive, lookup };
 struct ExprNode {
     ExprOp op;
     Token token;
     int args[8];
     int argc;
 };
+#ifdef SKELL_BOOTSTRAP_SCANNER
+extern "C" double sk_bindingpower(double,double,double,double,double);
+#endif
 struct ArithmeticParser {
     const char* source;
     const Token* tokens;
@@ -38,6 +41,14 @@ struct ArithmeticParser {
         return c=='<'||c=='>'||c=='='||c=='!';
     }
     int precedence() const noexcept {
+#ifdef SKELL_BOOTSTRAP_SCANNER
+        if(full){
+            if(pos>=count)return -1;
+            const auto t=tokens[pos];
+            const auto b=[&](std::size_t i){return i<t.size?static_cast<unsigned char>(source[t.start+i]):-1;};
+            return static_cast<int>(sk_bindingpower(b(0),b(1),b(2),static_cast<double>(t.size),1));
+        }
+#endif
         if(full){
             if(next_word("or"))return 10;
             if(next_word("and"))return 20;

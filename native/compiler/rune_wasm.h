@@ -37,7 +37,7 @@ inline Constant constant(const Expression& e,int i){
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
     if(n.op==ExprOp::literal)return {Kind::number,decimal(token(e,n)),false};
     if(n.op==ExprOp::truth)return {Kind::truth,0,token(e,n)=="true"};
-    if(n.op==ExprOp::name||n.op==ExprOp::call)return {};
+    if(n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup)return {};
     const auto a=constant(e,n.args[0]);
     if(a.kind==Kind::invalid)return {};
     if(n.op==ExprOp::positive)return a;
@@ -114,6 +114,19 @@ inline void emit_expr(Bytes& b,const std::vector<std::size_t>& indices,const Mod
     case ExprOp::truth:byte(b,0x41);byte(b,token(e,n)=="true"?1:0);return;
     case ExprOp::name:get(b,local_index(f,token(e,n)));return;
     case ExprOp::positive:arg(0);return;
+    case ExprOp::lookup:{
+        const auto slots=numeric_slots(f,token(e,n));
+        if(slots.empty())throw std::logic_error("missing lookup slots");
+        const auto scratch=f.inputs.size()+f.locals.size();
+        arg(0);byte(b,0x21);uleb(b,scratch);
+        for(std::size_t j=0;j<slots.size();++j){
+            get(b,scratch);f64(b,static_cast<double>(j));byte(b,0x61);
+            byte(b,0x04);byte(b,0x7c);get(b,slots[j]);byte(b,0x05);
+        }
+        byte(b,0); // unreachable: invalid fractional, negative or out-of-range index
+        for(std::size_t j=0;j<slots.size();++j)byte(b,0x0b);
+        return;
+    }
     case ExprOp::call:
         for(int j=0;j<n.argc;++j)arg(j);
         if(token(e,n)=="abs")byte(b,0x99);
@@ -279,8 +292,16 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
     append(check,Bytes{0x65,0x04,0x40,0x05,0x00,0x0b});get(check,0);byte(check,0x0b);sized(code,check);
     for(std::size_t fi=0;fi<m.functions.size();++fi){
         if(!keep[fi])continue;
-        const auto& f=m.functions[fi];Bytes body;uleb(body,f.locals.size());
+        const auto& f=m.functions[fi];Bytes body;
+        const auto has_lookup=[](const Expression& e){
+            for(const auto& n:e.nodes)if(n.op==ExprOp::lookup)return true;
+            return false;
+        };
+        bool scratch=has_lookup(f.returns);
+        for(const auto& l:f.locals)if(has_lookup(l.expr))scratch=true;
+        uleb(body,f.locals.size()+(scratch?1u:0u));
         for(const auto& l:f.locals){byte(body,1);byte(body,type(l.symbol.type));}
+        if(scratch){byte(body,1);byte(body,0x7c);}
         // Only exported functions can receive unchecked values from the host.
         if(!optimize||std::find(roots.begin(),roots.end(),fi)!=roots.end()){
             for(std::size_t i=0;i<f.inputs.size();++i){

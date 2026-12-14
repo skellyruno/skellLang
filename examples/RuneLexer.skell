@@ -44,6 +44,17 @@ skell let rest = when mode == 9 then field otherwise numeric
 skell let tail = when mode == 7 or mode == 8 then index otherwise rest
 skell return when mode == 0 then starttoken(c,ahead) otherwise when mode == 1 then ident otherwise tail
 skell end
+# Bootstrap binding powers for expression operators. The host retains
+# Pratt recursion and token/AST storage. No token strings are allocated.
+skell recipe bindingpower with a as number, b as number, c as number, size as number, full as number yields number
+skell let either = full == 1 and size == 2 and a == 111 and b == 114
+skell let both = full == 1 and size == 3 and a == 97 and b == 110 and c == 100
+skell let compare = full == 1 and (a == 60 or a == 62 or a == 61 or a == 33)
+skell let additive = size == 1 and (a == 43 or a == 45)
+skell let product = size == 1 and (a == 42 or a == 47)
+skell return when either then 10 otherwise when both then 20 otherwise when compare then 30 otherwise when additive then 40 otherwise when product then 50 otherwise -1
+skell end
+reveal bindingpower
 reveal scan
 reveal digit
 reveal alpha

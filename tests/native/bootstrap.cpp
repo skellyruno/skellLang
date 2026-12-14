@@ -1,4 +1,4 @@
-#include "rune_lexer.h"
+#include "rune_expression.h"
 #include <array>
 #include <cstdio>
 #include <random>
@@ -6,6 +6,7 @@
 
 extern "C" double sk_scan(double,double,double);
 extern "C" double sk_mix(double);
+extern "C" double sk_bindingpower(double,double,double,double,double);
 
 static bool compare(const std::string& source){
     using namespace skell;
@@ -43,6 +44,15 @@ int main(){
     }
     for(const auto& s:{"", "item.flag and data.value2", "values[0]+a2[123]", ".2!=42.1", "a[", "a[]", "a[1", "a[1b]", "1.2.3", "x<=y and b>=a", "a == b"})
         if(!compare(s))return 2;
+    for(const std::string token:{"or","and","not","other","<","<=",">",">=","==","!=","+","-","*","/","(",")",",","a[0]","12"}){
+        skell::Token t{0,token.size()};
+        skell::ArithmeticParser parser{token.data(),&t,1};
+        const auto b=[&](std::size_t i){return i<token.size()?static_cast<unsigned char>(token[i]):-1;};
+        for(int mode:{0,1}){
+            parser.full=mode==1;
+            if(sk_bindingpower(b(0),b(1),b(2),static_cast<double>(token.size()),mode)!=parser.precedence())return 6;
+        }
+    }
     if(!compare(std::string(129,'+')))return 3;
     for(int i=0;i<256;++i)if(!compare(std::string(1,static_cast<char>(i))))return 4;
     const std::string alphabet="abcXYZ901_[] .\t+-,!*/<>=()";
@@ -53,5 +63,5 @@ int main(){
         for(unsigned j=0;j<length;++j)s+=alphabet[rng()%alphabet.size()];
         if(!compare(s)){std::fprintf(stderr,"scanner mismatch trial %d\n",trial);return 5;}
     }
-    std::puts("PASS: 20000 scanner mutations, all byte values and 8193 linked collection results");
+    std::puts("PASS: 20000 scanner mutations, operator binding powers, all byte values and 8193 linked collection results");
 }

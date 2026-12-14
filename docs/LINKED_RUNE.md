@@ -67,3 +67,26 @@ per mode per run. Every output matched serial IR within its build. The
 uncached path now generates proven bodies and bulk kernels in independent
 worker slots after ordered range proofs. Treat warm timing as inconclusive.
 These figures exclude parsing, process launch, linking and execution.
+
+## Runtime-indexed immutable collections
+
+`skell let chosen as number = lookup values at index+1` or
+`skell return lookup values at index` accepts one checked numeric index
+expression and an existing immutable numbers collection. Index is evaluated
+once. Valid indices are integral and in range (negative zero equals zero).
+Invalid indices trap, without truncation or unchecked memory access. The
+existing eager initializers still run, even unused ones. Native LLVM uses
+SSA selects and a checked validity branch; WASM uses a private scratch local
+and structured branches. The syntax is a whole local/return expression;
+assign to a local to compose or nest. This is runtime indexing of fixed-size
+source collections, not variable-length source collections. Python grammar
+remains unchanged. `OwnedNumbers` and `OwnedText` in native/runtime/owned_values.h
+are bounded move-only host values with checked indexing, resizing, Unicode
+scalar validation and staged numerical maps. They are host APIs, not Rune
+heap types or a complete borrow checker. No realtime safety claim.
+
+Bootstrap stage two now delegates operator binding powers to the compiled
+SkellLang recipe as well as scanner state transitions. The Pratt recursion,
+AST storage, type checker and compiler driver remain C++. Tests compare
+precedence and existing scanner parity, plus optimized/unoptimized WASM and
+LLVM collection lookup including traps and signed zero.

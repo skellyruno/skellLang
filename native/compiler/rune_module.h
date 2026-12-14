@@ -62,7 +62,44 @@ inline Kind local_kind(const Function& f,View name){
     if(i<f.inputs.size()+f.locals.size())return f.locals[i-f.inputs.size()].symbol.type;
     return Kind::invalid;
 }
+// A lookup addresses immutable eager slots, never raw memory. The names
+// and length are resolved from the currently visible local declarations.
+inline std::vector<std::size_t> numeric_slots(const Function& f,View name){
+    std::vector<std::size_t> slots;
+    const std::string start=std::string(name)+"[";
+    for(std::size_t i=0;i<f.locals.size();++i){
+        const auto& symbol=f.locals[i].symbol;
+        if(!prefix(symbol.name,start))continue;
+        if(symbol.type!=Kind::number||symbol.name!=start+std::to_string(slots.size())+"]")
+            throw std::runtime_error("invalid collection layout");
+        slots.push_back(f.inputs.size()+i);
+    }
+    return slots;
+}
 inline Expression parse_expression(View source,const Module& m,const Function& f){
+    if(prefix(source,"lookup ")){
+        const auto split=source.find(" at ",7);
+        if(split==View::npos||source.size()>512)throw std::runtime_error("invalid lookup syntax");
+        const auto name=source.substr(7,split-7);
+        if(!valid_name(name))throw std::runtime_error("invalid collection name");
+        const auto slots=numeric_slots(f,name);
+        if(slots.empty())throw std::runtime_error("lookup requires existing numbers collection");
+        // Prevent recursively nested lookup syntax. General arithmetic and
+        // checked calls are allowed in the single index expression.
+        const auto index=source.substr(split+4);
+        if(prefix(index,"lookup "))throw std::runtime_error("nested lookup requires a local");
+        auto e=parse_expression(index,m,f);
+        if(e.types.kinds[e.nodes.size()-1]!=Kind::number||e.nodes.size()>=64)
+            throw std::runtime_error("lookup index must be number");
+        const int child=static_cast<int>(e.nodes.size()-1);
+        const auto offset=e.source.size()+1;
+        e.source+=" ";e.source+=name;
+        ExprNode node{};node.op=ExprOp::lookup;node.token={offset,name.size()};node.args[0]=child;node.argc=1;
+        e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(node);
+        if(e.cost+slots.size()+1>100000)throw std::runtime_error("expanded lookup work budget");
+        e.cost+=static_cast<std::uint32_t>(slots.size()+1);
+        return e;
+    }
     if(source.empty()||source.size()>512)throw std::runtime_error("expression length");
     Token tokens[128];std::size_t count=0;
     if(lex_rune(source.data(),source.size(),tokens,128,count,true)!=LexStatus::ok)throw std::runtime_error("invalid expression token");

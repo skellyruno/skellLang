@@ -45,3 +45,7 @@ security review, full self-hosting and production release approval remain open.
 ## Follow-up after the a3b4a33 checkpoint
 
 The exact checkpoint passed all seven jobs: https://github.com/skellyruno/skellLang/actions/runs/49229489896, including software Vulkan WGSL parity. The follow-up adds proven binary64 SIMD pairs to owned WASM batches, scalar deoptimization and portable instantiation fallback; WebGPU device-loss and rejected-pipeline recovery tests. New revision must pass CI before qualification. No change to approved audio, source compatibility, or production branch. No measured improvement claimed for this follow-up until benchmarks finish.
+
+## Follow-up after aa48e47
+
+Exact-head CI 7/7 passed (https://github.com/skellyruno/skellLang/actions/runs/49230588060). Same-run checked JS/WASM batch medians for 1024 values: .050706/.015219 ms; for 1048576 values: 3.830760/2.139653 ms. Persistent native collection 9.871288/4.077866 ms serial/pool. Simulated GPU recovery and software Vulkan execution passed; physical GPU unverified. Added runtime-indexed immutable Rune collections, bounded move-only native host numbers/text, and SkellLang-authored Pratt binding powers. New exact-head CI pending. Dynamic source lengths, source string types, full ownership checking, profiling, physical GPU and full-stack security remain open. Keep main and plugin pins untouched.

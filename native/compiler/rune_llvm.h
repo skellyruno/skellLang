@@ -48,6 +48,21 @@ struct LLVMFunction {
         if(n.op==ExprOp::truth)return token(e,n)=="true"?"1":"0";
         if(n.op==ExprOp::name)return locals.at(local_index(function,token(e,n)));
         if(n.op==ExprOp::positive)return arg(0);
+        if(n.op==ExprOp::lookup){
+            const auto slots=numeric_slots(function,token(e,n));
+            if(slots.empty())throw std::logic_error("missing lookup slots");
+            const auto index=arg(0);
+            std::string value=llvm_number(0.),valid="false";
+            for(std::size_t j=0;j<slots.size();++j){
+                const auto match=instruction("fcmp oeq double "+index+", "+llvm_number(static_cast<double>(j)));
+                value=instruction("select i1 "+match+", double "+locals.at(slots[j])+", double "+value);
+                valid=instruction("or i1 "+valid+", "+match);
+            }
+            const auto good=label(),bad=label();
+            line("br i1 "+valid+", label %"+good+", label %"+bad);
+            enter(bad);line("call void @llvm.trap()");line("unreachable");
+            enter(good);return value;
+        }
         if(n.op==ExprOp::call){
             std::string args;
             for(int j=0;j<n.argc;++j){
