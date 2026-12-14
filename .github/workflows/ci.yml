@@ -25,18 +25,22 @@ jobs:
       - name: Windows Credential Manager dependencies
         if: runner.os == 'Windows'
         run: python -m pip install ".[windows]"
+      - name: Install native build tooling
+        run: python -m pip install "setuptools>=61"
       - name: Build native compiler component
-        run: |
-          python -m pip install "setuptools>=61"
-          python setup.py build_ext --inplace
-          python -c "from skelllang._native_lexer import tokenize; assert tokenize('x + 1') == ['x', '+', '1']"
+        run: python setup.py build_ext --inplace
+      - name: Require native compiler component
+        run: python -c "from skelllang._native_lexer import tokenize, parse_arithmetic; assert tokenize('x + 1') == ['x', '+', '1']; assert parse_arithmetic('x + 1')"
+      - name: Validate Python sources
+        run: python -m compileall -q skelllang tests
       - name: Compiler and cryptographic regression tests
-        run: |
-          python -m compileall -q skelllang tests
-          python -m unittest discover -s tests -v
-          python -m skelllang check examples/SkellWarmth.skell
-          python -m benchmarks.build_session
-          python -m benchmarks.native_lexer
+        run: python -m unittest discover -s tests -v
+      - name: Legacy compiler smoke test
+        run: python -m skelllang check examples/SkellWarmth.skell
+      - name: Repeated compiler benchmark
+        run: python -m benchmarks.build_session
+      - name: Native compiler benchmark
+        run: python -m benchmarks.native_lexer
       - name: Scan tracked private artifact filenames
         run: python tools/check_private_artifacts.py
       - name: Checkout pinned SkellForge original
@@ -59,12 +63,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Compile and execute native Codex
-        run: |
-          cmake -S tests/native -B build-codex -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-codex --config Release --parallel 2
-          ctest --test-dir build-codex -C Release --output-on-failure --no-tests=error
-          ctest --test-dir build-codex -C Release -R SkellMagic -V --no-tests=error
+      - name: Configure native Codex
+        run: cmake -S tests/native -B build-codex -DCMAKE_BUILD_TYPE=Release
+      - name: Compile native Codex
+        run: cmake --build build-codex --config Release --parallel 2
+      - name: Execute native Codex tests
+        run: ctest --test-dir build-codex -C Release --output-on-failure --no-tests=error
+      - name: SkellMagic validation
+        run: ctest --test-dir build-codex -C Release -R SkellMagic -V --no-tests=error
 
       - name: Compare ordered kernels with optimized C++ and Rust
         if: runner.os == 'Linux'

@@ -1,0 +1,95 @@
+#pragma once
+// Allocation-free arithmetic syntax parser. No CPython dependency.
+// Unsupported grammar or malformed input is delegated to the reference.
+#include "rune_lexer.h"
+#include <cstring>
+namespace skell {
+enum class ExprOp : int { literal, name, add, sub, mul, div, neg, call };
+struct ExprNode {
+    ExprOp op;
+    Token token;
+    int args[8];
+    int argc;
+};
+struct ArithmeticParser {
+    const char* source;
+    const Token* tokens;
+    std::size_t count, pos=0;
+    ExprNode nodes[64];
+    int used=0;
+
+    char first() const noexcept { return pos<count ? source[tokens[pos].start] : '\0'; }
+    bool is(char c) const noexcept {return pos<count && tokens[pos].size==1 && first()==c;}
+    bool word(const Token& t,const char* w) const noexcept {
+        return std::strlen(w)==t.size && std::memcmp(source+t.start,w,t.size)==0;
+    }
+    int add(ExprOp op,Token t,const int* args=nullptr,int argc=0) noexcept {
+        if(used>=64 || argc<0 || argc>8)return -1;
+        auto& n=nodes[used];n.op=op;n.token=t;n.argc=argc;
+        for(int i=0;i<argc;++i)n.args[i]=args[i];
+        return used++;
+    }
+    int precedence() const noexcept {
+        if(is('+')||is('-'))return 40;
+        if(is('*')||is('/'))return 50;
+        return -1;
+    }
+    int expr(int minprec=0,int depth=0) noexcept {
+        if(depth>24||pos>=count)return -1;
+        Token t=tokens[pos++];
+        char c=source[t.start];
+        int lhs=-1;
+        if(t.size==1 && c=='('){
+            lhs=expr(0,depth+1);
+            if(lhs<0||!is(')'))return -1;
+            ++pos;
+        }else if(t.size==1&&(c=='+'||c=='-')){
+            lhs=expr(60,depth+1);
+            if(lhs<0)return -1;
+            if(c=='-')lhs=add(ExprOp::neg,t,&lhs,1);
+        }else if(digit(c)||c=='.'){
+            // Match NUMBER exactly; conversion is performed by the host.
+            int before=0,after=0;bool dot=false;
+            for(std::size_t i=0;i<t.size;++i){
+                if(source[t.start+i]=='.')dot=true;
+                else if(dot)++after;
+                else ++before;
+            }
+            if(before>9||after>9||(!before&&!after))return -1;
+            lhs=add(ExprOp::literal,t);
+        }else if(alpha(c)){
+            if(word(t,"when")||word(t,"then")||word(t,"otherwise")||
+               word(t,"not")||word(t,"and")||word(t,"or")||
+               word(t,"true")||word(t,"false"))return -1;
+            if(is('(')){
+                ++pos;
+                int args[8],argc=0;
+                if(!is(')')){
+                    do{
+                        if(argc==8)return -1;
+                        int a=expr(0,depth+1);
+                        if(a<0)return -1;
+                        args[argc++]=a;
+                        if(!is(','))break;
+                        ++pos;
+                    }while(true);
+                }
+                if(!is(')'))return -1;
+                ++pos;lhs=add(ExprOp::call,t,args,argc);
+            }else lhs=add(ExprOp::name,t);
+        }else return -1;
+        if(lhs<0)return -1;
+        for(int p=precedence();p>=minprec;p=precedence()){
+            Token op=tokens[pos++];
+            char ch=source[op.start];
+            int rhs=expr(p+1,depth+1);
+            if(rhs<0)return -1;
+            int args[]={lhs,rhs};
+            lhs=add(ch=='+'?ExprOp::add:ch=='-'?ExprOp::sub:
+                    ch=='*'?ExprOp::mul:ExprOp::div,op,args,2);
+            if(lhs<0)return -1;
+        }
+        return lhs;
+    }
+};
+}

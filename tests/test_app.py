@@ -5,7 +5,7 @@ from skelllang.app import web_files,build_web,build_native
 from skelllang import SkellLangError
 from skelllang.codex import compile_codex
 ROOT=Path(__file__).resolve().parents[1]
-SOURCE=(ROOT/"examples/CodexApp.skell").read_text()
+SOURCE=(ROOT/"examples/CodexApp.skell").read_text(encoding="utf-8")
 class AppTests(unittest.TestCase):
     def test_static_web_bundle(self):
         f=web_files(SOURCE)
@@ -18,7 +18,7 @@ class AppTests(unittest.TestCase):
             p=Path(d)/"web"
             build_web(SOURCE,p)
             with self.assertRaises(FileExistsError):build_web(SOURCE,p)
-            self.assertEqual((p/"app.mjs").read_text(),f["app.mjs"])
+            self.assertEqual((p/"app.mjs").read_text(encoding="utf-8"),f["app.mjs"])
             with self.assertRaises(SkellLangError):build_native(SOURCE,p)
     def test_library_type_checks(self):
         for bad in ("rune.floor(true)","rune.ceil(1,2)","rune.lerp(1,2,true)"):

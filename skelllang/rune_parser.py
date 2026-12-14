@@ -11,8 +11,10 @@ OPERATORS={"+":"add","-":"sub","*":"mul","/":"div","==":"eq","!=":"ne",
 
 try:
     from ._native_lexer import tokenize as _native_tokenize
+    from ._native_lexer import parse_arithmetic as _native_parse
 except ImportError:
     _native_tokenize=None
+    _native_parse=None
 
 
 def tokenize_reference(source,fail):
@@ -41,7 +43,40 @@ def tokenize(source,fail):
         fail(str(exc))
 
 
+def _native_expression(source,scope,functions):
+    if _native_parse is None:return None
+    try: raw=_native_parse(source)
+    except UnicodeEncodeError:return None
+    if raw is None:return None
+    nodes=[]
+    ops=("add","sub","mul","div","neg")
+    for op,token,indices in raw:
+        args=tuple(nodes[i] for i in indices)
+        if op==0:node=Expr("const","number",value=float(token))
+        elif op==1:
+            if scope.get(token)!="number":return None
+            node=Expr("local","number",value=token)
+        elif 2<=op<=6:
+            node=Expr(ops[op-2],"number",args)
+        elif op==7:
+            kinds=tuple(a.kind for a in args)
+            if token in BUILTINS and kinds==BUILTINS[token]:
+                node=Expr(token,"number",args)
+            elif token in functions and functions[token].result=="number" and kinds==tuple(t for _,t in functions[token].inputs):
+                node=Expr("call","number",args,token)
+            else:return None
+        else:return None
+        nodes.append(node)
+    return nodes[-1]
+
+
 def parse_expression(source,scope,functions,fail):
+    result=_native_expression(source,scope,functions)
+    if result is not None:return result
+    return parse_expression_reference(source,scope,functions,fail)
+
+
+def parse_expression_reference(source,scope,functions,fail):
     tokens=tokenize(source,fail)
     tokens.append("")
     index=0
