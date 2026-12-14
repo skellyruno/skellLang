@@ -8,6 +8,10 @@ extern "C" double sk_zeroed(double,double);
 extern "C" double sk_empty(double);
 extern "C" double sk_independent(double,double);
 extern "C" double sk_update(double,double,double);
+extern "C" double sk_resized(double,double);
+extern "C" double sk_transferred(double);
+extern "C" double sk_shrinkzero();
+extern "C" double sk_overbudget();
 #ifdef SKELL_WRAP_ALLOC
 extern "C" void* __real_calloc(std::size_t,std::size_t);
 extern "C" void __real_free(void*);
@@ -29,6 +33,8 @@ int main(int argc,char** argv){
         else if(std::strcmp(argv[1],"empty")==0)(void)sk_zeroed(0,0);
         else if(std::strcmp(argv[1],"bounds")==0)(void)sk_sample(4,4,1);
         else if(std::strcmp(argv[1],"index")==0)(void)sk_zeroed(4,1.5);
+        else if(std::strcmp(argv[1],"resize")==0)(void)sk_resized(0,1);
+        else if(std::strcmp(argv[1],"budget")==0)(void)sk_overbudget();
         else if(std::strcmp(argv[1],"nan")==0)(void)sk_sample(4,0,std::numeric_limits<double>::quiet_NaN());
 #ifdef SKELL_WRAP_ALLOC
         else if(std::strcmp(argv[1],"oom")==0){fail_allocation=true;(void)sk_empty(1);}
@@ -45,6 +51,10 @@ int main(int argc,char** argv){
     }
     for(int i=0;i<24;++i){
         if(sk_sample(1048576,1048575,42)!=42||sk_zeroed(1048576,1048575)!=0)return 4;
+    }
+    for(int i=0;i<1024;++i){
+        const double x=i/16.;
+        if(sk_resized(1+i%31,x)!=x+1+i%31||sk_transferred(x)!=x||sk_shrinkzero()!=0)return 7;
     }
     const double negative_zero=sk_sample(1,0,-0.);
     if(!std::signbit(negative_zero))return 5;

@@ -31,6 +31,53 @@ skell end
 skell recipe main yields number
 skell return sample(1048576, 1048575, 42)
 skell end
+skell recipe resized with count as number, x as number yields number
+skell let data as numbers = allocate 4
+skell put data at 0 = x
+skell put data at 3 = 99
+skell resize data to count
+skell let size = length data
+skell let before = lookup data at 0
+skell resize data to 8
+skell let tail = lookup data at 7
+skell return before + size + tail
+skell end
+skell recipe transferred with x as number yields number
+skell let data as numbers = allocate 4
+skell put data at 2 = x
+skell let moved as numbers = move data
+skell resize moved to 16
+skell let final as numbers = move moved
+skell let result = lookup final at 2
+skell release final
+skell return result
+skell end
+skell recipe shrinkzero yields number
+skell let data as numbers = allocate 8
+skell put data at 7 = 99
+skell resize data to 0
+skell resize data to 8
+skell return lookup data at 7
+skell end
+skell recipe innerbudget yields number
+skell let a as numbers = allocate 1048576
+skell let b as numbers = allocate 1048576
+skell let c as numbers = allocate 1048576
+skell let d as numbers = allocate 1048576
+skell resize d to 1048576
+skell return length d
+skell end
+skell recipe overbudget yields number
+skell let a as numbers = allocate 1048576
+skell let b as numbers = allocate 1048576
+skell let c as numbers = allocate 1048576
+skell let d as numbers = allocate 1048576
+skell return innerbudget()
+skell end
+reveal resized
+reveal transferred
+reveal shrinkzero
+reveal overbudget
 reveal sample
 reveal zeroed
 reveal empty

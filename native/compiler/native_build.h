@@ -94,7 +94,7 @@ inline void invoke_clang(const fs::path& driver,const fs::path& ir,const fs::pat
 #else
 inline void invoke_clang(const fs::path& driver,const fs::path& ir,const fs::path& executable,bool optimize){
     const auto tool=driver.string(),input=ir.string(),output=executable.string();
-    const char* args[]={tool.c_str(),optimize?"-O3":"-O0","-ffp-contract=off",input.c_str(),"-o",output.c_str(),nullptr};
+    const char* args[]={tool.c_str(),optimize?"-O3":"-O0","-ffp-contract=off",input.c_str(),"-o",output.c_str(),"-lm",nullptr};
     const auto pid=fork();
     if(pid<0)throw std::runtime_error("cannot launch selected Clang executable");
     if(pid==0){execv(tool.c_str(),const_cast<char* const*>(args));_exit(127);}

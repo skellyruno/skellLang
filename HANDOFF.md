@@ -61,3 +61,7 @@ Exact-head CI 7/7 passed: https://github.com/skellyruno/skellLang/actions/runs/4
 ## Follow-up after b8e8fb9
 
 Exact-head 7/7 CI passed: https://github.com/skellyruno/skellLang/actions/runs/49235213800. Multi-stage 1,048,576-element checked JS/scalar WASM/SIMD WASM medians 140.254570/20.198182/2.281842 ms (specific workload). New revision adds scoped native zero-initialized heap numbers and checked mutation, nonescaping owners, reverse cleanup, native-only target rejection, allocation accounting and sanitizer gates. Exact-head CI pending. Remaining: move/borrow/escape analysis, resizing, heap strings, aggregate memory budget, WASM allocator, full self-hosting and production qualification. No main or plugin changes.
+
+## Follow-up after a29c4ce
+
+Stage 1 CI 6/7: https://github.com/skellyruno/skellLang/actions/runs/49236025708. Windows heap checks passed; Linux stopped at unoptimized native link (undefined trunc, missing libm) before allocation accounting and ASan. This revision fixes POSIX libm linking and adds source-level resize, move, release, static use-after-transfer rejection and a module-wide atomic 64 MiB heap budget. Exact-head CI pending. No complete borrow checker, heap strings, process-wide multi-module accounting, WASM allocator or realtime heap support. Main untouched.

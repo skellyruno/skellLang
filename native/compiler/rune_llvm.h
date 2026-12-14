@@ -22,10 +22,11 @@ struct LLVMFunction {
     bool proven=false;
     std::string code;
     std::vector<std::string> locals;
-    std::map<std::string,std::string> heap;
+    struct Owner {std::string pointer,length,bytes;};
+    std::map<std::string,Owner> heap;
     std::vector<std::string> allocations;
     unsigned next=0,labels=0;
-    std::string block="entry";
+    std::string block="entry",active_owner;
 
     LLVMFunction(const Module& m,const Function& f,bool opt):module(m),function(f),optimize(opt){}
     void line(const std::string& s){code+="  "+s+"\n";}
@@ -54,8 +55,20 @@ struct LLVMFunction {
         return instruction("fptoui double "+value+" to i64");
     }
     std::string heap_address(View name,const std::string& index){
-        const auto offset=checked_integer(index,locals.at(length_slot(function,name)),false);
-        return instruction("getelementptr double, ptr "+heap.at(std::string(name))+", i64 "+offset);
+        const auto& owner=heap.at(std::string(name));
+        const auto offset=checked_integer(index,owner.length,false);
+        return instruction("getelementptr double, ptr "+owner.pointer+", i64 "+offset);
+    }
+    Owner allocate_owner(const std::string& count){
+        const auto size=checked_integer(count,llvm_number(1048576.),true);
+        const auto empty=instruction("icmp eq i64 "+size+", 0");
+        const auto cells=instruction("select i1 "+empty+", i64 1, i64 "+size);
+        const auto bytes=instruction("mul i64 "+cells+", 8");
+        const auto ptr=instruction("call ptr @skell_heap_allocate(i64 "+bytes+")");
+        return {ptr,count,bytes};
+    }
+    void release_owner(const Owner& owner){
+        line("call void @skell_heap_free(ptr "+owner.pointer+", i64 "+owner.bytes+")");
     }
     std::string expr(const Expression& e,int i){
         if(optimize){
@@ -71,13 +84,37 @@ struct LLVMFunction {
         if(n.op==ExprOp::name)return locals.at(local_index(function,token(e,n)));
         if(n.op==ExprOp::positive)return arg(0);
         if(n.op==ExprOp::heap_alloc){
-            const auto count=arg(0);
-            const auto size=checked_integer(count,llvm_number(1048576.),true);
-            const auto empty=instruction("icmp eq i64 "+size+", 0");
-            const auto allocation=instruction("select i1 "+empty+", i64 1, i64 "+size);
-            const auto ptr=instruction("call ptr @calloc(i64 "+allocation+", i64 8)");
-            require(instruction("icmp ne ptr "+ptr+", null"));
-            heap.emplace(std::string(token(e,n)),ptr);allocations.push_back(ptr);
+            const auto count=arg(0),name=std::string(token(e,n));
+            heap.emplace(name,allocate_owner(count));allocations.push_back(name);
+            return count;
+        }
+        if(n.op==ExprOp::heap_length)return heap.at(std::string(token(e,n))).length;
+        if(n.op==ExprOp::heap_move){
+            const auto source=std::string(token(e,n));
+            // The move is a top-level local initializer; emit() supplies its
+            // destination. No allocation or byte copy occurs.
+            const auto& destination=active_owner;
+            auto owner=heap.at(source);heap.erase(source);
+            heap.emplace(destination,owner);
+            for(auto& name:allocations)if(name==source)name=destination;
+            return owner.length;
+        }
+        if(n.op==ExprOp::heap_release){
+            const auto name=std::string(token(e,n));
+            release_owner(heap.at(name));heap.erase(name);
+            return llvm_number(0.);
+        }
+        if(n.op==ExprOp::heap_resize){
+            const auto count=arg(0),name=std::string(token(e,n));
+            const auto old=heap.at(name);
+            auto replacement=allocate_owner(count);
+            // Copy only the live prefix, never the placeholder zero cell.
+            const auto shorter=instruction("fcmp olt double "+old.length+", "+count);
+            const auto length=instruction("select i1 "+shorter+", double "+old.length+", double "+count);
+            const auto cells=instruction("fptoui double "+length+" to i64");
+            const auto bytes=instruction("mul i64 "+cells+", 8");
+            line("call void @llvm.memcpy.p0.p0.i64(ptr "+replacement.pointer+", ptr "+old.pointer+", i64 "+bytes+", i1 false)");
+            release_owner(old);heap.at(name)=std::move(replacement);
             return count;
         }
         if(n.op==ExprOp::heap_store){
@@ -197,9 +234,15 @@ struct LLVMFunction {
             if(function.inputs[i].type==Kind::number)(void)finite(locals[i]);
             else line("call void @skell_checked_truth(i32 "+locals[i]+")");
         }
-        for(const auto& l:function.locals)locals.push_back(expr(l.expr,static_cast<int>(l.expr.nodes.size()-1)));
+        for(const auto& l:function.locals){
+            if(l.expr.nodes.back().op==ExprOp::heap_move)active_owner=l.symbol.name.substr(0,l.symbol.name.size()-8);
+            locals.push_back(expr(l.expr,static_cast<int>(l.expr.nodes.size()-1)));
+        }
         auto value=expr(function.returns,static_cast<int>(function.returns.nodes.size()-1));
-        for(auto it=allocations.rbegin();it!=allocations.rend();++it)line("call void @free(ptr "+*it+")");
+        for(auto it=allocations.rbegin();it!=allocations.rend();++it){
+            const auto owner=heap.find(*it);
+            if(owner!=heap.end())release_owner(owner->second);
+        }
         line("ret "+llvm_type(function.result)+" "+value);
         code+="}\n\n";return std::move(code);
     }
@@ -374,7 +417,35 @@ good:
     if(uses_heap(m)){
         // Native heap ABI uses the 64-bit C size_t calling convention.
         // Heap IR must be compiled for a compatible 64-bit native target.
-        result+="declare noalias ptr @calloc(i64, i64)\ndeclare void @free(ptr)\n\n";
+        result+=R"IR(declare noalias ptr @calloc(i64, i64)
+declare void @free(ptr)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
+@skell_heap_bytes = internal global i64 0, align 8
+
+define internal ptr @skell_heap_allocate(i64 %bytes) {
+entry:
+  %previous = atomicrmw add ptr @skell_heap_bytes, i64 %bytes monotonic
+  %room = sub i64 67108864, %bytes
+  %allowed = icmp ule i64 %previous, %room
+  br i1 %allowed, label %allocate, label %bad
+allocate:
+  %pointer = call ptr @calloc(i64 %bytes, i64 1)
+  %ok = icmp ne ptr %pointer, null
+  br i1 %ok, label %good, label %bad
+bad:
+  call void @llvm.trap()
+  unreachable
+good:
+  ret ptr %pointer
+}
+define internal void @skell_heap_free(ptr %pointer, i64 %bytes) {
+entry:
+  call void @free(ptr %pointer)
+  %previous = atomicrmw sub ptr @skell_heap_bytes, i64 %bytes monotonic
+  ret void
+}
+
+)IR";
     }
     const auto keep=reachable(m,m.exports,optimize);
     std::vector<std::string> emitted(m.functions.size()),keys(m.functions.size());

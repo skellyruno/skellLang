@@ -87,7 +87,23 @@ inline bool has_fill(const Function& f,View name){return fill_slot(f,name)<f.inp
 inline bool has_heap(const Function& f,View name){
     const auto slot=length_slot(f,name);
     return slot>=f.inputs.size()&&slot<f.inputs.size()+f.locals.size()&&
-        f.locals[slot-f.inputs.size()].expr.nodes.back().op==ExprOp::heap_alloc;
+        (f.locals[slot-f.inputs.size()].expr.nodes.back().op==ExprOp::heap_alloc||
+         f.locals[slot-f.inputs.size()].expr.nodes.back().op==ExprOp::heap_move);
+}
+// A name remains reserved after transfer or release. Parsing sees only
+// preceding statements; lowering can still identify earlier accesses.
+inline bool heap_live(const Function& f,View name){
+    if(!has_heap(f,name))return false;
+    for(const auto& l:f.locals){
+        const auto& n=l.expr.nodes.back();
+        if((n.op==ExprOp::heap_move||n.op==ExprOp::heap_release)&&token(l.expr,n)==name)return false;
+    }
+    return true;
+}
+inline Expression heap_statement(ExprOp op,View name){
+    Expression e;e.source=std::string(name);
+    ExprNode n{};n.op=op;n.token={0,name.size()};e.nodes.push_back(n);
+    e.types.kinds[0]=Kind::number;e.cost=1;return e;
 }
 inline bool uses_heap(const Function& f){
     for(const auto& l:f.locals)if(l.expr.nodes.back().op==ExprOp::heap_alloc)return true;
@@ -105,6 +121,10 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
     if(prefix(source,"length ")){
         const auto name=source.substr(7);
         if(!valid_name(name))throw std::runtime_error("invalid length operand");
+        if(has_heap(f,name)){
+            if(!heap_live(f,name))throw std::runtime_error("use of moved or released heap owner");
+            return heap_statement(ExprOp::heap_length,name);
+        }
         if(has_length(f,name))return slot_expression(length_key(name));
         const auto slots=numeric_slots(f,name);
         if(slots.empty())throw std::runtime_error("length requires existing collection");
@@ -115,6 +135,7 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
         if(split==View::npos||source.size()>512)throw std::runtime_error("invalid lookup syntax");
         const auto name=source.substr(7,split-7);
         if(!valid_name(name))throw std::runtime_error("invalid collection name");
+        if(has_heap(f,name)&&!heap_live(f,name))throw std::runtime_error("use of moved or released heap owner");
         const auto slots=numeric_slots(f,name);
         if(slots.empty()&&!has_length(f,name))throw std::runtime_error("lookup requires existing collection");
         // Prevent recursively nested lookup syntax. General arithmetic and
@@ -280,7 +301,7 @@ inline void put_collection(Function& f,const Module& m,View statement){
     const auto eq=at==View::npos?View::npos:statement.find(" = ",at+4);
     if(at==View::npos||eq==View::npos||f.locals.size()>=32)throw std::runtime_error("expected put OWNER at INDEX = VALUE");
     const auto name=statement.substr(0,at);
-    if(!valid_name(name)||!has_heap(f,name))throw std::runtime_error("put requires a local heap owner");
+    if(!valid_name(name)||!heap_live(f,name))throw std::runtime_error("put requires a live heap owner");
     auto index=parse_expression(statement.substr(at+4,eq-at-4),m,f);
     auto value=parse_expression(statement.substr(eq+3),m,f);
     if(index.types.kinds[index.nodes.size()-1]!=Kind::number||value.types.kinds[value.nodes.size()-1]!=Kind::number||
@@ -299,6 +320,30 @@ inline void put_collection(Function& f,const Module& m,View statement){
     ExprNode n{};n.op=ExprOp::heap_store;n.token={name_offset,name.size()};n.args[0]=first;n.args[1]=second;n.argc=2;
     index.types.kinds[index.nodes.size()]=Kind::number;index.nodes.push_back(n);index.cost+=value.cost+1;
     f.locals.push_back({{std::string(name)+".#put"+std::to_string(f.locals.size()),Kind::number},std::move(index)});
+}
+inline void move_collection(Function& f,View destination,View source){
+    if(!valid_name(source)||!heap_live(f,source)||f.locals.size()>=32)
+        throw std::runtime_error("move requires live heap owner");
+    f.locals.push_back({{length_key(destination),Kind::number},heap_statement(ExprOp::heap_move,source)});
+}
+inline void release_collection(Function& f,View name){
+    if(!valid_name(name)||!heap_live(f,name)||f.locals.size()>=32)
+        throw std::runtime_error("release requires live heap owner");
+    f.locals.push_back({{std::string(name)+".#release",Kind::number},heap_statement(ExprOp::heap_release,name)});
+}
+inline void resize_collection(Function& f,const Module& m,View statement){
+    const auto split=statement.find(" to ");
+    if(split==View::npos||f.locals.size()>=32)throw std::runtime_error("expected resize OWNER to COUNT");
+    const auto name=statement.substr(0,split);
+    if(!valid_name(name)||!heap_live(f,name))throw std::runtime_error("resize requires live heap owner");
+    auto e=parse_expression(statement.substr(split+4),m,f);
+    if(e.types.kinds[e.nodes.size()-1]!=Kind::number||e.nodes.size()>=64)
+        throw std::runtime_error("resize requires numeric length");
+    const int child=static_cast<int>(e.nodes.size()-1);
+    const auto offset=e.source.size()+1;e.source+=" ";e.source+=name;
+    ExprNode n{};n.op=ExprOp::heap_resize;n.token={offset,name.size()};n.args[0]=child;n.argc=1;
+    e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);++e.cost;
+    f.locals.push_back({{std::string(name)+".#resize"+std::to_string(f.locals.size()),Kind::number},std::move(e)});
 }
 inline void text_literal(Function& f,const Module& m,View name,View value){
     if(value.size()<2||value.size()>512||value.front()!='"'||value.back()!='"')
@@ -406,6 +451,7 @@ inline Module parse_module(View source,Module m={}){
                         if(annotation=="numbers"&&prefix(value,"take "))take_collection(f,m,name,value);
                         else if(annotation=="numbers"&&prefix(value,"repeat "))repeat_collection(f,m,name,value);
                         else if(annotation=="numbers"&&prefix(value,"allocate "))allocate_collection(f,m,name,value.substr(9));
+                        else if(annotation=="numbers"&&prefix(value,"move "))move_collection(f,name,value.substr(5));
                         else collection(f,m,name,value,annotation=="record");
                         continue;
                     }
@@ -416,6 +462,10 @@ inline Module parse_module(View source,Module m={}){
                     f.locals.push_back(Local{Symbol{std::string(name),t},std::move(e)});
                 }else if(prefix(s,"skell put ")){
                     put_collection(f,m,s.substr(10));
+                }else if(prefix(s,"skell resize ")){
+                    resize_collection(f,m,s.substr(13));
+                }else if(prefix(s,"skell release ")){
+                    release_collection(f,s.substr(14));
                 }else if(prefix(s,"skell return ")){
                     auto e=parse_expression(s.substr(13),m,f);
                     if(e.types.kinds[e.nodes.size()-1]!=f.result)throw std::runtime_error("return type mismatch");

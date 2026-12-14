@@ -23,7 +23,12 @@ def main():
         for invalid in (source.replace("allocate count","allocate true",1),
                         source.replace("skell put data at index = x","skell put missing at index = x",1),
                         source.replace("lookup data at index","data[0]",1),
-                        source.replace("lookup data at index","data",1)):
+                        source.replace("lookup data at index","data",1),
+                        source.replace("skell resize moved to 16","skell resize data to 16"),
+                        source.replace("skell resize moved to 16","skell put data at 2 = x"),
+                        source.replace("skell return result\nskell end\nskell recipe shrinkzero","skell return length final\nskell end\nskell recipe shrinkzero"),
+                        source.replace("skell release final","skell release final\nskell release final"),
+                        source.replace("skell let final as numbers = move moved","skell let final as numbers = move data")):
             bad=p/"bad.skell";bad.write_text(invalid);call("check",bad,ok=False)
         for optimize in (False,True):
             flags=[] if optimize else ["--no-opt"]
@@ -49,9 +54,9 @@ def main():
                 # Linker wrappers count actual runtime allocation/free calls.
                 # O0 prevents LLVM from legally removing unobservable allocations.
                 subprocess.run([clang,"-O0","-ffp-contract=off","-DSKELL_WRAP_ALLOC",
-                    str(ir),str(root/"tests/native/heap.cpp"),"-Wl,--wrap=calloc,--wrap=free","-o",str(exe)],check=True,timeout=90)
+                    str(ir),str(root/"tests/native/heap.cpp"),"-Wl,--wrap=calloc,--wrap=free","-lm","-o",str(exe)],check=True,timeout=90)
             subprocess.run([str(exe)],cwd=p,check=True,timeout=30)
-            faults=["negative","fraction","limit","empty","bounds","index","nan"]+(["oom"] if wrap else [])
+            faults=["negative","fraction","limit","empty","bounds","index","nan","resize","budget"]+(["oom"] if wrap else [])
             for fault in faults:
                 code=subprocess.run([str(exe),fault],cwd=p,capture_output=True,timeout=10).returncode
                 if code==0 or code==3:raise AssertionError("missing native trap: "+fault)
@@ -65,7 +70,7 @@ def main():
             instrumented.write_text(text)
             exe=p/"asan"
             subprocess.run([clang,"-O1","-g","-fsanitize=address,undefined","-fno-omit-frame-pointer",
-                            str(instrumented),str(root/"tests/native/heap.cpp"),"-o",str(exe)],check=True,timeout=90)
+                            str(instrumented),str(root/"tests/native/heap.cpp"),"-lm","-o",str(exe)],check=True,timeout=90)
             subprocess.run([str(exe)],cwd=p,env={**os.environ,"ASAN_OPTIONS":"detect_leaks=1:halt_on_error=1"},check=True,timeout=60)
         print("PASS: native scoped heap, invalid inputs, unsupported target rejection and cleanup")
 if __name__=="__main__":main()
