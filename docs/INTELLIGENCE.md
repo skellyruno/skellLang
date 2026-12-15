@@ -500,3 +500,47 @@ self-hosted optimization remain open.
 CTest also launches independent profile emitter and consumer processes via
 CMake execute_process, checking both exit statuses and the qualification
 result; only serialized text crosses the pipe.
+
+## Phase XXVIII: predictive execution transfer
+
+Phase XXVII exact head 28dd1ca passed 9/9 CI (49552001327).
+ExecutionPredictor consumes bounded versioned local profile records and
+extracts seven structural features: log length, arity, log instruction
+count, literal and multiply fractions, result depth and same-operand
+fraction. Topology grouping ignores literal values and length to reject
+train/validation overlap. Compare inverse-distance weighted five-neighbor
+relative-cost estimation with shape-only neighbors and global per-scope
+average. Scope matches existing hardware/build/FP, reverse and budget
+identity; unknown scopes or insufficient neighbors abstain. Structural
+policy requires >2% validation improvement over both baselines and scalar.
+Otherwise use validated simpler policy or abstain. Historical records
+are caller-provided hints, not authenticated evidence. Validation gate
+is aggregate, not a guarantee on each new program.
+
+TensorRecipe::predictive connects the opt-in learner to the typed API.
+An admitted non-scalar hint must match exact program key and current
+memory limits. At least 64 expected calls (or legacy zero horizon)
+permit 16 evaluations: two fresh bitwise comparisons plus three timed
+pairs per set; >5% improvement on both sets required. If the candidate
+fails, use scalar. Missing/mismatched hints follow ordinary calibration
+and horizon policy. No estimated timings are serialized as fresh
+profiles. Quick test timings are distinct from full profiling.
+No general GPU, JIT machine code, distributed execution or production
+default change.
+
+Local GCC 14.2 strict O3 and Clang 17 O2 ASan/UBSan on x64:
+36 training, 18 disjoint validation profiles and 18 test plans from
+three separately defined branched DAGs (28,050 held-out output cells).
+Initial longer-chain test: structure matched oracle 18/18 but tied global
+and shape baselines on validation. Retained negative result. Final GCC
+validation normalized cost .304803 for all three policies, structure
+abstained and global selected. Structural experimental prediction matched
+17/18 oracle choices, cost .474619 vs measured oracle .407142. Clang
+sanitizer validation .482146 for all three; test cost .545139 vs oracle
+.511449, 17/18. No structural learning advantage demonstrated. In both
+final runs global recommendation passed quick qualification 18/18,
+288 evaluations vs 3276 full (91.21% fewer), all held-out values and
+requested gradients bitwise equal. This is evaluation-count reduction,
+not a wall-clock or execution speedup claim. Training costs excluded.
+Full exact-head CI pending; generalized learning across domains,
+heterogeneous workloads and real applications still open.

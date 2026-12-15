@@ -1,7 +1,7 @@
 #pragma once
 #include "rune_ranges.h"
 #include "../runtime/tensor_graph.h"
-#include "../runtime/adaptive_elementwise.h"
+#include "../runtime/execution_predictor.h"
 
 namespace skell {
 // Lower an already typed straight-line recipe into reusable elementwise
@@ -92,6 +92,17 @@ public:
         std::size_t expected_calls=0,const std::string& environment={},
         const math::AdaptiveElementwiseProgram::Profile* previous=nullptr)const{
         return math::AdaptiveElementwiseProgram(fused(),calibration,validation,reverse,budget,expected_calls,environment,previous);
+    }
+    // A learned hint is qualified on fresh inputs, never trusted as timing evidence.
+    math::AdaptiveElementwiseProgram predictive(
+        const math::ExecutionPredictor& model,const std::vector<math::Numbers>& calibration,
+        const std::vector<math::Numbers>& validation,bool reverse,
+        const std::string& environment,std::size_t budget=64u*1024u*1024u,
+        std::size_t expected_calls=0)const{
+        auto p=fused();
+        const auto key=math::AdaptiveElementwiseProgram::describe(p,calibration.empty()?0:calibration.front().size(),reverse,environment,budget);
+        const math::AdaptiveElementwiseProgram::Prediction hint{key,model.recommend(key)};
+        return math::AdaptiveElementwiseProgram(std::move(p),calibration,validation,reverse,budget,expected_calls,environment,nullptr,&hint);
     }
     std::string packed_shader()const{
         if(arity_!=2)return {};

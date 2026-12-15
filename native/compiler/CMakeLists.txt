@@ -240,3 +240,14 @@ add_test(NAME NativeScientificAdaptiveProfileProcess
   COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:SkellAdaptiveProfileSmoke>
     -P ${CMAKE_CURRENT_SOURCE_DIR}/adaptive_profile_process.cmake)
 set_tests_properties(NativeScientificAdaptiveProfileProcess PROPERTIES TIMEOUT 45)
+
+add_executable(SkellExecutionPredictorSmoke execution_predictor_smoke.cpp)
+target_include_directories(SkellExecutionPredictorSmoke PRIVATE ../runtime)
+target_compile_features(SkellExecutionPredictorSmoke PRIVATE cxx_std_17)
+if(MSVC)
+  target_compile_options(SkellExecutionPredictorSmoke PRIVATE /W4 /WX /fp:strict)
+else()
+  target_compile_options(SkellExecutionPredictorSmoke PRIVATE -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off)
+endif()
+add_test(NAME NativeScientificExecutionPredictor COMMAND SkellExecutionPredictorSmoke)
+set_tests_properties(NativeScientificExecutionPredictor PROPERTIES TIMEOUT 120)

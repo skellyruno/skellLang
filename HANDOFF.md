@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXVIII — predictive execution transfer
+
+Base 28dd1ca passed 9/9 CI (49552001327). New ExecutionPredictor learns from local profiles, compares structure-aware, shape-only and global costs on disjoint topology validation; typed predictive API requalifies a proposed strategy in <=16 evaluations, with memory/horizon/identity checks and scalar fallback. Local GCC/Clang ASan/UBSan: 36 train, 18 validation, 18 independent branched plans / 28,050 cells bitwise parity, 288 vs 3276 evaluations. Structural model tied simpler baselines, not admitted; global policy selected. Experimental structural 17/18 oracle matches, no learning superiority. Full CI pending. No production change. See docs/INTELLIGENCE.md.
+
+
 ## Phase XXVII — reusable local execution profiles
 
 Base b2f7b50 passed 9/9 CI (49550201817). Optional explicit environment/build tag and profile codec; exact program/shape/mode/budget/compiler/FP key, bounded records, fresh two-set bitwise requalification on cache hit (four evaluations, no timing campaign). Caller owns persistence and accurate machine identity; historical timings are hints, not proof. Local GCC and Clang ASan/UBSan: 18 profiles/74,970 cells, 3576 vs 72 calibration evaluations, invalidation and recovery; separate processes passed file round trip. 4097-cell reverse fixture median preparation 17.003 vs 0.535 ms (7 paired trials). No execution speedup claim; typed integration/full CI pending. No production change. See docs/INTELLIGENCE.md.

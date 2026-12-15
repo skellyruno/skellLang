@@ -29,13 +29,14 @@ public:
     struct CostReport {
         std::size_t expected_calls=0,calibration_calls=0;
         double preparation_us=0.,minimum_saving_us=0.,break_even_calls=0.,net_saving_us=0.;
-        bool tuned=false,amortizes=false,profile_reused=false;
+        bool tuned=false,amortizes=false,profile_reused=false,prediction_tested=false,prediction_accepted=false;
     };
     // Local performance hint, not executable code or a proof of correctness.
     struct Profile {
         std::string key;
         std::vector<Evidence> evidence;
     };
+    struct Prediction {std::string key;Strategy strategy;};
 private:
     P program_;
     std::size_t cells_;
@@ -83,7 +84,7 @@ private:
             previous=id;
         }
     }
-    std::string key(const std::string& environment,std::size_t budget)const{
+    static std::string make_key(const P& program,std::size_t cells,bool reverse,const std::string& environment,std::size_t budget){
         if(environment.empty()||environment.size()>128)throw std::invalid_argument("profile environment");
         for(char ch:environment)if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='-'||ch=='_'||ch=='.'))
             throw std::invalid_argument("profile environment");
@@ -102,8 +103,8 @@ private:
 #else
         out<<":other";
 #endif
-        out<<':'<<cells_<<':'<<reverse_<<':'<<budget<<':'<<program_.arity_<<':'<<program_.result_;
-        for(const auto& s:program_.steps_){
+        out<<':'<<cells<<':'<<reverse<<':'<<budget<<':'<<program.arity_<<':'<<program.result_;
+        for(const auto& s:program.steps_){
             out<<':'<<static_cast<unsigned>(s.op)<<',';
             if(s.op==P::Code::literal){
                 static_assert(sizeof(double)==sizeof(std::uint64_t),"binary64 profile");
@@ -182,6 +183,11 @@ private:
         throw std::logic_error("adaptive strategy");
     }
 public:
+    static std::string describe(const P& p,std::size_t cells,bool reverse,const std::string& environment,std::size_t budget=64u*1024u*1024u){
+        if(!cells||cells>P::max_cells||cells>(P::cell_cap-(reverse?2u:0u))/(2*(p.arity_+p.steps_.size())))
+            throw std::length_error("adaptive cell budget");
+        return make_key(p,cells,reverse,environment,budget);
+    }
     // Prefer the reference unless a candidate wins on both calibration
     // inputs by at least 5%; rank qualified winners by worst relative time.
     static Strategy choose(const std::vector<Evidence>& e){
@@ -267,7 +273,7 @@ public:
     }
     AdaptiveElementwiseProgram(P p,const std::vector<Buffer>& calibration,
         const std::vector<Buffer>& validation,bool reverse=false,std::size_t budget=64u*1024u*1024u,
-        std::size_t expected_calls=0,const std::string& environment={},const Profile* previous=nullptr)
+        std::size_t expected_calls=0,const std::string& environment={},const Profile* previous=nullptr,const Prediction* predicted=nullptr)
         :program_(std::move(p)),cells_(calibration.empty()?0:calibration.front().size()),reverse_(reverse){
         const auto started=std::chrono::steady_clock::now();
         cost_.expected_calls=expected_calls;
@@ -285,8 +291,8 @@ public:
         if(scalar>budget)throw std::length_error("adaptive memory budget");
         evidence_.push_back({Strategy::scalar,scalar,true,{}});
         const bool allow_simd=P::simd_available()&&simd<=budget,allow_graph=graph<=budget;
-        if(previous&&environment.empty())throw std::invalid_argument("profile environment required");
-        if(!environment.empty())profile_key_=key(environment,budget);
+        if((previous||predicted)&&environment.empty())throw std::invalid_argument("profile environment required");
+        if(!environment.empty())profile_key_=make_key(program_,cells_,reverse_,environment,budget);
         if(previous){
             validate_profile(*previous);
             bool compatible=previous->key==profile_key_;
@@ -317,6 +323,46 @@ public:
                 }
                 return;
             }
+        }
+        // A prediction is not historical measurement. Qualify a proposed
+        // alternative with two fresh bitwise comparisons and three rotated
+        // timing pairs per input set (16 evaluations, bounded by horizon).
+        if(predicted&&predicted->key==profile_key_&&(!expected_calls||expected_calls>=64)&&
+           ((predicted->strategy==Strategy::simd&&allow_simd)||(predicted->strategy==Strategy::prepared&&allow_graph))){
+            const auto candidate=predicted->strategy;
+            cost_.prediction_tested=true;
+            if(candidate==Strategy::prepared)allocate_arena();
+            Evidence baseline{Strategy::scalar,scalar,true,{}},proposal{candidate,candidate==Strategy::simd?simd:graph,true,{}};
+            const std::array<const std::vector<Buffer>*,2> sets{&calibration,&validation};
+            for(std::size_t k=0;k<sets.size();++k){
+                ++cost_.calibration_calls;
+                const auto reference=program_.evaluate(*sets[k],reverse_);
+                try{++cost_.calibration_calls;if(!equal(reference,run(candidate,*sets[k])))proposal.qualified=false;}
+                catch(const std::domain_error&){proposal.qualified=false;}
+                if(!proposal.qualified)break;
+                std::array<double,3> a{},b{};
+                const auto measure=[&](Strategy strategy){
+                    const auto begin=std::chrono::steady_clock::now();
+                    ++cost_.calibration_calls;
+                    const auto value=run(strategy,*sets[k]);
+                    const double us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-begin).count();
+                    if(!equal(value,reference))throw std::logic_error("prediction timing parity");
+                    return std::max(us,1e-9);
+                };
+                for(std::size_t i=0;i<3;++i){
+                    if(i%2){b[i]=measure(candidate);a[i]=measure(Strategy::scalar);}
+                    else{a[i]=measure(Strategy::scalar);b[i]=measure(candidate);}
+                }
+                std::sort(a.begin(),a.end());std::sort(b.begin(),b.end());
+                baseline.median_us[k]=a[1];proposal.median_us[k]=b[1];
+            }
+            if(proposal.qualified){
+                evidence_={baseline,proposal};chosen_=choose(evidence_);
+                cost_.prediction_accepted=chosen_==candidate;
+            }
+            if(chosen_!=Strategy::prepared)arena_.reset();
+            cost_.preparation_us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-started).count();
+            return;
         }
         const std::size_t candidates=1+(allow_simd?1u:0u)+(allow_graph?1u:0u);
         // Bound calibration by execution-count equivalents, not time.
