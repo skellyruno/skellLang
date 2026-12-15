@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXX — cross-language and autonomous discovery qualification
+
+Base ab84008 passed 9/9 (49558109204). Recovered exact Linux compiler and lineage. Ten external language comparisons, 13 configurations and two ordered scalar workloads; all 257 cases per workload match. Integer-induction experiment rejected on integration regression. New bounded affine generator compiles actual Rune candidates; 45,000 native comparisons, 2,440 Wasm checks, high precision oracle, 64.9–74.4x on a specific approximate scalar learning recurrence. No strict compiler rewrite. Independent 100-run NumPy optimizer transfer audit on four datasets with equal four-candidate searches: evolved selected 5/20, 2573/2700 vs Adam-only 2582/2700, retain Adam. New synthetic Node/Python cipher interop and rejection regression. See docs/PHASE_XXX_QUALIFICATION.md; CI pending; no production changes.
+
+
 ## Phase XXIX — absolute computational cost discovery
 
 Base 06526f4 passed 9/9 CI (49553229387), 25 frontend CTests per native platform. Add nonnegative absolute microsecond cost law to ExecutionPredictor: seven bounded work/working-set proxies, per-scope/strategy fit, affine size baseline, budget/unknown scope/training-family/range abstention; admission gate requires both absolute error and measured ranking improvements. Local GCC and Clang ASan/UBSan: 64 training/32 validation/32 independent plans, 96 timing estimates, 266,320 held-out cells, bitwise values/gradients. Final GCC test log-error .200470 vs .843055 affine, 31/32 oracle matches; sanitizer .119291/.531616, 32/32. Structural ranking gate not met; previous simpler policies retained. 512 vs 4164 qualification evaluations; 32/32 GCC and 30/32 sanitizer accepted. No machine-code generation or generalized hardware law claim. Full CI pending. See docs/INTELLIGENCE.md.

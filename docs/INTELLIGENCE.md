@@ -590,3 +590,11 @@ Prior Phase XXVIII harness passed against the new header. CI needs
 exact updated-head Windows/Linux qualification. This experiment tests
 bounded elementwise topology transfer, not arbitrary program cost or
 hardware-independent generalization.
+
+## Phase XXX: cross-language and algorithm discovery qualification
+
+See [Phase XXX qualification](PHASE_XXX_QUALIFICATION.md) for exact baseline,
+matched language workloads, rejected integer induction, generated affine
+composition and native/Wasm tests, independent matched-budget optimizer
+transfer audit, and authenticated cipher interoperability. Approximate
+algorithm is explicit opt-in research; production defaults unchanged.
