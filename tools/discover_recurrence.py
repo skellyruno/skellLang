@@ -4,9 +4,9 @@ from pathlib import Path
 if __package__ in (None,''):
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 try:
-    from benchmarks.recursive_discovery import METHODS,ALL_METHODS,DiscoveryPolicy,attempt,features
+    from benchmarks.recursive_discovery import METHODS,ALL_METHODS,GENESIS_METHODS,DiscoveryPolicy,attempt,features
 except ModuleNotFoundError:
-    from recursive_discovery import METHODS,ALL_METHODS,DiscoveryPolicy,attempt,features
+    from recursive_discovery import METHODS,ALL_METHODS,GENESIS_METHODS,DiscoveryPolicy,attempt,features
 
 def load_policy(path):
     # Historical counts are untrusted scheduling hints. Bounded data only;
@@ -14,8 +14,8 @@ def load_policy(path):
     with path.open('rb') as f:data=f.read(1048577)
     if len(data)>1048576:raise ValueError('evidence size')
     p=json.loads(data)
-    if not isinstance(p,dict) or p.get('format') not in ('skell-discovery-v1','skell-discovery-v2'):raise ValueError('evidence format')
-    methods=ALL_METHODS if p['format']=='skell-discovery-v2' else METHODS
+    if not isinstance(p,dict) or p.get('format') not in ('skell-discovery-v1','skell-discovery-v2','skell-discovery-v3'):raise ValueError('evidence format')
+    methods={'skell-discovery-v1':METHODS,'skell-discovery-v2':ALL_METHODS,'skell-discovery-v3':GENESIS_METHODS}[p['format']]
     sets=[];seen=set()
     for key in ('training','validation'):
         records=p[key]
@@ -36,8 +36,9 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description='Discover and certify exact modular recurrence algorithms')
     parser.add_argument('--compiler',required=True,type=Path)
     parser.add_argument('--output',required=True,type=Path)
-    parser.add_argument('--method',choices=('auto',)+ALL_METHODS,default='auto')
+    parser.add_argument('--method',choices=('auto',)+GENESIS_METHODS,default='auto')
     parser.add_argument('--right',action='store_true',help='right-to-left powering for linear recurrence backend')
+    parser.add_argument('--table',action='store_true',help='precomputed factors for periodic backend')
     parser.add_argument('--evidence',type=Path,help='optional local training/validation search ledger')
     parser.add_argument('expressions',nargs='+')
     args=parser.parse_args(argv)
@@ -46,11 +47,11 @@ def main(argv=None):
         if args.evidence and args.method!='auto':raise ValueError('evidence requires auto method')
         compiler=str(args.compiler.resolve(strict=True))
         policy=load_policy(args.evidence) if args.evidence else None
-        order=(args.method,) if args.method!='auto' else policy.route(features(args.expressions)) if policy else ALL_METHODS
-        if args.method=='auto' and 'adic' not in order:order=tuple(order)+('adic',)
+        order=(args.method,) if args.method!='auto' else policy.route(features(args.expressions)) if policy else GENESIS_METHODS
+        if args.method=='auto':order=tuple(order)+tuple(m for m in GENESIS_METHODS if m not in order)
         ledger=[]
         for method in order:
-            result=attempt(args.expressions,method,args.right)
+            result=attempt(args.expressions,method,args.right,args.table)
             item={k:v for k,v in result.items() if k not in ('source','certificate')};ledger.append(item)
             if not result['accepted']:continue
             with tempfile.TemporaryDirectory(prefix='skell-recurrence-') as folder:

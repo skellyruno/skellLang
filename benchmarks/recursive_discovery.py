@@ -9,15 +9,18 @@ try:
     from .linear_orbit import LinearOrbit,parsed
     from .orbit_certificate import verify
     from .adic_orbit import AdicOrbit
+    from .periodic_orbit import PeriodicOrbit
 except ImportError:
     from finite_difference import Orbit,MASK
     from linear_orbit import LinearOrbit,parsed
     from orbit_certificate import verify
     from adic_orbit import AdicOrbit
+    from periodic_orbit import PeriodicOrbit
 
 METHODS=('newton','unit','closure')
 ORDERS=tuple(itertools.permutations(METHODS))
 ALL_METHODS=METHODS+('adic',)
+GENESIS_METHODS=ALL_METHODS+('periodic',)
 
 class MeteredNewton(Orbit):
     def __init__(self,expr,meter):
@@ -25,7 +28,7 @@ class MeteredNewton(Orbit):
     def substitute(self,p):
         self.meter[0]+=1;return super().substitute(p)
 
-def attempt(expr,method,right=False):
+def attempt(expr,method,right=False,table=False):
     meter=[0]
     try:
         if method=='newton':
@@ -36,6 +39,9 @@ def attempt(expr,method,right=False):
             o=LinearOrbit(expr,method,meter);cert=o.certificate();source=o.emit(right)
         elif method=='adic':
             o=AdicOrbit(expr,meter);cert=o.certificate();source=o.emit(right)
+        elif method=='periodic':
+            o=PeriodicOrbit(expr,meter);cert=o.certificate();source=o.emit(table)
+            return {'method':method,'substitutions':meter[0],'accepted':True,'certificate':cert,'source':source}
         else:raise ValueError('unknown proof method')
         if not verify(expr,cert):raise AssertionError('independent proof rejected')
         return {'method':method,'substitutions':meter[0],'accepted':True,'certificate':cert,'source':source}
@@ -73,7 +79,7 @@ class DiscoveryPolicy:
     """
     def __init__(self,training,validation,methods=METHODS):
         if not 6<=len(training)<=256 or not 3<=len(validation)<=256:raise ValueError('policy sample budget')
-        if tuple(methods) not in (METHODS,ALL_METHODS):raise ValueError('policy method set')
+        if tuple(methods) not in (METHODS,ALL_METHODS,GENESIS_METHODS):raise ValueError('policy method set')
         orders=tuple(itertools.permutations(methods))
         def total(rows,route):return sum(replay(r,route(r['features']))[0] for r in rows)
         self.fixed=min(orders,key=lambda o:total(training,lambda _:o))

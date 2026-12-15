@@ -4,8 +4,8 @@ This verifier does not call the discovery solver or its polynomial operations.
 import ast
 MOD=2**32
 
-def verify(expressions,relations):
-    if not 1<=len(expressions)<=3 or len(relations)!=len(expressions):raise ValueError('certificate dimension')
+def _check(expressions,identities):
+    if not 1<=len(expressions)<=3:raise ValueError('certificate dimension')
     names='xyz'[:len(expressions)]
     def normalize(p):
         q={k:v%MOD for k,v in p.items() if v%MOD}
@@ -44,11 +44,32 @@ def verify(expressions,relations):
             for var in monomial:term=mul(term,maps[var])
             r=add(r,term)
         return r
-    for name,c in zip(names,relations):
-        if not 1<=len(c)<=7 or any(type(v) is not int or not 0<=v<MOD for v in c):raise ValueError('certificate coefficients')
-        value={name:1};total={}
-        for v in c:
+    for index,coeffs in identities:
+        if type(index) is not int or not 0<=index<len(names):raise ValueError('certificate coordinate')
+        if not 1<=len(coeffs)<=10 or any(type(v) is not int or not 0<=v<MOD for v in coeffs):raise ValueError('certificate coefficients')
+        value={names[index]:1};total={}
+        for j,v in enumerate(coeffs):
             total=add(total,normalize({k:x*v for k,x in value.items()}))
-            value=transform(value)
-        if total!=value:return False
+            if j+1<len(coeffs):value=transform(value)
+        if total:return False
     return True
+
+
+def verify(expressions,relations):
+    if len(relations)!=len(expressions):raise ValueError('certificate dimension')
+    for c in relations:
+        if not 1<=len(c)<=7 or any(type(v) is not int or not 0<=v<MOD for v in c):raise ValueError('certificate coefficients')
+    return _check(expressions,[(i,[(-v)%MOD for v in c]+[1]) for i,c in enumerate(relations)])
+
+
+def verify_periodic(expressions,certificate):
+    # h=(T-aI)x; prove (T^p-I)h=0 and (a-1)h=0 independently.
+    # Together these imply T^n x=a^n x+sum_{j<n}T^j h.
+    if len(certificate)!=len(expressions):raise ValueError('certificate dimension')
+    identities=[]
+    for i,(a,p) in enumerate(certificate):
+        if type(a) is not int or not 0<=a<MOD or type(p) is not int or p not in (1,2,4,8):raise ValueError('periodic certificate')
+        c=[0]*(p+2)
+        for j,v in ((p+1,1),(p,-a),(1,-1),(0,a)):c[j]=(c[j]+v)%MOD
+        identities.extend(((i,c),(i,[-a*(a-1)%MOD,(a-1)%MOD])))
+    return _check(expressions,identities)

@@ -613,3 +613,7 @@ See [Phase XXXIII qualification](PHASE_XXXIII_QUALIFICATION.md). Extend exact
 monic relation search with minimum-valuation modular elimination and a
 four-method learned portfolio. Independent proof, compiler validation,
 legacy profile compatibility and explicit opt-in generation preserved.
+
+## Phase XXXIV — periodic residual specialization
+
+[Qualification and reproduction](PHASE_XXXIV_QUALIFICATION.md): certified scalar exponential and periodic residual decomposition, compile-time factors, same-algorithm C++ baseline, rejected learned policy promotion and unchanged legacy regressions.

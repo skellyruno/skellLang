@@ -1,0 +1,116 @@
+"""Discover exact periodic residuals and emit scalar-power shortcuts.
+
+For h=(T-aI)x, prove T^p h=h and (a-1)h=0 symbolically, p<=8.
+Then T^n x=a^n*x+floor(n/p)*sum(h_j)+sum(h_j for j<n%p).
+No numerical fitting. Existing proof methods remain available.
+"""
+try:
+    from .linear_orbit import parsed
+    from .finite_difference import MASK
+    from .orbit_certificate import verify_periodic
+except ImportError:
+    from linear_orbit import parsed
+    from finite_difference import MASK
+    from orbit_certificate import verify_periodic
+
+
+class PeriodicOrbit:
+    def __init__(self, expressions, meter=None):
+        self.p=parsed(expressions)
+        self.expressions=tuple(expressions)
+        self.plans=[]
+        self.substitutions=0
+        for i,basis in enumerate(self.p.basis):
+            key=next(iter(basis));a=self.p.maps[i].get(key,0)
+            h=self.p.add(self.p.maps[i],{key:a},-1)
+            if any(v*(a-1)&MASK for v in h.values()):raise ValueError('residual not fixed by scalar')
+            seq=[h]
+            for k in range(1,9):
+                self.substitutions+=1
+                if meter is not None:meter[0]+=1
+                nxt=self.p.substitute(seq[-1])
+                if k in (1,2,4,8) and nxt==h:break
+                seq.append(nxt)
+            else:raise ValueError('no bounded residual period')
+            self.plans.append((a,seq))
+        if not verify_periodic(self.expressions,self.certificate()):raise AssertionError('independent periodic proof rejected')
+
+    def certificate(self):return [[a,len(seq)] for a,seq in self.plans]
+
+    def emit(self,table=False):
+        funcs=[];exports=[];helpers={}
+        def lit(v):
+            v&=MASK
+            return f'pack64(0,{v})' if v<1000000000 else f'pack64(0,add32(mul32({v>>16},65536),{v&65535}))'
+        def poly(p):
+            terms=[]
+            for powers,c in sorted(p.items()):
+                factors=[lit(c)] if c!=1 or not sum(powers) else []
+                for name,k in zip(self.p.names,powers):factors+=['v'+name]*k
+                terms.append('*'.join(factors))
+            return '+'.join(terms) or lit(0)
+        def power(a):
+            if a==1:return lit(1)
+            if a==0:return f'when n == {lit(0)} then {lit(1)} otherwise {lit(0)}'
+            if a==MASK:return f'when and64(n,{lit(1)}) == {lit(0)} then {lit(1)} otherwise {lit(MASK)}'
+            if a not in helpers:
+                tag=len(helpers);helpers[a]=tag;name=f'pow{tag}'
+                if table:
+                    # Constant squaring factors; omit trivial powers. Groups
+                    # of four use select expressions, no dynamic allocation.
+                    factors=[pow(a,1<<i,1<<32) for i in range(32)]
+                    groups=[]
+                    for j in range(0,32,4):
+                        terms=[f'(when and64(n,{lit(1<<i)}) > {lit(0)} then {lit(factors[i])} otherwise {lit(1)})' for i in range(j,j+4) if factors[i]!=1]
+                        if not terms:continue
+                        g=f'group{tag}_{j//4}';groups.append((g,j))
+                        # Split choices into immutable locals to respect node cap.
+                        body=[f'skell let f{i} = {v}' for i,v in enumerate(terms)]
+                        funcs.append('\n'.join([f'skell recipe {g} with n as u64 yields u64']+body+['skell return '+'*'.join(f'f{i}' for i in range(len(terms))),'skell end']))
+                    body=[f'skell var r = {lit(1)}']
+                    for g,j in groups:
+                        # Skip groups above highest set bit.
+                        body += [f'skell if n >= {lit(1<<j)}',f'    skell set r = r*{g}(n)','skell endif']
+                    funcs.append('\n'.join([f'skell recipe {name} with n as u64 yields u64']+body+['skell return r','skell end']))
+                else:
+                    funcs.append(f'''skell recipe {name} with count as u64 yields u64
+skell var n = count
+skell var a = {lit(a)}
+skell var r = {lit(1)}
+skell repeat 32 limit 32
+    skell if n == {lit(0)}
+        skell exit r
+    skell endif
+    skell if and64(n,{lit(1)}) > {lit(0)}
+        skell set r = r*a
+    skell endif
+    skell set n = shr64(n,pack64(0,1))
+    skell set a = a*a
+skell endrepeat
+skell return r
+skell end''')
+            return f'pow{helpers[a]}(n)'
+        args=', '.join('v'+v+' as u64' for v in self.p.names)
+        call=','.join('v'+v for v in self.p.names)
+        for i,(a,seq) in enumerate(self.plans):
+            p=len(seq);name=f'jump{i}';exports.append('reveal '+name)
+            params='count as number, '+', '.join(v+' as number' for v in self.p.names)
+            lines=[f'skell recipe {name} with {params} yields number','skell let n = pack64(0,count)']+[f'skell let v{v} = pack64(0,{v})' for v in self.p.names]
+            lines.append(f'skell var out = ({power(a)})*v{self.p.names[i]}')
+            total={}
+            for h in seq:total=self.p.add(total,h)
+            if total:
+                g=f'sum{i}';funcs.append(f'skell recipe {g} with {args} yields u64\nskell return {poly(total)}\nskell end')
+                lines.append(f'skell set out = out+(n/{lit(p)})*{g}({call})')
+            prefix={}
+            if p>1:lines.append(f'skell let rem = and64(n,{lit(p-1)})')
+            for j,h in enumerate(seq[:-1],1):
+                prefix=self.p.add(prefix,h)
+                if prefix:
+                    g=f'prefix{i}_{j}';funcs.append(f'skell recipe {g} with {args} yields u64\nskell return {poly(prefix)}\nskell end')
+                    lines += [f'skell if rem == {lit(j)}',f'    skell set out = out+{g}({call})','skell endif']
+            funcs.append('\n'.join(lines+['skell return lo32(out)','skell end']))
+        if len(funcs)>32:raise ValueError('recipe budget')
+        source='skelly rune 2\n# Certified periodic residual orbit.\n'+'\n'.join(funcs+exports)+'\nawaken\n'
+        if len(source)>32768:raise ValueError('source budget')
+        return source

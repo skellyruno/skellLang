@@ -126,6 +126,14 @@ jobs:
           python tests/native/test_extended_discovery.py build-frontend/extended-ledger.json
           python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/adic-auto.skell '3*x+2147483648*y*y' 'y+1'
           python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/adic-learned.skell --evidence build-frontend/extended-ledger.json '3*x+2147483648*y*y' 'y+1'
+      - name: Qualify periodic residual specialization and five-method discovery
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/qualify_periodic.py build-frontend/skell
+          python tests/native/qualify_periodic.py build-frontend/skell --table
+          python tests/native/test_genesis_discovery.py build-frontend/genesis-ledger.json
+          python tools/discover_recurrence.py --compiler build-frontend/skell --method periodic --table --output build-frontend/periodic.skell '3*x+2147483648*y*y' 'y+1'
+          python tools/discover_recurrence.py --compiler build-frontend/skell --evidence build-frontend/genesis-ledger.json --table --output build-frontend/genesis.skell '3*x+2147483648*y*y' 'y+1'
       - name: Evolve and resume public synthetic architecture lineage
         if: runner.os == 'Linux'
         run: |
