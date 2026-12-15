@@ -223,3 +223,18 @@ order. Using the Phase XVI Linux compiler artifact, equivalent generated
 source compiled to LLVM and a native shared object; 870 output comparisons
 passed against an independent Python oracle with exact schedule parity on
 binary-fraction inputs. Full updated-source CI remains required.
+
+### Independent real-data audit (NumPy)
+
+The optional `benchmarks/awaken_real_transfer.py` experiment uses the
+bundled scikit-learn 1.8.0 Iris and Wine datasets (UCI measurements), no
+network download, fixed 70/30 stratified splits, train-only scaling, matched
+initialization/minibatches, 24/12 tanh hidden units, 600 steps of batch 32.
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/awaken_real_transfer.py new.csv`.
+All 24 local outcomes are retained in `benchmarks/awaken_real_transfer_phase17.csv`.
+The champion recurrence is independently reimplemented in NumPy, not the
+native C++ runtime. Iris: champion 129/135 loss .190573, best accuracy
+Adam .012 131/135 loss .170295, best loss Adam .003 .107918. Wine:
+champion 159/162 loss .082368, Adam .012 158/162 loss .098251, Adam .003
+loss .078061. Repeated splits overlap and the small sample is insufficient
+for statistical claims. No optimizer promotion; no native speed claim.
