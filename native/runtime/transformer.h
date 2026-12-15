@@ -80,7 +80,7 @@ private:
         }
     }
     static void domain(const Values& v,double bound){
-        for(double x:v)if(!std::isfinite(x)||std::abs(x)>bound)throw std::domain_error("transformer parameter domain");
+        if(!bounded_values(v,bound))throw std::domain_error("transformer parameter domain");
     }
     void validate(const Tokens& input) const{
         if(input.empty()||input.size()>context_)throw std::invalid_argument("transformer context");
@@ -242,7 +242,7 @@ private:
 public:
     TinyTransformer(std::size_t vocab,std::size_t context,std::size_t width,std::size_t heads,std::size_t hidden,
                     std::uint64_t seed=43,AdamKernel adam=adam_reference,bool tensor_backend=false,
-                    std::size_t blocks=1,TensorGraph::LinearOrder order=TensorGraph::LinearOrder::dot):
+                    std::size_t blocks=1,TensorGraph::LinearOrder order=TensorGraph::LinearOrder::packed):
         vocab_(vocab),context_(context),width_(width),heads_(heads),hidden_(hidden),linear_order_(order),adam_(adam),tensor_backend_(tensor_backend){
         if(vocab<2||vocab>(tensor_backend?256u:32u)||!context||context>(tensor_backend?64u:8u)||!width||width>(tensor_backend?128u:16u)||!heads||width%heads||!hidden||hidden>(tensor_backend?256u:32u)||!seed||!adam)
             throw std::invalid_argument("transformer topology budget");

@@ -19,7 +19,10 @@ struct ArithmeticParser {
     const char* source;
     const Token* tokens;
     std::size_t count, pos=0;
-    ExprNode nodes[64]{};
+    // Only published nodes are initialized. Avoid clearing 64 slots per expression.
+    ExprNode nodes[64];
+    ArithmeticParser(const char* s,const Token* t,std::size_t n) noexcept
+        :source(s),tokens(t),count(n){}
     int used=0;
     bool full=false;
 
@@ -30,7 +33,7 @@ struct ArithmeticParser {
     }
     int add(ExprOp op,Token t,const int* args=nullptr,int argc=0) noexcept {
         if(used>=64 || argc<0 || argc>8)return -1;
-        auto& n=nodes[used];n.op=op;n.token=t;n.argc=argc;
+        auto& n=nodes[used];n=ExprNode{op,t,{},argc};
         for(int i=0;i<argc;++i)n.args[i]=args[i];
         return used++;
     }

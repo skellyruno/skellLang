@@ -92,8 +92,13 @@ int main(){
             skell::runtime::WorkerPool pool(4);
             const std::vector<Model::Example> batch(train.begin(),train.begin()+8);
             auto baseline=large,alternate=large;
+            Model reference(10,16,64,8,128,43,adam,true,1,TensorGraph::LinearOrder::dot);
+            double dot_samples[11]{};
             double samples[2][11]{};
             for(unsigned i=0;i<11;++i){
+                const auto dot_start=std::chrono::steady_clock::now();
+                const auto expected=reference.train(batch,.003);
+                dot_samples[i]=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-dot_start).count();
                 double losses[2]{};
                 for(unsigned j=0;j<2;++j){
                     const auto which=(i+j)%2;
@@ -101,8 +106,10 @@ int main(){
                     losses[which]=which?alternate.train_parallel(batch,.003,pool):baseline.train(batch,.003);
                     samples[which][i]=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
                 }
-                if(losses[0]!=losses[1]||!same(baseline.checkpoint(),alternate.checkpoint()))return 10;
+                if(expected!=losses[0]||!same(reference.checkpoint(),baseline.checkpoint())||losses[0]!=losses[1]||!same(baseline.checkpoint(),alternate.checkpoint()))return 10;
             }
+            std::sort(dot_samples+2,dot_samples+11);
+            std::printf("Ordered dot Adam median %.4f ms, wide kernel %s\n",dot_samples[6],skell::schedule::wide_product()?"enabled":"portable");
             for(auto& times:samples)std::sort(times+2,times+11);
             std::printf("Adam batch 8, 35210 parameters, serial median/max %.4f/%.4f ms, four workers %.4f/%.4f ms\n",
                 samples[0][6],samples[0][10],samples[1][6],samples[1][10]);

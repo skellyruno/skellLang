@@ -2,6 +2,9 @@
 // Bounded scientific host runtime. Strict binary64 arithmetic; no global
 // mutable state or external dependency. Not a general-purpose BLAS replacement.
 #include <algorithm>
+#if defined(_M_X64) || defined(__x86_64__)
+#include <emmintrin.h>
+#endif
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -21,11 +24,25 @@ inline double finite(double x){
     if(!std::isfinite(x))throw std::overflow_error("nonfinite mathematical result");
     return x;
 }
+inline bool bounded_values(const Numbers& x,double bound) noexcept{
+    std::size_t i=0;
+#if defined(_M_X64) || defined(__x86_64__)
+    const auto limit=_mm_set1_pd(bound),sign=_mm_set1_pd(-0.);
+    auto ok=_mm_castsi128_pd(_mm_set1_epi32(-1));
+    for(;i+2<=x.size();i+=2){
+        const auto v=_mm_andnot_pd(sign,_mm_loadu_pd(x.data()+i));
+        ok=_mm_and_pd(ok,_mm_cmple_pd(v,limit));
+    }
+    if(_mm_movemask_pd(ok)!=3)return false;
+#endif
+    for(;i<x.size();++i)if(!(std::abs(x[i])<=bound))return false;
+    return true;
+}
 inline void domain(const Numbers& x){
     if(x.size()>max_elements)throw std::length_error("math element budget");
     // Conservative range admits products and sums of a million elements.
     const double bound=std::ldexp(1.,400);
-    for(double v:x)if(!std::isfinite(v)||std::abs(v)>bound)
+    if(!bounded_values(x,bound))
         throw std::domain_error("math input outside finite domain");
 }
 inline double dot(const Numbers& a,const Numbers& b){

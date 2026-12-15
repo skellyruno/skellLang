@@ -3,6 +3,7 @@
 // Each operation records one differentiable node, not every scalar multiply.
 // Bounded eager CPU execution; independent graphs may execute concurrently.
 #include "scientific.h"
+#include "tensor_schedule.h"
 #include <array>
 namespace skell::math {
 class TensorGraph {
@@ -80,7 +81,10 @@ public:
             Numbers packed(y.value.size());
             for(std::size_t j=0;j<sh.cols;++j)for(std::size_t k=0;k<x.shape.cols;++k)
                 packed[k*sh.cols+j]=y.value[j*x.shape.cols+k];
-            matrix_rows(x.value.data(),packed.data(),out.data(),0,sh.rows,x.shape.cols,sh.cols);
+            static const auto wide=skell::schedule::wide_product();
+            if(wide&&sh.cols>=16)
+                wide(x.value.data(),packed.data(),out.data(),{sh.rows,x.shape.cols,sh.cols});
+            else matrix_rows(x.value.data(),packed.data(),out.data(),0,sh.rows,x.shape.cols,sh.cols);
         }
         Node n(sh,Op::linear,std::move(out));n.args={a,b,0};return append(std::move(n));
     }
@@ -178,7 +182,21 @@ public:
             case Op::linear:
                 for(std::size_t t=0;t<rows;++t)for(std::size_t j=0;j<cols;++j){
                     const auto g=n.grad[t*cols+j];
-                    for(std::size_t k=0;k<a.shape.cols;++k){
+                    std::size_t k=0;
+#if defined(_M_X64) || defined(__x86_64__)
+                    // Shared operands must retain the two sequential updates.
+                    if(order_==LinearOrder::packed && &a!=&b){
+                        const auto scale=_mm_set1_pd(g);
+                        for(;k+2<=a.shape.cols;k+=2){
+                            const auto x=t*a.shape.cols+k,y=j*a.shape.cols+k;
+                            const auto dx=_mm_mul_pd(scale,_mm_loadu_pd(b.value.data()+y));
+                            const auto dy=_mm_mul_pd(scale,_mm_loadu_pd(a.value.data()+x));
+                            _mm_storeu_pd(a.grad.data()+x,_mm_add_pd(_mm_loadu_pd(a.grad.data()+x),dx));
+                            _mm_storeu_pd(b.grad.data()+y,_mm_add_pd(_mm_loadu_pd(b.grad.data()+y),dy));
+                        }
+                    }
+#endif
+                    for(;k<a.shape.cols;++k){
                         a.grad[t*a.shape.cols+k]+=g*b.value[j*a.shape.cols+k];
                         b.grad[j*a.shape.cols+k]+=g*a.value[t*a.shape.cols+k];
                     }

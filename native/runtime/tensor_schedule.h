@@ -111,6 +111,14 @@ inline std::vector<Choice> choices(){
 #endif
     return out;
 }
+inline Kernel wide_product(){
+#if SKELL_RESEARCH_AVX2
+    if(__builtin_cpu_supports("avx2"))return tiled;
+#elif defined(SKELL_MS_SIMD) && defined(_M_X64)
+    if(windows_avx2())return windows_tile;
+#endif
+    return nullptr;
+}
 // Bound arbitrary rectangular buffers at the research API boundary.
 inline void checked(Kernel kernel,const Values& a,const Values& b,Values& c,Shape s){
     if(!kernel||!s.rows||!s.inner||!s.cols||s.rows>128||s.inner>128||s.cols>128||
