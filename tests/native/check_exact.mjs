@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
+import {pathToFileURL} from "node:url";
 const compiler=path.resolve(process.argv[2]),tmp=fs.mkdtempSync(path.join(os.tmpdir(),"skell-exact-"));
 const mask=(1n<<64n)-1n,u=x=>BigInt.asUintN(64,x);
 let state=0x123456789abcdef0n;
@@ -42,5 +43,17 @@ try{
   const bad=path.join(tmp,"bad.skell");
   fs.writeFileSync(bad,"skelly rune 2\nskell recipe bad with a as u64 yields u64\nskell return a+1\nskell end\nreveal bad\nawaken\n");
   compile(bad,"mixed.wasm",[],false);
-  console.log("PASS: 100000 exact u64 comparisons, native BigInt boundary, shifts, rotations, recurrence, invalid domains and target rejection");
+  // The old WGSL emitter may not reinterpret new word ops as u32.
+  fs.writeFileSync(bad,"skelly rune 2\nskell recipe wide with x as number yields number\nskell return hi32(pack64(x,0)*pack64(0,2))\nskell end\nreveal wide\nawaken\n");
+  const batch=path.join(tmp,"wide.mjs");
+  const built=spawnSync(compiler,["compile",bad,batch],{encoding:"utf8",timeout:15000});
+  assert.equal(built.status,0,built.stderr);
+  assert(!fs.readFileSync(batch,"utf8").includes("shaders.set('wide',"));
+  const {mapNumbers}=await import(pathToFileURL(batch));
+  const data=Float64Array.from({length:65536},(_,i)=>i);
+  const result=await mapNumbers("wide",data);
+  assert.equal(result.backend,"wasm");
+  result.values.forEach((v,i)=>assert.equal(v,2*i));
+  await assert.rejects(()=>mapNumbers("wide",data,"gpu"),RangeError);
+  console.log("PASS: 100000 exact u64 cases, BigInt boundary, shifts, rotations, recurrence, invalid domains and target rejection");
 }finally{fs.rmSync(tmp,{recursive:true,force:true});}

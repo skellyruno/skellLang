@@ -5,7 +5,7 @@ namespace skell {
 // A bounded unsigned subset is exact in both WGSL u32 and Rune binary64.
 // Require a proof for every intermediate. Never silently narrow general f64.
 inline std::string batch_shader(const Function& f){
-    if(!f.locals.empty())return {};
+    if(!f.locals.empty()||has_exact_words(f))return {};
     const auto& e=f.returns;
     struct Term {std::string text;std::uint64_t bound;};
     std::vector<Term> terms;

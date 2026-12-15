@@ -113,7 +113,7 @@ void inspect(const skell::Module& m){
             std::cout<<'"'<<name<<'"';
         }
         const skell::RangeProof proof(f);
-        bool supported=true;
+        bool supported=!skell::has_exact_words(f,skell::Kind::u128)&&f.returns.nodes.back().op!=skell::ExprOp::foreign;
         for(const auto& l:f.locals){
             const auto op=l.expr.nodes.back().op;
             if(op==skell::ExprOp::heap_text_alloc||
