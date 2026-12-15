@@ -143,7 +143,7 @@ public:
                 switch(s.op){
                 case Code::literal:break;
                 case Code::add:g[s.a]=_mm_add_pd(g[s.a],g[at]);g[s.b]=_mm_add_pd(g[s.b],g[at]);break;
-                case Code::sub:g[s.a]=_mm_sub_pd(g[s.a],g[at]);g[s.b]=_mm_sub_pd(g[s.b],g[at]);break;
+                case Code::sub:g[s.a]=_mm_add_pd(g[s.a],g[at]);g[s.b]=_mm_sub_pd(g[s.b],g[at]);break;
                 case Code::mul:g[s.a]=_mm_add_pd(g[s.a],_mm_mul_pd(g[at],v[s.b]));g[s.b]=_mm_add_pd(g[s.b],_mm_mul_pd(g[at],v[s.a]));break;
                 }
             }
