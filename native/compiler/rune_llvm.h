@@ -531,10 +531,35 @@ struct LLVMFunction {
                         const auto id=std::to_string(loop.target);
                         const auto before=instruction("load "+ty+", ptr %slot"+id);
                         const auto amount=symbolic(loop.delta);
-                        const auto count_word=loop.delta.kind==Kind::u128?instruction("zext i64 "+trips+" to i128"):trips;
-                        const auto delta=instruction("mul "+ty+" "+amount+", "+count_word);
-                        const auto after=instruction("add "+ty+" "+before+", "+delta);
-                        line("store "+ty+" "+after+", ptr %slot"+id);
+                        if(loop.additive){
+                            const auto count_word=loop.delta.kind==Kind::u128?instruction("zext i64 "+trips+" to i128"):trips;
+                            const auto delta=instruction("mul "+ty+" "+amount+", "+count_word);
+                            const auto after=instruction("add "+ty+" "+before+", "+delta);
+                            line("store "+ty+" "+after+", ptr %slot"+id);
+                        }else{
+                            const auto multiplier=symbolic(loop.multiplier);
+                            const auto pre=block,head=label(),body=label(),end=label();
+                            const auto fresh=[&](){return "%v"+std::to_string(next++);};
+                            const auto na=fresh(),nb=fresh(),ns=fresh(),nn=fresh();
+                            line("br label %"+head);enter(head);
+                            const auto phi=[&](const std::string& t,const std::string& init,const std::string& back){
+                                return instruction("phi "+t+" [ "+init+", %"+pre+" ], [ "+back+", %"+body+" ]");
+                            };
+                            const auto a=phi(ty,multiplier,na),b=phi(ty,amount,nb),state=phi(ty,before,ns),n=phi("i64",trips,nn);
+                            const auto done=instruction("icmp eq i64 "+n+", 0");
+                            line("br i1 "+done+", label %"+end+", label %"+body);enter(body);
+                            const auto bit=instruction("and i64 "+n+", 1");
+                            const auto odd=instruction("icmp ne i64 "+bit+", 0");
+                            const auto mul=instruction("mul "+ty+" "+a+", "+state);
+                            const auto updated=instruction("add "+ty+" "+mul+", "+b);
+                            line(ns+" = select i1 "+odd+", "+ty+" "+updated+", "+ty+" "+state);
+                            const auto ab=instruction("mul "+ty+" "+a+", "+b);
+                            line(nb+" = add "+ty+" "+ab+", "+b);
+                            line(na+" = mul "+ty+" "+a+", "+a);
+                            line(nn+" = lshr i64 "+n+", 1");
+                            line("br label %"+head);enter(end);
+                            line("store "+ty+" "+state+", ptr %slot"+id);
+                        }
                         locals.resize(locals.size()+3);pc+=2;continue;
                     }
                 }

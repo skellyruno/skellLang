@@ -49,3 +49,7 @@ differentiation and separately proven strict floating-point transforms.
 ## Isolated local evidence
 
 With a minimal typed-AST adapter and checksum-matched BigUInt/symbolic headers, GCC -O2 -Wall -Wextra -Werror and Clang ASan/UBSan each passed 100,000 full-range input sets per integer width. Cancellation 13→1 expression nodes, common factoring 11→7, coefficient folding 17→3 (u64) and 29→3 (u128). These are planner-level structural reductions, not execution timings. The actual parser/emitter module smoke and full backend differential tests require exact-head CI.
+
+## Phase VIII: proof-checked candidate search and affine recurrences
+
+Search up to four variable orders (frequency, ascending slot, descending slot, degree frequency), reconstruct the normalized polynomial of each candidate, and select by tree size then multiplication count. The additional search is bounded per candidate. For a single state update P(s)=A*s+B, split the canonical polynomial into invariant A and B. A=1 remains direct addition; otherwise compose (A,B) with itself to obtain (A*A,A*B+B), consume one bit of the count at a time and apply selected powers to state. This is O(log n) even in modular rings with noninvertible A, preserves wrapping, and retains the checked count. Nonadditive loops with static cap below 32 stay ordinary. Multiple state updates, arbitrary nonlinear recurrences, secret-safe execution and general equation solving remain outside this pass. X-Ray reports symbolic_affine_loops and symbolic_verified_candidates. No runtime measurements claimed until executed.

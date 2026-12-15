@@ -18,6 +18,16 @@ skell repeat n limit 4096
 skell endrepeat
 skell return hi64(state)
 skell end
+skell recipe wideaffine with x as u64, a as u64, b as u64, n as number yields u64
+skell var state = pack128(x,x)
+skell let mul = pack128(pack64(0,0),a)
+skell let inc = pack128(b,b)
+skell repeat n limit 4096
+    skell set state = state*mul+inc
+skell endrepeat
+skell return hi64(state)
+skell end
+reveal wideaffine
 reveal cancelwide
 reveal wrapped
 reveal wideprogress

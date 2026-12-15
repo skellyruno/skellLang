@@ -307,7 +307,8 @@ jobs:
         with:
           python-version: '3.13'
       - name: Install pinned optional provider
-        run: python -m pip install --only-binary=:all: pqcrypto==1.0.0
+        run: |
+          python -m pip install --only-binary=:all: pqcrypto==1.0.0
       - name: Require provider and run ML-KEM qualification
         run: |
           python -c "from pqcrypto.kem import ml_kem_768; assert ml_kem_768.PUBLIC_KEY_SIZE == 1184 and ml_kem_768.SECRET_KEY_SIZE == 2400 and ml_kem_768.CIPHERTEXT_SIZE == 1088"

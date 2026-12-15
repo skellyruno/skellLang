@@ -29,6 +29,20 @@ skell repeat n limit 64
 skell endrepeat
 skell return state
 skell end
+skell recipe affine with x as u64, a as u64, b as u64, n as number yields u64
+skell var state = x
+skell repeat n limit 4096
+    skell set state = state*a+b
+skell endrepeat
+skell return state
+skell end
+skell recipe nonlinear with x as u64, n as number yields u64
+skell var state = x
+skell repeat n limit 64
+    skell set state = state*state
+skell endrepeat
+skell return state
+skell end
 skell recipe largeconst yields u64
 skell return -pack64(0,1)
 skell end
@@ -39,5 +53,7 @@ reveal recurrence
 reveal zeroeffect
 reveal checkedpack
 reveal nonadditive
+reveal affine
+reveal nonlinear
 reveal largeconst
 awaken

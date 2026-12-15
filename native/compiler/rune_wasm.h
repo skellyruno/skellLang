@@ -607,9 +607,16 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
         bool scratch=uses_heap(f)||has_lookup(f.returns),fold=has_fold(f.returns);
         for(const auto& l:f.locals){if(has_lookup(l.expr))scratch=true;if(has_fold(l.expr))fold=true;}
         const unsigned scratch_count=fold?8u:scratch?1u:0u;
-        uleb(body,f.locals.size()+(scratch_count?1u:0u));
+        bool affine=false;
+        if(optimize)for(std::size_t i=0;i<f.locals.size();++i){
+            const auto loop=symbolic_loop(f,i);
+            if(loop.delta&&!loop.additive)affine=true;
+        }
+        const auto word_scratch=f.inputs.size()+f.locals.size()+scratch_count;
+        uleb(body,f.locals.size()+(scratch_count?1u:0u)+(affine?1u:0u));
         for(const auto& l:f.locals){byte(body,1);byte(body,type(l.symbol.type));}
         if(scratch_count){uleb(body,scratch_count);byte(body,0x7c);}
+        if(affine){uleb(body,3);byte(body,0x7e);}
         const RangeProof proof(f,optimize);
         // Only exported functions can receive unchecked values from the host.
         if(!optimize||std::find(roots.begin(),roots.end(),fi)!=roots.end()){
@@ -640,9 +647,26 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
                 if(optimize){
                     const auto loop=symbolic_loop(f,i);
                     if(loop.delta){
-                        get(body,loop.target);emit_symbolic(body,loop.delta);
-                        get(body,slot);byte(body,0xb1); // i64.trunc_f64_u, checked count
-                        append(body,Bytes{0x7e,0x7c,0x21});uleb(body,loop.target);
+                        if(loop.additive){
+                            get(body,loop.target);emit_symbolic(body,loop.delta);
+                            get(body,slot);byte(body,0xb1); // checked count
+                            append(body,Bytes{0x7e,0x7c,0x21});uleb(body,loop.target);
+                        }else{
+                            const auto a=word_scratch,b=a+1,n=a+2;
+                            const auto set=[&](std::size_t local){byte(body,0x21);uleb(body,local);};
+                            emit_symbolic(body,loop.multiplier);set(a);
+                            emit_symbolic(body,loop.delta);set(b);
+                            get(body,slot);byte(body,0xb1);set(n);
+                            append(body,Bytes{0x02,0x40,0x03,0x40}); // block, loop
+                            get(body,n);append(body,Bytes{0x50,0x0d,1}); // zero => exit
+                            get(body,n);append(body,Bytes{0x42,1,0x83,0x50,0x45,0x04,0x40});
+                            get(body,a);get(body,loop.target);byte(body,0x7e);
+                            get(body,b);byte(body,0x7c);set(loop.target);byte(body,0x0b);
+                            get(body,a);get(body,b);byte(body,0x7e);get(body,b);byte(body,0x7c);set(b);
+                            get(body,a);get(body,a);byte(body,0x7e);set(a);
+                            get(body,n);append(body,Bytes{0x42,1,0x88});set(n);
+                            append(body,Bytes{0x0c,0,0x0b,0x0b});
+                        }
                         i+=2;continue;
                     }
                 }

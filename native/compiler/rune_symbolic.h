@@ -20,7 +20,7 @@ struct SymbolicNode {
 struct SymbolicPlan {
     Kind kind=Kind::invalid;
     std::vector<SymbolicNode> nodes;
-    std::size_t original=0;
+    std::size_t original=0, candidates=0;
     explicit operator bool() const noexcept{return !nodes.empty();}
 };
 struct PolynomialRing {
@@ -122,7 +122,7 @@ inline std::size_t symbolic_node(SymbolicPlan& plan,SymbolicNode n){
 // Deterministic multivariate Horner factorization. Pick the variable
 // occurring in the most terms, then factor one power. The cap bounds both
 // search and resulting code. No promise of globally minimal arithmetic.
-inline std::size_t factor(PolynomialRing& ring,const Polynomial& p,SymbolicPlan& plan){
+inline std::size_t factor(PolynomialRing& ring,const Polynomial& p,SymbolicPlan& plan,unsigned strategy=0){
     ring.tick();
     if(p.empty())return symbolic_node(plan,{SymbolicOp::literal,0,0,"0"});
     std::map<std::size_t,std::size_t> counts;
@@ -133,6 +133,14 @@ inline std::size_t factor(PolynomialRing& ring,const Polynomial& p,SymbolicPlan&
     if(counts.empty())return symbolic_node(plan,{SymbolicOp::literal,0,0,p.begin()->second.decimal()});
     std::size_t variable=counts.begin()->first,best=0;
     for(const auto& x:counts)if(x.second>best){variable=x.first;best=x.second;}
+    if(strategy==1)variable=counts.begin()->first;
+    if(strategy==2)variable=counts.rbegin()->first;
+    if(strategy==3){
+        std::map<std::size_t,std::size_t> powers;
+        for(const auto& t:p)for(auto v:t.first)++powers[v];
+        best=0;
+        for(const auto& x:powers)if(x.second>best){variable=x.first;best=x.second;}
+    }
     Polynomial with,without;
     for(const auto& t:p){
         auto key=t.first;
@@ -143,14 +151,51 @@ inline std::size_t factor(PolynomialRing& ring,const Polynomial& p,SymbolicPlan&
     const auto slot=symbolic_node(plan,{SymbolicOp::slot,variable,0,{}});
     std::size_t value=slot;
     if(!(with.size()==1&&with.begin()->first.empty()&&with.begin()->second==Coefficient("1"))){
-        const auto rhs=factor(ring,with,plan);
+        const auto rhs=factor(ring,with,plan,strategy);
         value=symbolic_node(plan,{SymbolicOp::mul,slot,rhs,{}});
     }
     if(!without.empty()){
-        const auto rhs=factor(ring,without,plan);
+        const auto rhs=factor(ring,without,plan,strategy);
         value=symbolic_node(plan,{SymbolicOp::add,value,rhs,{}});
     }
     return value;
+}
+// Validate each synthesized circuit by independently reconstructing its
+// polynomial. Candidate cost is structural, not a fabricated timing.
+inline bool verify_symbolic(const SymbolicPlan& plan,const Polynomial& expected){
+    PolynomialRing ring(plan.kind);
+    std::vector<Polynomial> values;
+    for(const auto& n:plan.nodes){
+        Polynomial p;
+        switch(n.op){
+        case SymbolicOp::literal:ring.insert(p,{},Coefficient(n.literal));break;
+        case SymbolicOp::slot:ring.insert(p,{n.a},Coefficient("1"));break;
+        case SymbolicOp::add:p=ring.sum(values.at(n.a),values.at(n.b));break;
+        case SymbolicOp::mul:p=ring.multiply(values.at(n.a),values.at(n.b));break;
+        }
+        values.push_back(std::move(p));
+    }
+    return !values.empty()&&values.back()==expected;
+}
+inline SymbolicPlan search_symbolic(Kind kind,const Polynomial& p,std::size_t original){
+    SymbolicPlan best;std::size_t examined=0;
+    const auto cost=[](const SymbolicPlan& plan){
+        std::size_t mul=0;
+        for(const auto& n:plan.nodes)if(n.op==SymbolicOp::mul)++mul;
+        return std::make_pair(plan.nodes.size(),mul);
+    };
+    const unsigned strategies=p.size()>1?4u:1u;
+    for(unsigned i=0;i<strategies;++i){
+        try{
+            PolynomialRing ring(kind);
+            SymbolicPlan candidate;candidate.kind=kind;candidate.original=original;
+            (void)factor(ring,p,candidate,i);
+            if(!verify_symbolic(candidate,p))continue;
+            ++examined;
+            if(!best||cost(candidate)<cost(best))best=std::move(candidate);
+        }catch(const SymbolicBudget&){}
+    }
+    best.candidates=examined;return best;
 }
 inline SymbolicPlan symbolic_plan(const Function& f,const Expression& e,int root){
     const auto kind=e.types.kinds[root];
@@ -158,17 +203,18 @@ inline SymbolicPlan symbolic_plan(const Function& f,const Expression& e,int root
     try{
         PolynomialRing ring(kind);SymbolicPlan plan;plan.kind=kind;
         const auto p=polynomial(ring,f,e,root,kind,plan.original);
-        (void)factor(ring,p,plan);
-        if(plan.nodes.size()>=plan.original)return {};
-        return plan;
+        auto best=search_symbolic(kind,p,plan.original);
+        if(!best||best.nodes.size()>=best.original)return {};
+        return best;
     }catch(const SymbolicBudget&){return {};}
 }
-// One assignment inside a repeat. Prove P(state,...)-state contains no
-// state variable. Other operands are invariant because no other writes,
-// calls, traps or memory effects exist in the loop body.
+// One assignment inside a repeat. Prove P(state,...)=A*state+B, with
+// invariant A and B and no effects/traps. Composition works in any
+// modular integer ring, including even multipliers (no inverse needed).
 struct SymbolicLoop {
     std::size_t target=0;
-    SymbolicPlan delta;
+    SymbolicPlan delta,multiplier;
+    bool additive=false;
 };
 inline SymbolicLoop symbolic_loop(const Function& f,std::size_t pc){
     if(pc+2>=f.locals.size()||f.locals[pc].flow!=Flow::repeat)return {};
@@ -179,23 +225,40 @@ inline SymbolicLoop symbolic_loop(const Function& f,std::size_t pc){
     try{
         PolynomialRing ring(kind);SymbolicLoop loop;loop.target=change.operand;loop.delta.kind=kind;
         auto p=polynomial(ring,f,change.expr,static_cast<int>(change.expr.nodes.size()-1),kind,loop.delta.original);
-        ring.insert(p,Monomial{loop.target},ring.neg(Coefficient("1")));
-        for(const auto& t:p)if(std::binary_search(t.first.begin(),t.first.end(),loop.target))return {};
-        (void)factor(ring,p,loop.delta);
+        Polynomial a,b;
+        for(const auto& t:p){
+            auto key=t.first;
+            const auto it=std::lower_bound(key.begin(),key.end(),loop.target);
+            if(it==key.end()||*it!=loop.target){b.emplace(key,t.second);continue;}
+            key.erase(it);
+            if(std::binary_search(key.begin(),key.end(),loop.target))return {};
+            a.emplace(std::move(key),t.second);
+        }
+        loop.additive=a.size()==1&&a.begin()->first.empty()&&a.begin()->second==Coefficient("1");
+        // Small nonadditive loops can be faster as ordinary iteration.
+        if(!loop.additive&&f.locals[pc].operand<32)return {};
+        const auto original=loop.delta.original;
+        loop.delta=search_symbolic(kind,b,original);
+        if(!loop.delta)return {};
+        if(!loop.additive){
+            loop.multiplier=search_symbolic(kind,a,original);
+            if(!loop.multiplier)return {};
+        }
         return loop;
     }catch(const SymbolicBudget&){return {};}
 }
-struct SymbolicReport {std::size_t expressions=0,nodes_removed=0,loops=0;};
+struct SymbolicReport {std::size_t expressions=0,nodes_removed=0,loops=0,affine=0,candidates=0;};
 inline SymbolicReport symbolic_report(const Function& f){
     SymbolicReport report;
     const auto visit=[&](const auto& self,const Expression& e,int root)->void{
         const auto plan=symbolic_plan(f,e,root);
-        if(plan){++report.expressions;report.nodes_removed+=plan.original-plan.nodes.size();return;}
+        if(plan){++report.expressions;report.nodes_removed+=plan.original-plan.nodes.size();report.candidates+=plan.candidates;return;}
         const auto& n=e.nodes[root];
         for(int j=0;j<n.argc;++j)self(self,e,n.args[j]);
     };
     for(std::size_t i=0;i<f.locals.size();++i){
-        if(symbolic_loop(f,i).delta)++report.loops;
+        const auto loop=symbolic_loop(f,i);
+        if(loop.delta){++report.loops;if(!loop.additive)++report.affine;report.candidates+=loop.delta.candidates+loop.multiplier.candidates;}
         const auto& e=f.locals[i].expr;visit(visit,e,static_cast<int>(e.nodes.size()-1));
     }
     visit(visit,f.returns,static_cast<int>(f.returns.nodes.size()-1));
