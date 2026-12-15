@@ -1,5 +1,9 @@
 # SkellLang handoff — 2026-12-14 🩻
 
+## Phase XI — tensor reverse graph and product discovery
+
+Base 576124e passed [9/9 CI](https://github.com/skellyruno/skellLang/actions/runs/49452398297): 722-parameter transformer, 900 Adam steps, loss 2.605046355→0.000273325, held-out 32/32, gradient error 7.72e-11, Linux compiled .skell Adam update test passed. Learned policy 8772 train/2964 holdout candidates, 4252→4246 nodes, 3 wins, 10000 WASM comparisons. New TensorGraph implements shape-checked matrix operations, gather, RMSNorm, causal attention, bias, masked loss and analytic reverse rules at tensor granularity with bounded work/storage. Optional TinyTransformer backend reuses weights, checkpoint and Adam; scalar default preserved. Tensor mode admits larger bounded dimensions, test trains width64/8 heads/hidden128 and checks 16-token inference. Scalar/tensor logits, gradients, training trajectory, independent finite differences, same-process timings and aliasing tests. Awaken additionally searches disjoint-variable polynomial products using a unit pivot and exact reconstruction. No GPU, distributed training, full source-level tensor API, learned hardware latency or AGI claim. Exact-head CI pending; main unchanged.
+
 ## Phase X — transformer and learned compiler search
 
 Native TinyTransformer implements trainable token/position embeddings, RMSNorm, causal multihead attention, residual tanh MLP and language head with a bounded scalar reverse-mode tape, masked stable cross-entropy, Adam and in-memory resumable optimizer state. CI uses disjoint token-pair contextual retrieval, 36 finite-difference checks across parameter groups, causal masking, checkpoint continuation and bad-input rejection. Linux links a compiled SkellLang Adam kernel and exports a synthetic checkpoint. All graph construction and differentiation remain C++ host code. No large model, AGI, or GPU claim. Exact-head qualification pending.

@@ -13,6 +13,7 @@ try{
  const proof=name=>report.find(r=>r.signature.startsWith(name+" ")).proof;
  assert(proof("cancellation").symbolic_nodes_removed>=8);
  assert(proof("factorized").symbolic_nodes_removed>0);
+ assert(proof("separable").symbolic_nodes_removed>=8);
  assert.equal(proof("recurrence").symbolic_loops,1);
  assert.equal(proof("nonadditive").symbolic_affine_loops,1);
  assert.equal(proof("affine").symbolic_affine_loops,1);
@@ -33,6 +34,7 @@ try{
    for(const f of modes){
      assert.equal(f.cancellation(a,b,c),0n);
      assert.equal(u(f.factorized(a,b,c,d)),u(a*(b+c+d)));
+     assert.equal(u(f.separable(a,b,c,d)),u((a+b)*(c+d)));
      assert.equal(u(f.coefficient(a)),u(7n*a));
      assert.equal(u(f.recurrence(a,b,c,d,n)),u(a+BigInt(n)*b*(c+d)));
      let v=a;for(let j=0;j<8;j++)v=u(v*b);

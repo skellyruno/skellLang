@@ -43,6 +43,9 @@ skell repeat n limit 64
 skell endrepeat
 skell return state
 skell end
+skell recipe separable with a as u64, b as u64, c as u64, d as u64 yields u64
+skell return a*c+a*d+b*c+b*d
+skell end
 skell recipe largeconst yields u64
 skell return -pack64(0,1)
 skell end
@@ -55,5 +58,6 @@ reveal checkedpack
 reveal nonadditive
 reveal affine
 reveal nonlinear
+reveal separable
 reveal largeconst
 awaken

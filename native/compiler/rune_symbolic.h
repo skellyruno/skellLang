@@ -223,6 +223,45 @@ inline SymbolicPlan ordered_candidate(Kind kind,const Polynomial& p,std::size_t 
     }catch(const SymbolicBudget&){}
     return {};
 }
+// Discover a Cartesian product of two polynomials over disjoint sets
+// of variables. A unit coefficient gives an exact pivot in the modular
+// ring; never divide by an arbitrary nonunit. Full reconstruction is
+// required, including every cross term and its coefficient.
+inline std::vector<SymbolicPlan> separable_candidates(Kind kind,const Polynomial& p,std::size_t original){
+    std::vector<SymbolicPlan> out;
+    Monomial vars;
+    for(const auto& t:p)for(auto v:t.first)vars.push_back(v);
+    std::sort(vars.begin(),vars.end());vars.erase(std::unique(vars.begin(),vars.end()),vars.end());
+    if(vars.size()<2||vars.size()>4||p.size()<4)return out;
+    for(unsigned mask=1;mask<(1u<<vars.size())-1;++mask){
+        if(!(mask&1u))continue; // complementary partition is redundant
+        try{
+            using Pair=std::pair<Monomial,Monomial>;
+            std::map<Pair,Coefficient> grid;std::set<Monomial> left,right;
+            std::optional<Pair> pivot;
+            for(const auto& t:p){
+                Pair pair;
+                for(auto v:t.first){
+                    const auto at=static_cast<unsigned>(std::lower_bound(vars.begin(),vars.end(),v)-vars.begin());
+                    ((mask&(1u<<at))?pair.first:pair.second).push_back(v);
+                }
+                grid.emplace(pair,t.second);left.insert(pair.first);right.insert(pair.second);
+                if(t.second==Coefficient("1"))pivot=pair;
+            }
+            if(!pivot||left.size()<2||right.size()<2||left.size()*right.size()!=p.size())continue;
+            Polynomial a,b;
+            for(const auto& x:left)a.emplace(x,grid.at({x,pivot->second}));
+            for(const auto& y:right)b.emplace(y,grid.at({pivot->first,y}));
+            PolynomialRing ring(kind);
+            if(ring.multiply(a,b)!=p)continue;
+            SymbolicPlan candidate;candidate.kind=kind;candidate.original=original;
+            const auto x=factor(ring,a,candidate),y=factor(ring,b,candidate);
+            (void)symbolic_node(candidate,{SymbolicOp::mul,x,y,{}});
+            if(verify_symbolic(candidate,p))out.push_back(std::move(candidate));
+        }catch(const SymbolicBudget&){}
+    }
+    return out;
+}
 inline SymbolicPlan search_symbolic(Kind kind,const Polynomial& p,std::size_t original,const AwakenProfile* profile=nullptr){
     SymbolicPlan best;std::size_t examined=0;
     const unsigned strategies=p.size()>1?4u:1u;
@@ -235,6 +274,9 @@ inline SymbolicPlan search_symbolic(Kind kind,const Polynomial& p,std::size_t or
             ++examined;
             if(!best||symbolic_cost(candidate)<symbolic_cost(best))best=std::move(candidate);
         }catch(const SymbolicBudget&){}
+    }
+    for(auto& candidate:separable_candidates(kind,p,original)){
+        ++examined;if(!best||symbolic_cost(candidate)<symbolic_cost(best))best=std::move(candidate);
     }
     if(profile){
         auto orders=factor_orders(p);

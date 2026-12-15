@@ -7,6 +7,7 @@
 #include <limits>
 #include <stdexcept>
 #include <vector>
+#include "tensor_graph.h"
 namespace skell::math {
 class TransformerTape {
 public:
@@ -61,6 +62,8 @@ private:
     TransformerTape tape_;
     std::vector<Id> leaves_;
     AdamKernel adam_;
+    bool tensor_backend_;
+    std::size_t graph_nodes_=0,graph_cells_=0;
     static double adam_reference(double weight,double m,double v,double p,double q,double rate){
         return weight-rate*(m/(1.-p))/(std::sqrt(v/(1.-q))+1e-8);
     }
@@ -145,6 +148,7 @@ private:
     }
     std::size_t validate_batch(const std::vector<Example>& batch) const{
         if(batch.empty()||batch.size()>32)throw std::invalid_argument("transformer batch");
+        if(tensor_backend_&&weights_.size()>4194304/batch.size())throw std::length_error("transformer batch parameter budget");
         std::size_t count=0;
         for(const auto& ex:batch){
             validate(ex.input);
@@ -154,7 +158,55 @@ private:
         if(!count)throw std::invalid_argument("empty transformer loss");
         return count;
     }
+    using Graph=TensorGraph;
+    using GraphParameters=std::vector<std::pair<Graph::Id,std::size_t>>;
+    Graph::Id graph_forward(Graph& g,const Tokens& input,GraphParameters& parameters){
+        validate(input);
+        const auto parameter=[&](std::size_t at,std::size_t rows,std::size_t cols){
+            const auto id=g.input({rows,cols},Values(weights_.data()+at,weights_.data()+at+rows*cols));
+            parameters.emplace_back(id,at);return id;
+        };
+        Tokens positions(input.size());for(std::size_t i=0;i<positions.size();++i)positions[i]=i;
+        const auto embeddings=parameter(embedding_,vocab_,width_);
+        const auto position=parameter(position_,context_,width_);
+        const auto token_rows=g.gather(embeddings,input),position_rows=g.gather(position,positions);
+        const auto x=g.add(token_rows,position_rows);
+        const auto normal=g.rms(x,parameter(norm1_,1,width_));
+        const auto query=g.linear(normal,parameter(q_,width_,width_));
+        const auto key=g.linear(normal,parameter(k_,width_,width_));
+        const auto val=g.linear(normal,parameter(v_,width_,width_));
+        const auto attended=g.attention(query,key,val,heads_);
+        const auto projected=g.linear(attended,parameter(o_,width_,width_));
+        const auto residual=g.add(projected,x);
+        const auto normal2=g.rms(residual,parameter(norm2_,1,width_));
+        const auto middle=g.tanh(g.linear(normal2,parameter(up_,hidden_,width_)));
+        const auto down=g.linear(middle,parameter(down_,width_,hidden_));
+        const auto final=g.add(down,residual);
+        const auto logits=g.linear(final,parameter(head_,vocab_,width_));
+        return g.bias(logits,parameter(bias_,1,vocab_));
+    }
+    double graph_objective(const std::vector<Example>& batch,bool differentiate){
+        const auto count=validate_batch(batch);
+        if(differentiate)std::fill(gradient_.begin(),gradient_.end(),0.);
+        double total=0.;
+        for(const auto& ex:batch){
+            Graph g;GraphParameters parameters;
+            const auto logits=graph_forward(g,ex.input,parameters);
+            const auto loss=g.loss(logits,ex.target);total+=g.value(loss)[0];
+            if(differentiate){
+                g.backward(loss);
+                for(const auto& p:parameters){
+                    const auto& grad=g.gradient(p.first);
+                    for(std::size_t i=0;i<grad.size();++i)gradient_[p.second+i]+=grad[i];
+                }
+            }
+            graph_nodes_=g.node_count();graph_cells_=g.reserved_cells();
+        }
+        if(differentiate){for(double& g:gradient_)g/=static_cast<double>(count);domain(gradient_,1e12);}
+        return finite(total/static_cast<double>(count));
+    }
     double objective(const std::vector<Example>& batch,bool differentiate){
+        if(tensor_backend_)return graph_objective(batch,differentiate);
         const auto count=validate_batch(batch);
         if(differentiate)std::fill(gradient_.begin(),gradient_.end(),0.);
         double total=0.;
@@ -181,9 +233,9 @@ private:
     }
 public:
     TinyTransformer(std::size_t vocab,std::size_t context,std::size_t width,std::size_t heads,std::size_t hidden,
-                    std::uint64_t seed=43,AdamKernel adam=adam_reference):
-        vocab_(vocab),context_(context),width_(width),heads_(heads),hidden_(hidden),adam_(adam){
-        if(vocab<2||vocab>32||!context||context>8||!width||width>16||!heads||width%heads||!hidden||hidden>32||!seed||!adam)
+                    std::uint64_t seed=43,AdamKernel adam=adam_reference,bool tensor_backend=false):
+        vocab_(vocab),context_(context),width_(width),heads_(heads),hidden_(hidden),adam_(adam),tensor_backend_(tensor_backend){
+        if(vocab<2||vocab>(tensor_backend?256u:32u)||!context||context>(tensor_backend?64u:8u)||!width||width>(tensor_backend?128u:16u)||!heads||width%heads||!hidden||hidden>(tensor_backend?256u:32u)||!seed||!adam)
             throw std::invalid_argument("transformer topology budget");
         embedding_=allocate(vocab*width);position_=allocate(context*width);norm1_=allocate(width);
         q_=allocate(width*width);k_=allocate(width*width);v_=allocate(width*width);o_=allocate(width*width);
@@ -201,6 +253,9 @@ public:
     const Values& parameters() const noexcept{return weights_;}
     const Values& gradient() const noexcept{return gradient_;}
     std::uint64_t steps() const noexcept{return steps_;}
+    std::size_t graph_nodes() const noexcept{return graph_nodes_;}
+    std::size_t graph_cells() const noexcept{return graph_cells_;}
+    void use_tensor_backend(){tensor_backend_=true;}
     std::vector<std::size_t> parameter_groups() const{return {embedding_,position_,norm1_,q_,k_,v_,o_,norm2_,up_,down_,head_,bias_};}
     Checkpoint checkpoint() const{return {weights_,first_,second_,beta1_,beta2_,steps_};}
     void restore(const Checkpoint& cp){
@@ -217,6 +272,7 @@ public:
     double differentiate(const std::vector<Example>& batch){return objective(batch,true);}
     Values logits(const Tokens& input,std::size_t position){
         if(position>=input.size())throw std::invalid_argument("transformer output position");
+        if(tensor_backend_){Graph g;GraphParameters parameters;const auto output=graph_forward(g,input,parameters);const auto& values=g.value(output);return Values(values.data()+position*vocab_,values.data()+(position+1)*vocab_);}
         const auto result=forward(input);Values out;
         for(auto id:result[position])out.push_back(tape_.value(id));
         return out;

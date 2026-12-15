@@ -88,3 +88,7 @@ Two sequential exact integer assignments can be collapsed when one advances an i
 ## Learned search profile
 
 SkellAwakenLearn fits ridge regression to actual verified candidate expression-node costs (384 training and 128 disjoint holdout polynomials). The ordinary four strategies always run; an explicitly supplied profile ranks up to 24 permutations and proposes at most two additional candidates. Exact reconstruction and smaller structural cost gate selection. Use skell compile SOURCE OUTPUT.wasm --awaken-profile MODEL or inspect SOURCE --awaken-profile MODEL. Immutable bounded profile, not executable code; native incremental cache bypassed for profiled functions. No latency or general algorithm invention claim. Test held-out error, proof validity, structural non-regression and WASM differential output.
+
+## Separable product synthesis
+
+Enumerate disjoint variable partitions (up to four variables). Split canonical monomials into a rectangular coefficient grid. With a unit pivot, reconstruct left/right factors from the corresponding row/column; require their product to match the original polynomial exactly modulo the integer width. Each emitted candidate must pass the independent plan verifier and improve the existing structural score. This discovers products such as a*c+a*d+b*c+b*d → (a+b)*(c+d), rather than only choosing a variable factoring order. Nonrectangular, nonunit-only or rank>1 grids conservatively retain the previous search. No general symbolic factorization claim.
