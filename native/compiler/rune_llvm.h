@@ -11,9 +11,13 @@ namespace skell {
 inline std::string llvm_type(Kind k){return k==Kind::number?"double":k==Kind::u64?"i64":k==Kind::u128?"i128":"i32";}
 inline std::string llvm_number(double x){
     std::uint64_t bits=0;std::memcpy(&bits,&x,8);
-    std::ostringstream out;out.imbue(std::locale::classic());
-    out<<"0x"<<std::uppercase<<std::hex<<std::setw(16)<<std::setfill('0')<<bits;
-    return out.str();
+    // LLVM requires all sixteen hexadecimal digits, including leading zeros.
+    std::string out="0x0000000000000000";
+    for(std::size_t i=out.size();i>2;--i){
+        out[i-1]="0123456789ABCDEF"[bits&15];
+        bits>>=4;
+    }
+    return out;
 }
 struct LLVMFunction {
     const Module& module;

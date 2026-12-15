@@ -1,3 +1,4 @@
+#include "polynomial_synthesis.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -294,8 +295,13 @@ void run(bool emit){
 }
 int main(int argc,char** argv){
     try{
+        if(argc==2&&std::string(argv[1])=="--emit-polynomial"){
+            const auto source=polynomial_synthesis::run(false);
+            return std::fputs(source.c_str(),stdout)<0?1:0;
+        }
         const bool emit=argc==2&&std::string(argv[1])=="--emit-rune";
         if(argc!=1&&!emit)return 2;
+        if(!emit)(void)polynomial_synthesis::run(true);
         run(emit);return 0;
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }

@@ -25,6 +25,21 @@ static void check_parallel(){
     Model resumed(10,8,16,4,32,19,adam,true,2);
     std::vector<Model::Example> data={{{1,3,8},{10,10,1}},{{3},{10}},
         {{3,3,9},{3,3,3}},{{4,2},{10,2}},{{7,6,5,8},{7,10,5,10}}};
+    // One live target per example makes singleton gradients unnormalized.
+    // Compare a whole batch with independent fresh graphs, including the
+    // storage accounting after a longer activation suffix is discarded.
+    const std::vector<Model::Example> varied={{{7,6,5,8},{10,10,5,10}},data.front(),data[3]};
+    Model::Values expected(serial.parameters().size());
+    double total=0.;
+    for(const auto& ex:varied){
+        total+=serial.differentiate({ex});
+        for(std::size_t j=0;j<expected.size();++j)expected[j]+=serial.gradient()[j];
+    }
+    const auto cells=serial.graph_cells(),nodes=serial.graph_nodes();
+    for(auto& g:expected)g/=3.;
+    if(serial.differentiate(varied)!=total/3.||!same(expected,serial.gradient())||
+       serial.graph_cells()!=cells||serial.graph_nodes()!=nodes)
+        throw std::logic_error("reused graph differs from independent examples");
     for(unsigned i=0;i<24;++i){
         std::rotate(data.begin(),data.begin()+1,data.end());
         const auto loss=serial.train(data,.003);

@@ -10,6 +10,15 @@ namespace skell {
 extern "C" double sk_loopstep(double,double,double,double);
 #endif
 inline double decimal(View v){
+    // Every nonnegative integer of at most 15 digits fits exactly in binary64.
+    // Keep the original parser for long literals, fractions and signed zero.
+    if(!v.empty()&&v.size()<=15){
+        std::uint64_t value=0;
+        std::size_t i=0;
+        for(;i<v.size()&&v[i]>='0'&&v[i]<='9';++i)
+            value=value*10+static_cast<unsigned>(v[i]-'0');
+        if(i==v.size())return static_cast<double>(value);
+    }
     // Locale-independent conversion of the grammar's bounded decimal.
     std::istringstream in{std::string(v)};in.imbue(std::locale::classic());
     double x=0;in>>x;

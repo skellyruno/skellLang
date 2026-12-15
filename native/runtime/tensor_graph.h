@@ -12,7 +12,8 @@ public:
     enum class LinearOrder {dot,packed};
     struct Shape {std::size_t rows,cols;};
 private:
-    enum class Op {input,add,bias,linear,tanh,rms,gather,attention,loss};
+    friend class TinyTransformer;
+    enum class Op {input,add,multiply,subtract,sum,bias,linear,tanh,rms,gather,attention,loss};
     struct Node {
         Shape shape;
         Op op;
@@ -25,6 +26,21 @@ private:
     std::vector<Node> nodes_;
     LinearOrder order_;
     std::size_t cells_=0,work_=0;
+    bool gradients_dirty_=false;
+    // TinyTransformer constructs a prefix of immutable input nodes once per
+    // worker per batch. Discard every activation before the next example.
+    void rewind_inputs(std::size_t count){
+        while(nodes_.size()>count){
+            const auto& n=nodes_.back();
+            cells_-=2*n.value.size()+n.aux.size();
+            nodes_.pop_back();
+        }
+        work_=0;
+        if(gradients_dirty_){
+            for(auto& n:nodes_)std::fill(n.grad.begin(),n.grad.end(),0.);
+            gradients_dirty_=false;
+        }
+    }
     static constexpr std::size_t cell_cap=4194304,work_cap=134217728;
     const Node& get(Id id) const{return nodes_.at(id);}
     void charge(std::size_t n){
@@ -57,6 +73,31 @@ public:
         charge(x.value.size());Numbers out(x.value.size());
         for(std::size_t i=0;i<out.size();++i)out[i]=x.value[i]+y.value[i];
         Node n(x.shape,Op::add,std::move(out));n.args={a,b,0};return append(std::move(n));
+    }
+    Id multiply(Id a,Id b){
+        const auto& x=get(a);const auto& y=get(b);
+        if(!same(x.shape,y.shape))throw std::invalid_argument("tensor multiply shape");
+        charge(x.value.size());Numbers out(x.value.size());
+        std::size_t i=0;
+#if defined(_M_X64) || defined(__x86_64__)
+        for(;i+2<=out.size();i+=2)
+            _mm_storeu_pd(out.data()+i,_mm_mul_pd(_mm_loadu_pd(x.value.data()+i),_mm_loadu_pd(y.value.data()+i)));
+#endif
+        for(;i<out.size();++i)out[i]=x.value[i]*y.value[i];
+        Node n(x.shape,Op::multiply,std::move(out));n.args={a,b,0};return append(std::move(n));
+    }
+    Id subtract(Id a,Id b){
+        const auto& x=get(a);const auto& y=get(b);
+        if(!same(x.shape,y.shape))throw std::invalid_argument("tensor subtract shape");
+        charge(x.value.size());Numbers out(x.value.size());
+        for(std::size_t i=0;i<out.size();++i)out[i]=x.value[i]-y.value[i];
+        Node n(x.shape,Op::subtract,std::move(out));n.args={a,b,0};return append(std::move(n));
+    }
+    Id sum(Id a){
+        const auto& x=get(a);charge(x.value.size());
+        double total=0.;
+        for(double value:x.value)total+=value;
+        Node n({1,1},Op::sum,Numbers{total});n.args[0]=a;return append(std::move(n));
     }
     Id bias(Id a,Id b){
         const auto& x=get(a);const auto& y=get(b);
@@ -162,10 +203,11 @@ public:
         for(std::size_t i=nodes_.size();i-- >0;)if(live[i]){
             const auto& n=nodes_[i];
             if(n.op!=Op::input)live[n.args[0]]=true;
-            if(n.op==Op::add||n.op==Op::bias||n.op==Op::linear||n.op==Op::rms||n.op==Op::attention)live[n.args[1]]=true;
+            if(n.op==Op::add||n.op==Op::multiply||n.op==Op::subtract||n.op==Op::bias||n.op==Op::linear||n.op==Op::rms||n.op==Op::attention)live[n.args[1]]=true;
             if(n.op==Op::attention)live[n.args[2]]=true;
         }
-        for(auto& n:nodes_)std::fill(n.grad.begin(),n.grad.end(),0.);
+        if(gradients_dirty_)for(auto& n:nodes_)std::fill(n.grad.begin(),n.grad.end(),0.);
+        gradients_dirty_=true;
         nodes_[root].grad[0]=1.;
         for(std::size_t i=nodes_.size();i-- >0;){
             if(!live[i])continue;
@@ -177,6 +219,16 @@ public:
             case Op::input:break;
             case Op::add:
                 for(std::size_t j=0;j<n.grad.size();++j){a.grad[j]+=n.grad[j];b.grad[j]+=n.grad[j];}break;
+            case Op::multiply:
+                for(std::size_t j=0;j<n.grad.size();++j){
+                    a.grad[j]+=n.grad[j]*b.value[j];
+                    b.grad[j]+=n.grad[j]*a.value[j];
+                }break;
+            case Op::subtract:
+                for(std::size_t j=0;j<n.grad.size();++j){a.grad[j]+=n.grad[j];b.grad[j]-=n.grad[j];}break;
+            case Op::sum:
+                for(auto& g:a.grad)g+=n.grad[0];
+                break;
             case Op::bias:
                 for(std::size_t j=0;j<n.grad.size();++j){a.grad[j]+=n.grad[j];b.grad[j%cols]+=n.grad[j];}break;
             case Op::linear:

@@ -163,54 +163,69 @@ private:
         return count;
     }
     using Graph=TensorGraph;
-    using GraphParameters=std::vector<std::pair<Graph::Id,std::size_t>>;
+    struct GraphParameters {
+        std::vector<std::pair<Graph::Id,std::size_t>> offsets;
+        std::vector<Block> layers;
+        Graph::Id embeddings,position,head,bias;
+    };
     Graph::Id graph_forward(Graph& g,const Tokens& input,GraphParameters& parameters) const{
         validate(input);
-        const auto parameter=[&](std::size_t at,std::size_t rows,std::size_t cols){
-            const auto id=g.input({rows,cols},Values(weights_.data()+at,weights_.data()+at+rows*cols));
-            parameters.emplace_back(id,at);return id;
-        };
+        if(parameters.offsets.empty()){
+            const auto bind=[&](std::size_t at,std::size_t rows,std::size_t cols){
+                const auto id=g.input({rows,cols},Values(weights_.data()+at,weights_.data()+at+rows*cols));
+                parameters.offsets.emplace_back(id,at);return id;
+            };
+            const auto bind_block=[&](const Block& b){
+                parameters.layers.push_back({bind(b.norm1,1,width_),bind(b.q,width_,width_),
+                    bind(b.k,width_,width_),bind(b.v,width_,width_),bind(b.o,width_,width_),
+                    bind(b.norm2,1,width_),bind(b.up,hidden_,width_),bind(b.down,width_,hidden_)});
+            };
+            parameters.embeddings=bind(embedding_,vocab_,width_);
+            parameters.position=bind(position_,context_,width_);
+            bind_block({norm1_,q_,k_,v_,o_,norm2_,up_,down_});
+            for(const auto& b:extra_blocks_)bind_block(b);
+            parameters.head=bind(head_,vocab_,width_);
+            parameters.bias=bind(bias_,1,vocab_);
+        }else g.rewind_inputs(parameters.offsets.size());
         Tokens positions(input.size());for(std::size_t i=0;i<positions.size();++i)positions[i]=i;
-        const auto embeddings=parameter(embedding_,vocab_,width_);
-        const auto position=parameter(position_,context_,width_);
-        const auto token_rows=g.gather(embeddings,input),position_rows=g.gather(position,positions);
+        const auto token_rows=g.gather(parameters.embeddings,input),position_rows=g.gather(parameters.position,positions);
         const auto x=g.add(token_rows,position_rows);
         const auto block=[&](Graph::Id input_id,const Block& b){
-            const auto normal=g.rms(input_id,parameter(b.norm1,1,width_));
-            const auto query=g.linear(normal,parameter(b.q,width_,width_));
-            const auto key=g.linear(normal,parameter(b.k,width_,width_));
-            const auto val=g.linear(normal,parameter(b.v,width_,width_));
+            const auto normal=g.rms(input_id,b.norm1);
+            const auto query=g.linear(normal,b.q);
+            const auto key=g.linear(normal,b.k);
+            const auto val=g.linear(normal,b.v);
             const auto attended=g.attention(query,key,val,heads_);
-            const auto projected=g.linear(attended,parameter(b.o,width_,width_));
+            const auto projected=g.linear(attended,b.o);
             const auto residual=g.add(projected,input_id);
-            const auto normal2=g.rms(residual,parameter(b.norm2,1,width_));
-            const auto middle=g.tanh(g.linear(normal2,parameter(b.up,hidden_,width_)));
-            const auto down=g.linear(middle,parameter(b.down,width_,hidden_));
+            const auto normal2=g.rms(residual,b.norm2);
+            const auto middle=g.tanh(g.linear(normal2,b.up));
+            const auto down=g.linear(middle,b.down);
             return g.add(down,residual);
         };
-        auto final=block(x,{norm1_,q_,k_,v_,o_,norm2_,up_,down_});
-        for(const auto& b:extra_blocks_)final=block(final,b);
-        const auto logits=g.linear(final,parameter(head_,vocab_,width_));
-        return g.bias(logits,parameter(bias_,1,vocab_));
+        auto final=x;
+        for(const auto& b:parameters.layers)final=block(final,b);
+        const auto logits=g.linear(final,parameters.head);
+        return g.bias(logits,parameters.bias);
     }
     double graph_objective(const std::vector<Example>& batch,bool differentiate){
         const auto count=validate_batch(batch);
         if(differentiate)std::fill(gradient_.begin(),gradient_.end(),0.);
         double total=0.;
+        Graph g(linear_order_);GraphParameters parameters;
         for(const auto& ex:batch){
-            Graph g(linear_order_);GraphParameters parameters;
             const auto logits=graph_forward(g,ex.input,parameters);
             const auto loss=g.loss(logits,ex.target);total+=g.value(loss)[0];
             if(differentiate){
                 g.backward(loss);
-                for(const auto& p:parameters){
+                for(const auto& p:parameters.offsets){
                     const auto& grad=g.gradient(p.first);
                     for(std::size_t i=0;i<grad.size();++i)gradient_[p.second+i]+=grad[i];
                 }
             }
             graph_nodes_=g.node_count();graph_cells_=g.reserved_cells();
         }
-        if(differentiate){for(double& g:gradient_)g/=static_cast<double>(count);domain(gradient_,1e12);}
+        if(differentiate){for(double& entry:gradient_)entry/=static_cast<double>(count);domain(gradient_,1e12);}
         return finite(total/static_cast<double>(count));
     }
     double objective(const std::vector<Example>& batch,bool differentiate){
@@ -312,14 +327,14 @@ public:
         Values rows(batch.size()*n),losses(batch.size());
         std::size_t nodes=0,cells=0;
         pool.dispatch(workers,[&](std::size_t worker){
+            Graph graph(linear_order_);GraphParameters parameters;
             for(std::size_t i=worker;i<batch.size();i+=workers){
-                Graph graph(linear_order_);GraphParameters parameters;
                 const auto output=graph_forward(graph,batch[i].input,parameters);
                 const auto loss_id=graph.loss(output,batch[i].target);
                 losses[i]=graph.value(loss_id)[0];
                 graph.backward(loss_id);
                 auto* row=rows.data()+i*n;
-                for(const auto& parameter:parameters){
+                for(const auto& parameter:parameters.offsets){
                     const auto& grad=graph.gradient(parameter.first);
                     std::copy(grad.begin(),grad.end(),row+parameter.second);
                 }

@@ -88,6 +88,13 @@ jobs:
           clang -O3 -ffp-contract=off -c build-frontend/qualified-laws.ll -o build-frontend/laws.o
           clang++ -std=c++17 -Wall -Wextra -Werror -O3 tests/native/check_discovered.cpp build-frontend/laws.o -o build-frontend/check-laws
           build-frontend/check-laws
+          build-frontend/SkellSynthesisSmoke --emit-polynomial > build-frontend/poly.skell
+          build-frontend/skell compile build-frontend/poly.skell build-frontend/poly.wasm
+          node tests/native/check_polynomial.mjs build-frontend/poly.wasm
+          build-frontend/skell compile build-frontend/poly.skell build-frontend/poly.ll
+          clang -O3 -ffp-contract=off -c build-frontend/poly.ll -o build-frontend/poly.o
+          clang++ -std=c++17 -O2 -ffp-contract=off -pthread -DSKELL_NATIVE_POLY -fsanitize=address,undefined -fno-sanitize-recover=all native/compiler/rune_tensor_smoke.cpp build-frontend/poly.o -o build-frontend/check-poly
+          build-frontend/check-poly
       - name: Evolve and resume public synthetic architecture lineage
         if: runner.os == 'Linux'
         run: |
@@ -130,6 +137,9 @@ jobs:
             build-frontend/qualified-laws.skell
             build-frontend/qualified-laws.wasm
             build-frontend/qualified-laws.ll
+            build-frontend/poly.skell
+            build-frontend/poly.ll
+            build-frontend/poly.wasm
           if-no-files-found: error
       - name: Windows standalone compiler artifact
         if: runner.os == 'Windows'
@@ -313,6 +323,7 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP"
           build-frontend/skell compile examples/collections/wordbatch.skell wordbatch.mjs
           python tests/native/check_shader.py skell-batch.mjs wordbatch.mjs
+          python tests/native/check_tensor_shader.py build-frontend/SkellRuneTensorSmoke
       - name: Standalone compiler execution parity
         run: |
           build-frontend/skell check examples/RuneAudio.skell
