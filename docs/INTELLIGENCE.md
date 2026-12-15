@@ -351,3 +351,33 @@ plus 1,152 bytes of scalar scratch and small metadata, excluding caller
 inputs and allocator overhead. This is an analytical storage comparison,
 not measured peak RSS or a speedup claim. No compiler default changes,
 production migration or optimizer promotion.
+
+## Phase XXIV: ordered SIMD fusion and immutable binding lowering
+
+Phase XXIII Windows native CI passed 20/20 frontend tests and 33,863
+integrated fused value/gradient cases (run 49541943298); its scalar fused
+12-call median was 42.1185 ms versus eager 31.4873 ms. Preserve the
+memory improvement but do not select scalar fusion automatically.
+Phase XXIV adds explicit ElementwiseProgram::evaluate_simd with SSE2
+on x64, portable scalar fallback elsewhere, independent lanes,
+ordered gradient accumulation and scalar ordered reduction. It checks
+each intermediate, masks invalid lanes, handles odd lengths without
+out-of-bounds loads and preserves signed zero. It is an interpreter over
+typed steps, not a general native machine-code generator.
+Local strict GCC 14.2 -O3 and Clang 17 -O2 ASan/UBSan passed 1,000
+random programs / 33,220 cells, independent materialized reference
+and scalar bitwise value/gradient parity, unused overflow, nonfinite
+inputs and signed zero. On AMD EPYC 9V74, GCC paired median of seven
+full forward+reverse allocation-inclusive trials, microseconds/call:
+15 cells 0.619381 / 0.461586; 256 9.94239 / 7.0587; 4097
+161.099 / 116.52; 32769 1450.67 / 1088.79 (scalar / SSE2).
+1.33–1.41x faster than scalar fusion on this one polynomial.
+No claim of speedup over eager graph. SIMD scratch 2304 bytes,
+scalar scratch 1152 bytes, excluding output/gradient buffers.
+Registered randomized harness in strict CTest; integrated Rune test
+now compares SIMD with eager graph and benchmarks both. Typed recipe
+lowering additionally admits immutable numeric bindings within the
+same 64-instruction budget, preserves checks on unused bindings and
+rejects mutable/control-flow constructs. This is bounded elementwise
+DAG fusion, not arbitrary tensor graph fusion. Parser integration
+requires exact-head CI. No automatic dispatch, GPU or production changes.

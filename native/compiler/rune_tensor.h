@@ -13,11 +13,15 @@ class TensorRecipe {
     std::size_t arity_,result_=0;
 public:
     explicit TensorRecipe(const Function& f):arity_(f.inputs.size()){
-        if(!arity_||arity_>8||!f.locals.empty()||f.result!=Kind::number)
+        if(!arity_||arity_>8||f.locals.size()>32||f.result!=Kind::number)
             throw std::invalid_argument("expected pure numeric expression");
         for(const auto& param:f.inputs)if(param.type!=Kind::number)
             throw std::invalid_argument("tensor argument type");
-        const auto& e=f.returns;
+        std::vector<std::pair<View,std::size_t>> names;
+        for(std::size_t j=0;j<arity_;++j)names.emplace_back(f.inputs[j].name,j);
+        // Lower immutable numeric bindings in source order. Even unused
+        // bindings retain their domain checks; mutation/control flow is rejected.
+        const auto lower=[&](const Expression& e){
         if(e.nodes.empty()||e.nodes.size()>64)throw std::invalid_argument("tensor expression size");
         std::array<std::size_t,64> refs{};
         for(std::size_t i=0;i<e.nodes.size();++i){
@@ -25,10 +29,9 @@ public:
             if(e.types.kinds[i]!=Kind::number)throw std::invalid_argument("tensor type");
             auto text=token(e,n);
             if(n.op==ExprOp::name){
-                std::size_t j=0;
-                while(j<arity_&&f.inputs[j].name!=text)++j;
-                if(j==arity_)throw std::invalid_argument("tensor parameter");
-                refs[i]=j;continue;
+                const auto found=std::find_if(names.begin(),names.end(),[&](const auto& binding){return binding.first==text;});
+                if(found==names.end())throw std::invalid_argument("tensor parameter or binding");
+                refs[i]=found->second;continue;
             }
             Step s{n.op,0,0,0.};
             if(n.op==ExprOp::literal){
@@ -44,10 +47,21 @@ public:
                 const auto& old=steps_[j];
                 if(old.op==s.op&&old.a==s.a&&old.b==s.b&&old.constant==s.constant&&std::signbit(old.constant)==std::signbit(s.constant))break;
             }
-            if(j==steps_.size())steps_.push_back(s);
+            if(j==steps_.size()){
+                if(steps_.size()>=64)throw std::length_error("tensor instruction budget");
+                steps_.push_back(s);
+            }
             refs[i]=arity_+j;
         }
-        result_=refs[e.nodes.size()-1];
+        return refs[e.nodes.size()-1];
+        };
+        for(const auto& local:f.locals){
+            if(local.flow!=Flow::value||local.symbol.type!=Kind::number)
+                throw std::invalid_argument("tensor recipe requires immutable numeric bindings");
+            const auto id=lower(local.expr);
+            names.emplace_back(local.symbol.name,id);
+        }
+        result_=lower(f.returns);
     }
     std::size_t instructions()const{return steps_.size();}
     // Compile once, reuse across independent, equal-length flat buffers.

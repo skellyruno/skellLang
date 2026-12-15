@@ -5,6 +5,9 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
+#if defined(_M_X64) || defined(__x86_64__)
+#include <emmintrin.h>
+#endif
 namespace skell::math {
 // A bounded, ordered elementwise program. Each argument is independent.
 // Forward and reverse use cell-local scratch instead of tensor intermediates.
@@ -83,6 +86,76 @@ public:
         }
         if(reverse)check(total);
         return out;
+    }
+    // x64 guarantees SSE2. Independent lanes preserve the original order
+    // of every forward operation and reverse accumulation. Odd tails use
+    // a duplicate valid lane, never an out-of-range load.
+    static constexpr bool simd_available() noexcept {
+#if defined(_M_X64) || defined(__x86_64__)
+        return true;
+#else
+        return false;
+#endif
+    }
+    Result evaluate_simd(const std::vector<Buffer>& inputs,bool reverse=false)const{
+#if defined(_M_X64) || defined(__x86_64__)
+        if(inputs.size()!=arity_)throw std::invalid_argument("elementwise arity");
+        const auto cells=inputs.front().size();
+        if(!cells||cells>max_cells||cells>(cell_cap-(reverse?2u:0u))/(2*(arity_+steps_.size())))
+            throw std::length_error("elementwise cell budget");
+        for(const auto& input:inputs)if(input.size()!=cells)throw std::invalid_argument("elementwise shape");
+        Result out;out.values.resize(cells);
+        if(reverse)out.gradients.assign(arity_,Buffer(cells));
+        __m128d v[limit],g[limit];
+        const auto bound=_mm_set1_pd(std::ldexp(1.,400)),sign=_mm_set1_pd(-0.0),zero=_mm_setzero_pd();
+        double total=0.;
+        for(std::size_t cell=0;cell<cells;cell+=2){
+            const bool pair=cell+1<cells;
+            auto valid=_mm_castsi128_pd(_mm_set1_epi32(-1));
+            const auto admit=[&](__m128d x){
+                valid=_mm_and_pd(valid,_mm_cmple_pd(_mm_andnot_pd(sign,x),bound));
+            };
+            const auto store=[&](double* dst,__m128d x){
+                if(pair)_mm_storeu_pd(dst,x);else _mm_store_sd(dst,x);
+            };
+            for(std::size_t j=0;j<arity_;++j){
+                v[j]=pair?_mm_loadu_pd(inputs[j].data()+cell):_mm_set1_pd(inputs[j][cell]);admit(v[j]);
+            }
+            for(std::size_t i=0;i<steps_.size();++i){
+                const auto& s=steps_[i];auto& z=v[arity_+i];
+                switch(s.op){
+                case Code::literal:z=_mm_set1_pd(s.constant);break;
+                case Code::add:z=_mm_add_pd(v[s.a],v[s.b]);break;
+                case Code::sub:z=_mm_sub_pd(v[s.a],v[s.b]);break;
+                case Code::mul:z=_mm_mul_pd(v[s.a],v[s.b]);break;
+                }
+                admit(z);
+            }
+            if(_mm_movemask_pd(valid)!=3)throw std::domain_error("elementwise numeric domain");
+            store(out.values.data()+cell,v[result_]);
+            if(!reverse)continue;
+            total+=out.values[cell];if(pair)total+=out.values[cell+1];
+            for(std::size_t j=0;j<arity_+steps_.size();++j)g[j]=zero;
+            g[result_]=_mm_set1_pd(1.);
+            for(std::size_t i=steps_.size();i-- >0;){
+                const auto& s=steps_[i];const auto at=arity_+i;
+                if(!live_[at])continue;
+                switch(s.op){
+                case Code::literal:break;
+                case Code::add:g[s.a]=_mm_add_pd(g[s.a],g[at]);g[s.b]=_mm_add_pd(g[s.b],g[at]);break;
+                case Code::sub:g[s.a]=_mm_sub_pd(g[s.a],g[at]);g[s.b]=_mm_sub_pd(g[s.b],g[at]);break;
+                case Code::mul:g[s.a]=_mm_add_pd(g[s.a],_mm_mul_pd(g[at],v[s.b]));g[s.b]=_mm_add_pd(g[s.b],_mm_mul_pd(g[at],v[s.a]));break;
+                }
+            }
+            for(std::size_t j=0;j<arity_+steps_.size();++j)if(live_[j])admit(g[j]);
+            if(_mm_movemask_pd(valid)!=3)throw std::domain_error("elementwise numeric domain");
+            for(std::size_t j=0;j<arity_;++j)store(out.gradients[j].data()+cell,g[j]);
+        }
+        if(reverse)check(total);
+        return out;
+#else
+        return evaluate(inputs,reverse);
+#endif
     }
 };
 }

@@ -82,6 +82,8 @@ int main(int argc,char** argv){
                 return skell::math::ElementwiseProgram::Result{eager.value(result),{eager.gradient(x),eager.gradient(y)}};
             };
             const auto expected=evaluate_graph(),actual=fused.evaluate(inputs,true);
+            const auto vectorized=fused.evaluate_simd(inputs,true);
+            if(vectorized.values!=expected.values||vectorized.gradients!=expected.gradients)return 16;
             if(actual.values!=expected.values||actual.gradients!=expected.gradients||
                fused.evaluate(inputs).values!=expected.values)return 10;
             checked+=cells;
@@ -105,6 +107,25 @@ int main(int argc,char** argv){
                 std::sort(eager.begin(),eager.end());std::sort(compact.begin(),compact.end());
                 std::printf("Fused recipe forward+reverse: eager %.6f ms fused %.6f ms, 12 calls, 5 paired trials, %zu scalar scratch bytes\n",
                     eager[2],compact[2],fused.scratch_bytes());
+                const auto vector_measure=[&](){
+                    const auto begin=std::chrono::steady_clock::now();
+                    double checksum=0.;
+                    for(unsigned repeat=0;repeat<12;++repeat){
+                        const auto r=fused.evaluate_simd(inputs,true);
+                        checksum+=r.values[repeat]+r.gradients[0][repeat];
+                    }
+                    return std::pair<double,double>{std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(),checksum};
+                };
+                std::array<double,5> scalar_reference{},vectorized_time{};
+                for(std::size_t trial=0;trial<scalar_reference.size();++trial){
+                    const auto first=trial%2?vector_measure():measure(false);
+                    const auto second=trial%2?measure(false):vector_measure();
+                    if(first.second!=second.second)return 17;
+                    scalar_reference[trial]=trial%2?second.first:first.first;
+                    vectorized_time[trial]=trial%2?first.first:second.first;
+                }
+                std::sort(scalar_reference.begin(),scalar_reference.end());std::sort(vectorized_time.begin(),vectorized_time.end());
+                std::printf("Fused SIMD versus eager: %.6f ms vs %.6f ms, 12 calls, 5 paired trials\n",vectorized_time[2],scalar_reference[2]);
             }
         }
         const auto alias=shared.fused().evaluate({{3.,4.},{2.,7.}},true);
@@ -114,6 +135,20 @@ int main(int argc,char** argv){
            identity.gradients[1]!=skell::math::Numbers{0.,0.})return 13;
         try{(void)fused.evaluate({{1.},{2.,3.}},true);return 14;}catch(const std::invalid_argument&){}
         try{(void)fused.evaluate({{std::ldexp(1.,300)},{0.}});return 15;}catch(const std::domain_error&){}
+        const auto parse_body=[](const std::string& body){
+            const auto m=skell::parse_module("skelly rune 2\nskell recipe f with x as number, y as number yields number\n"+body+"\nskell end\nreveal f\nawaken\n");
+            return TensorRecipe(m.functions.at(0));
+        };
+        const auto bound=parse_body("skell let delta = x-y\nskell let sq = delta*delta\nskell return sq+x");
+        if(bound.instructions()!=3)return 18;
+        const auto lowered=bound.fused().evaluate_simd({{3.,4.,0.},{2.,7.,-1.}},true);
+        if(lowered.values!=skell::math::Numbers{4.,13.,1.}||
+           lowered.gradients[0]!=skell::math::Numbers{3.,-5.,3.}||
+           lowered.gradients[1]!=skell::math::Numbers{-2.,6.,-2.})return 19;
+        const auto unused=parse_body("skell let bad = x*x\nskell return y");
+        try{(void)unused.fused().evaluate_simd({{std::ldexp(1.,300)},{0.}});return 20;}catch(const std::domain_error&){}
+        try{(void)parse_body("skell var v = x\nskell return v");return 21;}catch(const std::invalid_argument&){}
+        std::puts("PASS: immutable numeric binding lowering, shared gradients and unused-domain rejection");
         std::printf("PASS: %zu fused typed recipe values and ordered gradients match eager graph\n",checked);
         std::printf("PASS: %zu synthesized values, symbolic and reverse-mode derivatives, %zu lowered instructions\n",count,poly.instructions());
         return 0;
