@@ -1,5 +1,50 @@
 # SkellLang handoff — 2026-12-14 🩻
 
+## Phase III • guarded native loops, private borrowing and runtime extents
+
+Code `10d0ba0328899a3ea5457af72884083a1499c24f` follows `9a7e6ae`.
+Continue on `feat/legacy-native-controls-20261212` and fetch first.
+See [draft PR 7](https://github.com/skellyruno/skellLang/pull/7) for the pushed
+revision, Actions run and comparisons. Read AGENTS.md and SkellWorld/AGENTS.md.
+Leave main untouched.
+
+- Native repeats use validated integer trip counts. Exact, side-effect-free
+  index recurrences get i64 shadows. Ordinary scalar uses preserve signed zero.
+  RangeProof::bounded_kernel verifies a common 2^512 magnitude invariant for
+  every parameter, local and stored cell. Arithmetic powers must stay at or
+  below 1022. Unknown operations reject specialization. The normal path
+  handles inputs outside the guard. No fast math. Inspect reports
+  native_bounded_variant. Early full unrolling blocked SIMD locally. The
+  guarded variant now lets LLVM check loop dependences before vectorizing.
+- [Borrowing examples](examples/collections/borrowed.skell) show runtime
+  rank 2–4 allocations with positive named numeric extents captured once,
+  checked per axis and capped at 1048576 total cells. Static extents still work.
+  Private recipes may take one first borrowed numbers or rank-two borrowed
+  tensor input plus up to three named scalars. Calls occupy a whole scalar
+  let initializer or final return. Typed inlining remaps slots and loop labels.
+  No borrowed writes, recursive borrowing, lifetime operations, early exits
+  from readers or exported pointer ABI. Caller and reader share the slot budget.
+- Stage two uses RuneLexer.skell optype for scalar operator typing. Bootstrap
+  tests compare all type combinations and reproduce scanner and borrowed IR.
+  Parsing, name resolution, lowering, linking and most compiler work remain
+  hosted in C++. Full self-hosting is unfinished.
+- Numeric web batches sample again after 32 calls per recipe and size bucket.
+  Decisions include transfers, use a 10% switching margin and disable automatic
+  GPU use for a mismatching bucket until device replacement. Only eligible
+  integer shaders and batches of at least 65536 enter automatic selection.
+  Mock device tests exercise switching and disagreement. Physical GPU throughput
+  and general tensor scheduling remain unqualified.
+
+Reproduce from repo root using `python benchmarks/solver_compare.py OLD NEW`
+with trusted compiler executables and optional llvmlite (tested 0.50.0).
+Windows generic LLVM JIT, 48 sweeps of 31 unknowns, 2000 calls per round,
+three warmups and nine alternating measured rounds. Median 13.8759 → 0.8741
+µs/call (15.87×), two vector additions versus zero, 2048 bitwise comparisons
+passed. No claim across other workloads. Windows Release CTest 9/9,
+Python 176 with five skips, Forge parity 5/5 and credential recovery passed.
+Run tests/native/check_ranges.mjs, check_flow.mjs and check_linked.mjs with
+the compiler. Run check_gpu_recovery.mjs on compiled SkellyComputeMath.mjs.
+
 ## Phase II • range proofs, storage and source solvers
 
 Code `20afa52d889b9c313c373fd70b257f933bca993d` builds on
