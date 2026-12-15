@@ -113,6 +113,7 @@ void inspect(const skell::Module& m){
             std::cout<<'"'<<name<<'"';
         }
         const skell::RangeProof proof(f);
+        const auto symbolic=skell::symbolic_report(f);
         bool supported=!skell::has_exact_words(f,skell::Kind::u128)&&f.returns.nodes.back().op!=skell::ExprOp::foreign;
         for(const auto& l:f.locals){
             const auto op=l.expr.nodes.back().op;
@@ -122,6 +123,9 @@ void inspect(const skell::Module& m){
         std::cout<<"],\"proof\":{\"induction_variables\":"<<proof.inductions
                  <<",\"closed_form_loops\":"<<proof.collapsed.size()
                  <<",\"paired_native_sweeps\":"<<proof.paired.size()
+                 <<",\"symbolic_expressions\":"<<symbolic.expressions
+                 <<",\"symbolic_nodes_removed\":"<<symbolic.nodes_removed
+                 <<",\"symbolic_loops\":"<<symbolic.loops
                  <<",\"bounds_proven\":"<<proof.bounds.size()
                  <<",\"bounds_retained\":"<<(proof.guards-proof.bounds.size())
                  <<",\"finite_proven\":"<<proof.finite.size()

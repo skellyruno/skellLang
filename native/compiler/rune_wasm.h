@@ -1,5 +1,5 @@
 #pragma once
-#include "rune_ranges.h"
+#include "rune_symbolic.h"
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -202,8 +202,34 @@ inline void wasm_address(Bytes& b,const Function& f,const WasmFrame& frame,View 
     append(b,Bytes{0xab,0x41,3,0x74}); // trunc_u, shift by 3
     if(frame.offsets.at(slot)){f64(b,static_cast<double>(frame.offsets.at(slot)));append(b,Bytes{0xab,0x6a});}
 }
+// Encode the exact i64 bit pattern as signed LEB128 without a signed
+// right-shift or implementation-defined unsigned-to-signed conversion.
+inline void symbolic_i64(Bytes& b,View text){
+    std::uint64_t bits=0;
+    for(char c:text)bits=bits*10u+static_cast<unsigned>(c-'0');
+    byte(b,0x42);
+    for(;;){
+        const auto part=static_cast<unsigned>(bits&127u);
+        const bool negative=(bits>>63)!=0;
+        bits=(bits>>7)|(negative?(~std::uint64_t{0}<<57):0);
+        const bool done=(bits==0&&!(part&64u))||(bits==~std::uint64_t{0}&&(part&64u));
+        byte(b,part|(done?0:128));if(done)break;
+    }
+}
+inline void emit_symbolic(Bytes& b,const SymbolicPlan& p){
+    if(p.kind!=Kind::u64)throw std::logic_error("symbolic WASM width");
+    const auto visit=[&](const auto& self,std::size_t i)->void{
+        const auto& n=p.nodes.at(i);
+        if(n.op==SymbolicOp::literal){symbolic_i64(b,n.literal);return;}
+        if(n.op==SymbolicOp::slot){get(b,n.a);return;}
+        self(self,n.a);self(self,n.b);byte(b,n.op==SymbolicOp::add?0x7c:0x7e);
+    };
+    visit(visit,p.nodes.size()-1);
+}
 inline void emit_expr(Bytes& b,const RangeProof& proof,const WasmFrame& frame,const std::vector<std::size_t>& indices,const Module& m,const Function& f,const Expression& e,int i,bool optimize){
     if(optimize){
+        const auto plan=symbolic_plan(f,e,i);
+        if(plan){emit_symbolic(b,plan);return;}
         const auto c=constant(e,i);
         if(c.kind==Kind::number){f64(b,c.number);return;}
         if(c.kind==Kind::truth){byte(b,0x41);byte(b,c.truth?1:0);return;}
@@ -611,6 +637,15 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
                 get(body,slot);f64(body,0.);byte(body,0x66);
                 get(body,slot);f64(body,static_cast<double>(l.operand));byte(body,0x65);byte(body,0x71);
                 get(body,slot);get(body,slot);append(body,Bytes{0x9d,0x61,0x71,0x04,0x40,0x05,0,0x0b});
+                if(optimize){
+                    const auto loop=symbolic_loop(f,i);
+                    if(loop.delta){
+                        get(body,loop.target);emit_symbolic(body,loop.delta);
+                        get(body,slot);byte(body,0xb1); // i64.trunc_f64_u, checked count
+                        append(body,Bytes{0x7e,0x7c,0x21});uleb(body,loop.target);
+                        i+=2;continue;
+                    }
+                }
                 const auto closed=proof.collapsed.find(i);
                 if(closed!=proof.collapsed.end()){
                     const auto target=f.locals[i+1].operand;

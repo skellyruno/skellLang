@@ -1,0 +1,24 @@
+skelly rune 2
+skell recipe cancellation128 with a as u128, b as u128, c as u128 yields u128
+skell return a*(b+c)-a*b-a*c
+skell end
+skell recipe cancelwide with a as u64, b as u64, c as u64 yields u64
+skell let zero = pack64(0,0)
+skell return hi64(cancellation128(pack128(a,a),pack128(b,b),pack128(c,c)))
+skell end
+skell recipe wrapped yields u64
+skell let full = pack128(pack64(0,1),pack64(0,0))
+skell return hi64(full*full)
+skell end
+skell recipe wideprogress with a as u64, n as number yields u64
+skell var state = pack128(a,a)
+skell let delta = pack128(pack64(0,1),pack64(0,0))
+skell repeat n limit 4096
+    skell set state = state+delta
+skell endrepeat
+skell return hi64(state)
+skell end
+reveal cancelwide
+reveal wrapped
+reveal wideprogress
+awaken

@@ -61,3 +61,7 @@ accounting. No third-party benchmark source copied.
 ## Exact integer phase
 
 First-class u64 recipes, locals, comparisons, mutable state and modular arithmetic use LLVM i64 and WASM i64, not binary64. Explicit pack64(hi,lo) checks 32-bit numerical halves; lo32/hi32 return exact number halves. Native private u128 recipes use i128 with wrapping add/sub/mul and bitwise operations; pack128/hi64/lo64 provide exact 64-bit interop, u128 exports and WASM deliberately rejected. Unsigned division and remainder trap on zero; u128 division is not implemented. Scalar foreign functions now support number/u64 mixed ABI, trusted static linking only. No new floating-point optimizations applied to these functions. ExactMath adds bounded public BigUInt modular reduction/multiplication and uint32 exponentiation up to 4608 decimal digits, plus exhaustive GF(256) field tests. No side-channel guarantees or full symbolic algebra.
+
+## Exact symbolic challenge
+
+The compiler now uses shared bounded BigUInt coefficients to normalize u64/u128 polynomials modulo their bit width, cancel terms, factor common variables and prove additive recurrences independent of state. See docs/SYMBOLIC.md and examples/collections/symbolic*.skell. The benchmark compares 4096 calls with 4096 source iterations against the closed form on the same WASM engine; no speed claim before measured qualification. Native-only u128; strict trap and floating-point semantics preserved.

@@ -116,8 +116,23 @@ struct LLVMFunction {
         if(owner.bytes.empty())return; // fixed stack storage
         line("call void @skell_heap_free(ptr "+owner.pointer+", i64 "+owner.bytes+")");
     }
+    std::string symbolic(const SymbolicPlan& p){
+        const auto type=llvm_type(p.kind);
+        std::vector<std::string> values;
+        for(const auto& n:p.nodes){
+            if(n.op==SymbolicOp::literal)values.push_back(n.literal);
+            else if(n.op==SymbolicOp::slot){
+                if(n.a>=function.inputs.size()&&function.locals[n.a-function.inputs.size()].flow==Flow::variable)
+                    values.push_back(instruction("load "+type+", ptr %slot"+std::to_string(n.a)));
+                else values.push_back(locals.at(n.a));
+            }else values.push_back(instruction(std::string(n.op==SymbolicOp::add?"add ":"mul ")+type+" "+values.at(n.a)+", "+values.at(n.b)));
+        }
+        return values.back();
+    }
     std::string expr(const Expression& e,int i){
         if(optimize){
+            const auto plan=symbolic_plan(function,e,i);
+            if(plan)return symbolic(plan);
             const auto c=constant(e,i);
             if(c.kind==Kind::number)return llvm_number(c.number);
             if(c.kind==Kind::truth)return c.truth?"1":"0";
@@ -509,6 +524,20 @@ struct LLVMFunction {
             case Flow::repeat:{
                 const auto count=evaluate();
                 const auto trips=checked_integer(count,llvm_number(static_cast<double>(l.operand)),true);
+                if(optimize){
+                    const auto loop=symbolic_loop(function,pc);
+                    if(loop.delta){
+                        const auto ty=llvm_type(loop.delta.kind);
+                        const auto id=std::to_string(loop.target);
+                        const auto before=instruction("load "+ty+", ptr %slot"+id);
+                        const auto amount=symbolic(loop.delta);
+                        const auto count_word=loop.delta.kind==Kind::u128?instruction("zext i64 "+trips+" to i128"):trips;
+                        const auto delta=instruction("mul "+ty+" "+amount+", "+count_word);
+                        const auto after=instruction("add "+ty+" "+before+", "+delta);
+                        line("store "+ty+" "+after+", ptr %slot"+id);
+                        locals.resize(locals.size()+3);pc+=2;continue;
+                    }
+                }
                 const auto closed=ranges.collapsed.find(pc);
                 if(closed!=ranges.collapsed.end()){
                     const auto target=function.locals[pc+1].operand;

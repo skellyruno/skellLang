@@ -1,0 +1,47 @@
+# Awaken exact symbolic optimization
+
+The existing Rune compiler automatically applies this pass in normal optimized
+LLVM and WASM emission. No alternate backend or language syntax. --no-opt
+retains the original expression and loop. BigUInt is shared with Bones host
+mathematics; the compile-time coefficient ring is exact modulo 2^64 or 2^128.
+There is no new runtime BigUInt type.
+
+- Admit only typed exact integer names, literal pack64/pack128, addition,
+  subtraction, multiplication and unary sign. No calls, heap access,
+  division, dynamic packs, bit ops, conditional expressions or floating
+  point in a polynomial. Eager computations and errors elsewhere remain.
+- Normalize monomials by sorted slot IDs and combine equal coefficients.
+  Canonical residue arithmetic allows cancellation even on overflow.
+- Factor the polynomial with deterministic multivariate Horner selection;
+  prefer the variable occurring in the largest number of terms. Emit only
+  if the resulting expression tree has fewer nodes than the original.
+  This is a bounded heuristic, not a globally optimal arithmetic circuit.
+- For a repeat containing exactly one assignment, normalize its expression
+  and subtract the previous state. If no state variable remains, prove
+  the update is state + invariant and emit state + count * invariant.
+  Count validation precedes the direct formula, including invalid or zero
+  counts. No runtime iteration remains for this pattern.
+- Cap at 64 monomials, degree 16, 8192 work ticks and 128 plan nodes.
+  Exceeding any cap falls back to ordinary emission.
+- X-Ray inspect fields symbolic_expressions, symbolic_nodes_removed and
+  symbolic_loops count static candidates (not dynamic time saved).
+  Existing range and finite proof mechanisms remain separate.
+- LLVM supports private u128; WASM supports u64 only. Arithmetic is public
+  data computation, not constant-time or secret-safe cryptography.
+
+Reproduce:
+node tests/native/check_symbolic.mjs build-frontend/skell
+python tests/native/check_symbolic.py build-frontend/skell
+
+Tests compare 12000 deterministic full-range input cases per mode,
+including cancellation, Horner factoring, coefficient folding, modular
+overflow, count limits, zero trips, division and pack traps. Native tests
+also cover wide multiplication and wrap. WASM benchmark alternates raw
+and optimized execution of a source loop (4096 calls, 4096 repeats) with
+identical output checks; medians discard the first two rounds. Do not
+generalize this to all software.
+
+Next: affine recurrences with non-unit multiplier, polynomial sums,
+exact integer constraint reasoning, alternative factor ordering and
+cost models, source-visible arbitrary precision, typed symbolic
+differentiation and separately proven strict floating-point transforms.
