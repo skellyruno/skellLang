@@ -85,6 +85,13 @@ skell recipe identity with op as number, left as number, right as number yields 
 skell let keep = (op == 4 or op == 5) and right == 1 or op == 3 and right == 0
 skell return when keep then 0 otherwise when op == 4 and left == 1 then 1 otherwise -1
 skell end
+# Signed step selection for independently verified integral loop candidates.
+skell recipe loopstep with op as number, step as number, trips as number, exact as number yields number
+skell let safe = exact == 1 and step > 0 and step <= 100000000*10 and trips <= 4096
+skell let delta = when op == 2 then step otherwise when op == 3 then -step otherwise 0
+skell return when safe then delta otherwise 0
+skell end
+reveal loopstep
 reveal infix
 reveal identity
 reveal optype

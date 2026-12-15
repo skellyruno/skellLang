@@ -354,6 +354,10 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
     const int root=p.expr();
     if(root<0||p.pos!=count||root!=p.used-1)throw std::runtime_error("invalid expression syntax");
     Expression e;e.source=std::string(source);
+    const auto word_op=[](View key){
+        return key=="add32"||key=="sub32"||key=="mul32"||key=="xor32"||
+               key=="and32"||key=="or32"||key=="rotl32";
+    };
     const auto resolve=[&](const ExprNode& n,const Kind* args,bool call){
         const auto name=source.substr(n.token.start,n.token.size);
         if(!call){
@@ -367,7 +371,10 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
             return resolved;
         }
         const auto i=m.find(name);
-        if(i==m.functions.size())return Kind::invalid;
+        if(i==m.functions.size()){
+            if(word_op(name)&&n.argc==2&&args[0]==Kind::number&&args[1]==Kind::number)return Kind::number;
+            return Kind::invalid;
+        }
         const auto& target=m.functions[i];
         if(target.inputs.size()!=static_cast<std::size_t>(n.argc))return Kind::invalid;
         for(int j=0;j<n.argc;++j)if(target.inputs[static_cast<std::size_t>(j)].type!=args[j])return Kind::invalid;
@@ -375,6 +382,8 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
     };
     if(!type_expression(p,e.types,resolve))throw std::runtime_error("expression type mismatch or unknown symbol");
     e.nodes.assign(p.nodes,p.nodes+p.used);
+    for(auto& node:e.nodes)if(node.op==ExprOp::call&&word_op(token(e,node))&&m.find(token(e,node))==m.functions.size())
+        node.op=ExprOp::word;
     std::uint64_t cost=0;
     for(const auto& n:e.nodes){
         // Unary plus is transparent to the reference node count.
@@ -742,7 +751,10 @@ inline std::string derivative_expression(const Expression& e,const Function& ori
         case ExprOp::mul:
             p="("+a(0)+"*"+a(1)+")";
             d="("+b(0)+"*"+a(1)+"+"+a(0)+"*"+b(1)+")";break;
-        default:throw std::runtime_error("derive supports pure polynomial arithmetic only");
+        case ExprOp::div:
+            p="("+a(0)+"/"+a(1)+")";
+            d="(("+b(0)+"-"+p+"*"+b(1)+")/"+a(1)+")";break;
+        default:throw std::runtime_error("derive supports pure rational arithmetic only");
         }
         if(p.size()>512||d.size()>512)throw std::runtime_error("derivative expression budget");
         primal.push_back(std::move(p));tangent.push_back(std::move(d));
@@ -1202,9 +1214,10 @@ inline Module parse_module(View source,Module m={}){
             if(generic&&specialization==Kind::invalid){
                 replay=remaining;replay_line=line-1;specialization=Kind::number;
             }
-            if(generic||prefix(s,"skell recipe ")||prefix(s,"skell function ")){
+            const bool foreign=prefix(s,"skell foreign ");
+            if(foreign||generic||prefix(s,"skell recipe ")||prefix(s,"skell function ")){
                 f.line=line;
-                s.remove_prefix(generic?14:prefix(s,"skell recipe ")?13:15);
+                s.remove_prefix((generic||foreign)?14:prefix(s,"skell recipe ")?13:15);
                 const auto yields=s.find(" yields ");
                 if(yields==View::npos||m.functions.size()>=32)throw std::runtime_error("invalid function declaration");
                 f.result=declared_kind(s.substr(yields+8));s=s.substr(0,yields);
@@ -1253,6 +1266,12 @@ inline Module parse_module(View source,Module m={}){
                         if(comma==View::npos)break;
                         s.remove_prefix(comma+1);
                     }
+                }
+                if(foreign){
+                    if(f.result!=Kind::number||!reading.params.empty())throw std::runtime_error("foreign requires scalar numbers");
+                    for(const auto& input:f.inputs)if(input.type!=Kind::number)throw std::runtime_error("foreign requires numeric parameters");
+                    f.returns=heap_statement(ExprOp::foreign,f.name);
+                    f.cost=1;m.functions.push_back(std::move(f));f=Function{};continue;
                 }
                 if(generic&&!typed)throw std::runtime_error("generic needs a T input");
                 active=true;

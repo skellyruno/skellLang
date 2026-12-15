@@ -6,6 +6,9 @@
 #include <map>
 #include <set>
 namespace skell {
+#ifdef SKELL_BOOTSTRAP_SCANNER
+extern "C" double sk_loopstep(double,double,double,double);
+#endif
 inline double decimal(View v){
     // Locale-independent conversion of the grammar's bounded decimal.
     std::istringstream in{std::string(v)};in.imbue(std::locale::classic());
@@ -196,8 +199,14 @@ struct RangeProof {
             const auto& b=e.nodes[n.args[1]];
             if(a.op!=ExprOp::name||local_index(f,token(e,a))!=change.operand||b.op!=ExprOp::literal)continue;
             const auto step=decimal(token(e,b));
-            if(step>0&&step<=1000000000.&&step==std::trunc(step))
+            if(step!=std::trunc(step))continue;
+#ifdef SKELL_BOOTSTRAP_SCANNER
+            const auto delta=sk_loopstep(static_cast<int>(n.op),step,static_cast<double>(f.locals[i].operand),1.);
+            if(delta!=0)collapsed.emplace(i,delta);
+#else
+            if(step>0&&step<=1000000000.&&step*static_cast<double>(f.locals[i].operand)<=4503599627370496.)
                 collapsed.emplace(i,n.op==ExprOp::sub?-step:step);
+#endif
         }
         // Pair only outermost sweeps, bounding code growth to one copy.
         if(bounded_kernel(f)){

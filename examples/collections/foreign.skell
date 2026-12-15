@@ -1,0 +1,8 @@
+skelly rune 2
+# Supply extern "C" double sk_import_calibrate(double,double) when linking.
+skell foreign calibrate with value as number, scale as number yields number
+skell recipe reading with x as number yields number
+skell return calibrate(x,2)+1
+skell end
+reveal reading
+awaken

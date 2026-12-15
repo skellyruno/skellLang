@@ -296,6 +296,32 @@ struct LLVMFunction {
             enter(bad);line("call void @llvm.trap()");line("unreachable");
             enter(good);return value;
         }
+        if(n.op==ExprOp::foreign){
+            std::string args;
+            for(const auto& input:locals){
+                if(!args.empty())args+=", ";
+                args+="double "+input;
+            }
+            return finite(instruction("call double @sk_import_"+function.name+"("+args+")"));
+        }
+        if(n.op==ExprOp::word){
+            const auto operand=[&](int j){
+                const auto v=arg(j);
+                const auto integer=checked_integer(v,llvm_number(4294967295.),true);
+                return instruction("trunc i64 "+integer+" to i32");
+            };
+            const auto a=operand(0);
+            const auto b=operand(1);
+            const auto name=token(e,n);
+            std::string result;
+            if(name=="rotl32")result=instruction("call i32 @llvm.fshl.i32(i32 "+a+", i32 "+a+", i32 "+b+")");
+            else{
+                const std::string op=name=="add32"?"add":name=="sub32"?"sub":name=="mul32"?"mul":
+                    name=="xor32"?"xor":name=="and32"?"and":"or";
+                result=instruction(op+" i32 "+a+", "+b);
+            }
+            return instruction("uitofp i32 "+result+" to double");
+        }
         if(n.op==ExprOp::call){
             std::string args;
             for(int j=0;j<n.argc;++j){
@@ -740,6 +766,7 @@ inline std::string emit_llvm(const Module& m,bool optimize=true,unsigned jobs=0,
     std::string result=R"IR(; SkellLang checked native binary64 IR
 declare double @llvm.fabs.f64(double)
 declare double @llvm.sqrt.f64(double)
+declare i32 @llvm.fshl.i32(i32, i32, i32)
 declare double @llvm.trunc.f64(double)
 declare void @llvm.trap()
 
@@ -801,6 +828,13 @@ entry:
 )IR";
     }
     const auto keep=reachable(m,m.exports,optimize);
+    for(std::size_t i=0;i<m.functions.size();++i){
+        const auto& f=m.functions[i];
+        if(!keep[i]||f.returns.nodes.back().op!=ExprOp::foreign)continue;
+        result+="declare double @sk_import_"+f.name+"(";
+        for(std::size_t j=0;j<f.inputs.size();++j)result+=j?", double":"double";
+        result+=")\n";
+    }
     std::vector<std::string> emitted(m.functions.size()),keys(m.functions.size());
     std::vector<const std::string*> cached(cache?m.functions.size():0,nullptr);
     // Resolve cache hits before scheduling. Only live misses need workers.

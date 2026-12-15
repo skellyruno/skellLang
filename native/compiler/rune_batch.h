@@ -16,6 +16,14 @@ inline std::string batch_shader(const Function& f){
             if(value>65535||value<0||std::floor(value)!=value)return {};
             const auto v=static_cast<std::uint64_t>(value);
             terms.push_back({std::to_string(v)+"u",v});
+        }else if(n.op==ExprOp::word){
+            const auto& a=terms.at(n.args[0]);
+            const auto& b=terms.at(n.args[1]);
+            const auto name=token(e,n);
+            if(name=="rotl32")return {};
+            const std::string op=name=="add32"?" + ":name=="sub32"?" - ":name=="mul32"?" * ":
+                                 name=="xor32"?" ^ ":name=="and32"?" & ":" | ";
+            terms.push_back({"("+a.text+op+b.text+")",4294967295ULL});
         }else if(n.op==ExprOp::add||n.op==ExprOp::mul){
             const auto& a=terms.at(n.args[0]);
             const auto& b=terms.at(n.args[1]);

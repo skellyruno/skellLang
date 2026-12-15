@@ -1,0 +1,28 @@
+skelly rune 2
+# Public 32-bit arithmetic. Addition, subtraction and product wrap modulo 2^32.
+skell recipe sumword with x as number, y as number yields number
+skell return add32(x,y)
+skell end
+skell recipe difference with x as number, y as number yields number
+skell return sub32(x,y)
+skell end
+skell recipe productword with x as number, y as number yields number
+skell return mul32(x,y)
+skell end
+skell recipe rotate with x as number, y as number yields number
+skell return rotl32(x,y)
+skell end
+skell recipe mixbits with x as number, y as number yields number
+skell return xor32(or32(x,y),and32(x,y))
+skell end
+skell recipe response with x as number yields number
+skell return (x*x+1)/(x+2)
+skell end
+skell derive slope from response by x
+reveal sumword
+reveal difference
+reveal productword
+reveal rotate
+reveal mixbits
+reveal slope
+awaken

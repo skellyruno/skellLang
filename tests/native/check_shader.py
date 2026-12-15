@@ -17,6 +17,14 @@ for size in (1, 63, 64, 65, 65537):
     result = compute_with_buffers({0: inputs}, {0: size * 4}, shaders["square"], n=(size + 63) // 64)
     assert bytes(result[0]) == expected.tobytes()
 print("PASS: generated WGSL exact u32 square and partial workgroups")
+if len(sys.argv)>2:
+    batch = Path(sys.argv[2]).read_text(encoding="utf-8")
+    word = re.search(r"shaders\.set\('scramble', `([^`]+)`\);",batch).group(1)
+    inputs = array("I",range(65536))
+    expected = array("I", ((x*65535)^(x+71) for x in inputs))
+    result = compute_with_buffers({0: inputs}, {0: len(inputs)*4}, word, n=1024)
+    assert bytes(result[0]) == expected.tobytes()
+    print("PASS: 65536 GPU integer results")
 
 # Validate both axes of partial workgroups and a non-multiple reduction.
 import numpy as np

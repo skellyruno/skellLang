@@ -30,7 +30,7 @@ inline Constant constant(const Expression& e,int i){
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
     if(n.op==ExprOp::literal)return {Kind::number,decimal(token(e,n)),false};
     if(n.op==ExprOp::truth)return {Kind::truth,0,token(e,n)=="true"};
-    if(n.op==ExprOp::dimension||n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup||n.op==ExprOp::checked_count||n.op==ExprOp::heap_alloc||n.op==ExprOp::heap_store||n.op==ExprOp::heap_length||n.op==ExprOp::heap_resize||n.op==ExprOp::heap_move||n.op==ExprOp::heap_release||n.op==ExprOp::heap_text_alloc||n.op==ExprOp::heap_text_move||n.op==ExprOp::heap_borrow||n.op==ExprOp::heap_text_borrow||n.op==ExprOp::heap_endborrow||n.op==ExprOp::heap_borrow_mut||n.op==ExprOp::heap_text_borrow_mut||n.op==ExprOp::fold||n.op==ExprOp::heap_scan)return {};
+    if(n.op==ExprOp::foreign||n.op==ExprOp::word||n.op==ExprOp::dimension||n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup||n.op==ExprOp::checked_count||n.op==ExprOp::heap_alloc||n.op==ExprOp::heap_store||n.op==ExprOp::heap_length||n.op==ExprOp::heap_resize||n.op==ExprOp::heap_move||n.op==ExprOp::heap_release||n.op==ExprOp::heap_text_alloc||n.op==ExprOp::heap_text_move||n.op==ExprOp::heap_borrow||n.op==ExprOp::heap_text_borrow||n.op==ExprOp::heap_endborrow||n.op==ExprOp::heap_borrow_mut||n.op==ExprOp::heap_text_borrow_mut||n.op==ExprOp::fold||n.op==ExprOp::heap_scan)return {};
     const auto a=constant(e,n.args[0]);
     if(a.kind==Kind::invalid)return {};
     if(n.op==ExprOp::positive)return a;
@@ -318,6 +318,19 @@ inline void emit_expr(Bytes& b,const RangeProof& proof,const WasmFrame& frame,co
         for(std::size_t j=0;j<slots.size();++j)byte(b,0x0b);
         return;
     }
+    case ExprOp::foreign:throw std::runtime_error("foreign recipes require native LLVM linking");
+    case ExprOp::word:{
+        const auto scratch=f.inputs.size()+f.locals.size();
+        for(int j=0;j<2;++j){
+            arg(j);byte(b,0x21);uleb(b,scratch);wasm_natural(b,scratch);
+            // trunc_u traps above UINT32_MAX, after integrality validation.
+            get(b,scratch);byte(b,0xab);
+        }
+        const auto name=token(e,n);
+        byte(b,name=="add32"?0x6a:name=="sub32"?0x6b:name=="mul32"?0x6c:
+               name=="and32"?0x71:name=="or32"?0x72:name=="xor32"?0x73:0x77);
+        byte(b,0xb8);return;
+    }
     case ExprOp::call:
         for(int j=0;j<n.argc;++j)arg(j);
         if(token(e,n)=="abs")byte(b,0x99);
@@ -520,7 +533,7 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
         if(!keep[fi])continue;
         const auto& f=m.functions[fi];Bytes body;
         const auto has_lookup=[](const Expression& e){
-            for(const auto& n:e.nodes)if(n.op==ExprOp::lookup||n.op==ExprOp::checked_count)return true;
+            for(const auto& n:e.nodes)if(n.op==ExprOp::word||n.op==ExprOp::lookup||n.op==ExprOp::checked_count)return true;
             return false;
         };
         const auto has_fold=[](const Expression& e){

@@ -1,0 +1,6 @@
+skelly rune 2
+skell recipe scramble with x as number yields number
+skell return xor32(mul32(x,65535),add32(x,71))
+skell end
+reveal scramble
+awaken

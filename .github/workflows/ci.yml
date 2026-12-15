@@ -126,6 +126,10 @@ jobs:
           build-frontend/skell compile examples/collections/solvers.skell solvers.ll
           build-frontend/skell compile examples/collections/borrowed.skell borrowed.ll
           build-frontend/skell compile examples/collections/kernels.skell kernels.ll
+          build-frontend/skell compile examples/collections/words.skell words.ll
+          build-frontend/skell compile examples/collections/foreign.skell foreign.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off tests/native/words.cpp words.ll foreign.ll -o build-frontend/words
+          build-frontend/words
           rustc --edition 2021 -O --crate-type staticlib tests/native/ranges.rs -o build-frontend/libranges.a
           clang++ -std=c++17 -O3 -ffp-contract=off tests/native/ranges.cpp solvers.ll borrowed.ll kernels.ll build-frontend/libranges.a -ldl -pthread -o build-frontend/ranges
           build-frontend/ranges
@@ -149,6 +153,8 @@ jobs:
           cmp borrowed.ll stage2-borrowed.ll
           build-frontend/stage2 compile examples/collections/kernels.skell stage2-kernels.ll
           cmp kernels.ll stage2-kernels.ll
+          build-frontend/stage2 compile examples/collections/words.skell stage2-words.ll
+          cmp words.ll stage2-words.ll
           build-frontend/stage2 compile examples/collections/main.skell stage2-mix.ll --module examples/collections/math.skell
           cmp mix.ll stage2-mix.ll
           build-frontend/stage2 check examples/package/main.skell --package examples/package/package.skell
@@ -228,7 +234,8 @@ jobs:
           fi
           python -m pip install wgpu==0.31.1 numpy
           export XDG_RUNTIME_DIR="$RUNNER_TEMP"
-          python tests/native/check_shader.py skell-batch.mjs
+          build-frontend/skell compile examples/collections/wordbatch.skell wordbatch.mjs
+          python tests/native/check_shader.py skell-batch.mjs wordbatch.mjs
       - name: Standalone compiler execution parity
         run: |
           build-frontend/skell check examples/RuneAudio.skell
@@ -246,6 +253,7 @@ jobs:
           node tests/native/check_challenges.mjs build-frontend/skell
           node tests/native/check_flow.mjs build-frontend/skell
           node tests/native/check_ranges.mjs build-frontend/skell
+          node tests/native/check_words.mjs build-frontend/skell
           node tests/native/bench_ranges.mjs build-frontend/skell
           if build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm; then exit 1; fi
       - name: Compile and execute JavaScript backend
