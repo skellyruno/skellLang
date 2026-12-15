@@ -80,3 +80,7 @@ challenges. Candidate compilation itself uses proof-checked structural
 selection, not a learned latency model. The next research stage is calibrated
 hardware-specific cost models, multi-state polynomial sum/recurrence synthesis,
 and opt-in replay of larger corpora with independent qualification.
+
+## Polynomial summation
+
+Two sequential exact integer assignments can be collapsed when one advances an index by an invariant stride and the other accumulates a polynomial of that index (degree <=3). Both assignment orders are supported, including modular overflow. The compiler computes symbolic forward differences and uses sum of binomial coefficients: total delta = sum of difference[j] * choose(n,j+1). Finite differences must terminate at zero; each synthesized coefficient is reconstructed by the existing proof checker. Count is validated first. For n<=4096, products for choose(n,1..4) fit in u64 whenever n>=k; when n<k a zero factor produces exact zero even with wrapping subtract. Division occurs only in these exact count products, not the modular value ring. Native u64/u128 and WASM u64; arbitrary nonlinear or coupled recurrence remains unchanged. Code uses direct formula, no runtime summation. Tests cover independent sequential oracle, both update orders, zero/max count, signed bit patterns and count traps.

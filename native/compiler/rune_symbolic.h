@@ -247,7 +247,82 @@ inline SymbolicLoop symbolic_loop(const Function& f,std::size_t pc){
         return loop;
     }catch(const SymbolicBudget&){return {};}
 }
-struct SymbolicReport {std::size_t expressions=0,nodes_removed=0,loops=0,affine=0,candidates=0;};
+// Two sequential additive assignments: index += invariant stride, and
+// accumulator += polynomial(index). Derive Newton coefficients by exact
+// finite differences. Degree <=3, so choose(n,1..4) fits in u64 before
+// division for the checked n<=4096. No division in the modular ring.
+struct PolynomialSum {
+    std::size_t index=0,accumulator=0;
+    SymbolicPlan stride;
+    std::vector<SymbolicPlan> differences;
+    explicit operator bool() const noexcept{return static_cast<bool>(stride)&&!differences.empty();}
+};
+inline PolynomialSum polynomial_sum(const Function& f,std::size_t pc){
+    if(pc+3>=f.locals.size()||f.locals[pc].flow!=Flow::repeat||
+       f.locals[pc+1].flow!=Flow::assign||f.locals[pc+2].flow!=Flow::assign||
+       f.locals[pc+3].flow!=Flow::finish||f.locals[pc+3].operand!=pc)return {};
+    const auto& first=f.locals[pc+1];const auto& second=f.locals[pc+2];
+    const auto kind=first.symbol.type;
+    if(!exact_word(kind)||second.symbol.type!=kind||first.operand==second.operand)return {};
+    try{
+        PolynomialRing ring(kind);
+        std::size_t original=0;
+        const auto delta=[&](const Local& change){
+            auto p=polynomial(ring,f,change.expr,static_cast<int>(change.expr.nodes.size()-1),kind,original);
+            ring.insert(p,{change.operand},ring.neg(Coefficient("1")));
+            return p;
+        };
+        const auto a=delta(first),b=delta(second);
+        const auto contains=[](const Polynomial& p,std::size_t slot){
+            for(const auto& t:p)if(std::binary_search(t.first.begin(),t.first.end(),slot))return true;
+            return false;
+        };
+        for(unsigned order=0;order<2;++order){
+            const auto& counter=order?second:first;
+            const auto& accum=order?first:second;
+            const auto& stride=order?b:a;
+            const auto& increment=order?a:b;
+            if(contains(stride,counter.operand)||contains(stride,accum.operand)||
+               contains(increment,accum.operand)||!contains(increment,counter.operand))continue;
+            std::size_t degree=0;
+            for(const auto& t:increment)degree=std::max(degree,static_cast<std::size_t>(std::count(t.first.begin(),t.first.end(),counter.operand)));
+            if(degree>3)continue;
+            PolynomialSum plan;plan.index=counter.operand;plan.accumulator=accum.operand;
+            plan.stride=search_symbolic(kind,stride,original);
+            if(!plan.stride)continue;
+            // If the index update occurs first, the summand uses i+d.
+            const auto at=[&](std::size_t k){
+                Polynomial replacement;ring.insert(replacement,{plan.index},Coefficient("1"));
+                for(const auto& t:stride)ring.insert(replacement,t.first,t.second*Coefficient(std::to_string(k)));
+                Polynomial result;
+                for(const auto& t:increment){
+                    Polynomial product;ring.insert(product,{},t.second);
+                    for(auto slot:t.first){
+                        Polynomial variable;
+                        if(slot==plan.index)variable=replacement;
+                        else ring.insert(variable,{slot},Coefficient("1"));
+                        product=ring.multiply(product,variable);
+                    }
+                    result=ring.sum(std::move(result),product);
+                }
+                return result;
+            };
+            std::vector<Polynomial> row;
+            for(std::size_t k=0;k<=degree+1;++k)row.push_back(at(k+(order?0:1)));
+            for(std::size_t k=0;k<=degree;++k){
+                auto candidate=search_symbolic(kind,row[0],original);
+                if(!candidate)return {};
+                plan.differences.push_back(std::move(candidate));
+                for(std::size_t j=0;j+1<row.size();++j)row[j]=ring.sum(row[j+1],row[j],true);
+                row.pop_back();
+            }
+            if(row.size()!=1||!row[0].empty())return {};
+            return plan;
+        }
+    }catch(const SymbolicBudget&){}
+    return {};
+}
+struct SymbolicReport {std::size_t expressions=0,nodes_removed=0,loops=0,affine=0,candidates=0,sums=0;};
 inline SymbolicReport symbolic_report(const Function& f){
     SymbolicReport report;
     const auto visit=[&](const auto& self,const Expression& e,int root)->void{
@@ -257,6 +332,8 @@ inline SymbolicReport symbolic_report(const Function& f){
         for(int j=0;j<n.argc;++j)self(self,e,n.args[j]);
     };
     for(std::size_t i=0;i<f.locals.size();++i){
+        const auto series=polynomial_sum(f,i);
+        if(series){++report.sums;++report.loops;report.candidates+=series.stride.candidates;for(const auto& p:series.differences)report.candidates+=p.candidates;}
         const auto loop=symbolic_loop(f,i);
         if(loop.delta){++report.loops;if(!loop.additive)++report.affine;report.candidates+=loop.delta.candidates+loop.multiplier.candidates;}
         const auto& e=f.locals[i].expr;visit(visit,e,static_cast<int>(e.nodes.size()-1));

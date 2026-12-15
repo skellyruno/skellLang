@@ -645,6 +645,25 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
                 get(body,slot);f64(body,static_cast<double>(l.operand));byte(body,0x65);byte(body,0x71);
                 get(body,slot);get(body,slot);append(body,Bytes{0x9d,0x61,0x71,0x04,0x40,0x05,0,0x0b});
                 if(optimize){
+                    const auto series=polynomial_sum(f,i);
+                    if(series){
+                        const auto count=[&](){get(body,slot);byte(body,0xb1);};
+                        const auto choose=[&](std::size_t k){
+                            count();
+                            for(std::size_t j=1;j<k;++j){
+                                count();symbolic_i64(body,std::to_string(j));append(body,Bytes{0x7d,0x7e});
+                            }
+                            if(k>1){symbolic_i64(body,k==2?"2":k==3?"6":"24");byte(body,0x80);}
+                        };
+                        get(body,series.accumulator);
+                        for(std::size_t j=0;j<series.differences.size();++j){
+                            emit_symbolic(body,series.differences[j]);choose(j+1);append(body,Bytes{0x7e,0x7c});
+                        }
+                        byte(body,0x21);uleb(body,series.accumulator);
+                        get(body,series.index);emit_symbolic(body,series.stride);count();
+                        append(body,Bytes{0x7e,0x7c,0x21});uleb(body,series.index);
+                        i+=3;continue;
+                    }
                     const auto loop=symbolic_loop(f,i);
                     if(loop.delta){
                         if(loop.additive){

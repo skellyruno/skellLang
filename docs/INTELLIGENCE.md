@@ -1,0 +1,54 @@
+# Bones intelligence and quantum computation
+
+Goal: a general computational platform with a verifiable classical/quantum
+intermediate representation, AI model training, automated algorithm discovery
+and eventually qualified heterogeneous hardware execution.
+
+## Implemented host baseline
+
+native/runtime/neural.h: configurable 2..16 layer dimensions (up to 1024
+each, <=1048576 trainable parameters), dense tanh hidden activations,
+stable log-sum-exp categorical cross entropy, analytic reverse backprop,
+mini-batch Adam, bounded work and reusable scratch. Reject invalid inputs
+before updating weights; stage Adam updates before commit. The CPU
+binary64 reference is not mixed precision, distributed training, generic
+autograd or a transformer. Model parameters can be copied and restored;
+restoring resets Adam state. No private data or external ML dependency.
+
+native/runtime/quantum.h: little-endian pure-state circuit simulator,
+<=20 qubits, bounded gate count/work, H/X/Z/S/T/Rx/Ry/Rz/CX/CZ/CP/SWAP,
+adjacent inverse cancellation under ideal unitary semantics, OpenQASM 3
+gate export, expectation Z. A classical state vector uses exponential
+memory (16 bytes per amplitude), no actual quantum device, noise model,
+measurement scheduling, pulse control, error correction or hardware
+routing. Floating-point simulation is approximate; canceled gates are
+not promised bitwise identical.
+
+Qualification: NativeScientificIntelligence. Independent central
+finite-difference gradient check, nonlinear classification using offset
+held-out grid, rejection without weight change, Bell and 20-qubit GHZ,
+inverse circuit on every four-qubit basis state, cancellation, QASM
+text check and one-qubit parameter-shift variational optimization.
+Do not claim training quality beyond the tested synthetic model.
+The source-level examples/collections/solvers.skell still demonstrate
+small training programs; these generalized libraries are C++ host code.
+
+## Research direction
+
+1. Typed source tensor graph and reverse-mode tensor AD with checked
+   shape/stride and ownership; stable softmax, attention, normalization,
+   embeddings and transformer training; compare against PyTorch.
+2. CPU SIMD/GPU mixed precision with numerical qualification; memory
+   planning, activation checkpointing and distributed training.
+3. Train the optimizer cost model using independently validated public
+   workloads, compiler/hardware fingerprints, held-out benchmark cases;
+   reject rules that lack semantic proof. No automatic production edits.
+4. Quantum circuit IR in Skeleton; lowering to OpenQASM 3, verification
+   against independent simulator, hardware-specific routing, measurement
+   and classical feedback; actual provider/hardware qualification only
+   when access is available. Hybrid classical/quantum optimization.
+5. No claim of AGI or quantum speedup from simulation. Evaluate models
+   and algorithms on objective held-out workloads and publish limitations.
+
+References: https://docs.pytorch.org/docs/stable/generated/torch.optim.Adam.html
+and https://openqasm.com/versions/3.0/index.html .

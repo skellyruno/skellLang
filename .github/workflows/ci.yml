@@ -120,6 +120,12 @@ jobs:
           python tests/native/check_science.py build-frontend/skell
           python tests/native/check_challenges.py build-frontend/skell
           python tests/native/check_symbolic.py build-frontend/skell
+          build-frontend/skell compile examples/collections/summation.skell sums.ll
+          clang++ -std=c++17 -O0 tests/native/summation.cpp sums.ll -o build-frontend/sums
+          build-frontend/sums
+          build-frontend/skell compile examples/collections/summation.skell raw-sums.ll --no-opt
+          clang++ -std=c++17 -O0 tests/native/summation.cpp raw-sums.ll -o build-frontend/raw-sums
+          build-frontend/raw-sums
           build-frontend/skell compile examples/collections/flow.skell flow.ll
           clang++ -std=c++17 -O3 -ffp-contract=off tests/native/flow.cpp flow.ll -o build-frontend/flow
           build-frontend/flow
@@ -259,6 +265,7 @@ jobs:
           node tests/native/check_words.mjs build-frontend/skell
           node tests/native/check_exact.mjs build-frontend/skell
           node tests/native/check_symbolic.mjs build-frontend/skell
+          node tests/native/check_summation.mjs build-frontend/skell
           node tests/native/bench_ranges.mjs build-frontend/skell
           if build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm; then exit 1; fi
       - name: Verify adaptive symbolic research corpus

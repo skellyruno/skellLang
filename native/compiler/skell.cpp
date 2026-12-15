@@ -127,6 +127,7 @@ void inspect(const skell::Module& m){
                  <<",\"symbolic_nodes_removed\":"<<symbolic.nodes_removed
                  <<",\"symbolic_loops\":"<<symbolic.loops
                  <<",\"symbolic_affine_loops\":"<<symbolic.affine
+                 <<",\"symbolic_polynomial_sums\":"<<symbolic.sums
                  <<",\"symbolic_verified_candidates\":"<<symbolic.candidates
                  <<",\"bounds_proven\":"<<proof.bounds.size()
                  <<",\"bounds_retained\":"<<(proof.guards-proof.bounds.size())

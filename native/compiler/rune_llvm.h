@@ -525,6 +525,30 @@ struct LLVMFunction {
                 const auto count=evaluate();
                 const auto trips=checked_integer(count,llvm_number(static_cast<double>(l.operand)),true);
                 if(optimize){
+                    const auto series=polynomial_sum(function,pc);
+                    if(series){
+                        const auto ty=llvm_type(series.stride.kind);
+                        const auto load=[&](std::size_t id){return instruction("load "+ty+", ptr %slot"+std::to_string(id));};
+                        const auto widen=[&](const std::string& v){return series.stride.kind==Kind::u128?instruction("zext i64 "+v+" to i128"):v;};
+                        auto result=load(series.accumulator);
+                        std::string product=trips;
+                        for(std::size_t j=0;j<series.differences.size();++j){
+                            if(j){
+                                const auto term=instruction("sub i64 "+trips+", "+std::to_string(j));
+                                product=instruction("mul i64 "+product+", "+term);
+                            }
+                            const auto choose=j?instruction("udiv i64 "+product+", "+std::string(j==1?"2":j==2?"6":"24")):product;
+                            const auto coeff=symbolic(series.differences[j]);
+                            const auto increment=instruction("mul "+ty+" "+coeff+", "+widen(choose));
+                            result=instruction("add "+ty+" "+result+", "+increment);
+                        }
+                        const auto stride=symbolic(series.stride);
+                        const auto advance=instruction("mul "+ty+" "+stride+", "+widen(trips));
+                        const auto index=instruction("add "+ty+" "+load(series.index)+", "+advance);
+                        line("store "+ty+" "+result+", ptr %slot"+std::to_string(series.accumulator));
+                        line("store "+ty+" "+index+", ptr %slot"+std::to_string(series.index));
+                        locals.resize(locals.size()+4);pc+=3;continue;
+                    }
                     const auto loop=symbolic_loop(function,pc);
                     if(loop.delta){
                         const auto ty=llvm_type(loop.delta.kind);
