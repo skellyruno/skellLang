@@ -8,6 +8,7 @@ namespace skell::math {
 class TensorGraph {
 public:
     using Id=std::size_t;
+    enum class LinearOrder {dot,packed};
     struct Shape {std::size_t rows,cols;};
 private:
     enum class Op {input,add,bias,linear,tanh,rms,gather,attention,loss};
@@ -21,6 +22,7 @@ private:
         Node(Shape s,Op k,Numbers v):shape(s),op(k),value(std::move(v)){}
     };
     std::vector<Node> nodes_;
+    LinearOrder order_;
     std::size_t cells_=0,work_=0;
     static constexpr std::size_t cell_cap=4194304,work_cap=134217728;
     const Node& get(Id id) const{return nodes_.at(id);}
@@ -34,11 +36,14 @@ private:
         if(nodes_.size()>=512||n.value.size()!=size(n.shape)||
            2*n.value.size()+n.aux.size()>cell_cap-cells_)throw std::length_error("tensor graph storage budget");
         domain(n.value);domain(n.aux);
-        cells_+=2*n.value.size()+n.aux.size();
-        n.grad.resize(n.value.size(),0.);nodes_.push_back(std::move(n));return nodes_.size()-1;
+        const auto added=2*n.value.size()+n.aux.size();
+        n.grad.resize(n.value.size(),0.);nodes_.push_back(std::move(n));cells_+=added;return nodes_.size()-1;
     }
 public:
-    TensorGraph(){nodes_.reserve(48);}
+    explicit TensorGraph(LinearOrder order=LinearOrder::dot):order_(order){
+        if(order!=LinearOrder::dot&&order!=LinearOrder::packed)throw std::invalid_argument("tensor linear order");
+        nodes_.reserve(48);
+    }
     std::size_t node_count() const noexcept{return nodes_.size();}
     std::size_t reserved_cells() const noexcept{return cells_;}
     const Numbers& value(Id id) const{return get(id).value;}
@@ -66,8 +71,17 @@ public:
         const Shape sh{x.shape.rows,y.shape.rows};const auto count=size(sh);
         if(count>work_cap/x.shape.cols)throw std::length_error("tensor linear budget");
         charge(count*x.shape.cols);Numbers out(count,0.);
-        for(std::size_t i=0;i<sh.rows;++i)for(std::size_t j=0;j<sh.cols;++j)
-            for(std::size_t k=0;k<x.shape.cols;++k)out[i*sh.cols+j]+=x.value[i*x.shape.cols+k]*y.value[j*x.shape.cols+k];
+        if(order_==LinearOrder::dot){
+            for(std::size_t i=0;i<sh.rows;++i)for(std::size_t j=0;j<sh.cols;++j)
+                for(std::size_t k=0;k<x.shape.cols;++k)out[i*sh.cols+j]+=x.value[i*x.shape.cols+k]*y.value[j*x.shape.cols+k];
+        }else{
+            // Packing enables independent output SIMD lanes without
+            // reassociating the increasing-k accumulation of any output.
+            Numbers packed(y.value.size());
+            for(std::size_t j=0;j<sh.cols;++j)for(std::size_t k=0;k<x.shape.cols;++k)
+                packed[k*sh.cols+j]=y.value[j*x.shape.cols+k];
+            matrix_rows(x.value.data(),packed.data(),out.data(),0,sh.rows,x.shape.cols,sh.cols);
+        }
         Node n(sh,Op::linear,std::move(out));n.args={a,b,0};return append(std::move(n));
     }
     Id tanh(Id a){

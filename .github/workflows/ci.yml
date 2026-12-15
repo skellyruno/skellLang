@@ -73,6 +73,19 @@ jobs:
         run: ctest --test-dir build-frontend -C Release --output-on-failure --no-tests=error
       - name: Report scientific challenge measurements
         run: ctest --test-dir build-frontend -C Release -R 'NativeScientific' -V --no-tests=error
+      - name: Evolve and resume public synthetic architecture lineage
+        if: runner.os == 'Linux'
+        run: |
+          build-frontend/SkellEvolve build-frontend/evolution-generation1.txt
+          build-frontend/SkellEvolve build-frontend/evolution-generation1.txt build-frontend/evolution-generation2.txt
+          python -c "from pathlib import Path; a=Path('build-frontend/evolution-generation1.txt').read_text().splitlines(); b=Path('build-frontend/evolution-generation2.txt').read_text().splitlines(); assert a[0]=='awaken-evolution-v1 1' and b[0]=='awaken-evolution-v1 2' and a[1:]==b[1:2]"
+      - name: Preserve public evolutionary lineage
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: awaken-architecture-lineage
+          path: build-frontend/evolution-generation*.txt
+          if-no-files-found: error
       - name: Windows standalone compiler artifact
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

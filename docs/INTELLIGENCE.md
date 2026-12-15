@@ -60,3 +60,33 @@ native/runtime/transformer.h implements a bounded CPU reference decoder block wi
 ## Tensor-level differentiation
 
 TensorGraph is a bounded native CPU matrix graph with one reverse-mode node per tensor operation. Supports linear (transposed weights), add, bias, tanh, gather, RMS normalization, fused causal multihead attention and masked categorical loss. Reverse rules accumulate alias gradients; backward visits only ancestors and resets gradients between runs. Optional tensor backend in TinyTransformer shares parameter layout, initialization, checkpoint and optimizer with the scalar reference. Larger bounded shapes: vocabulary <=256, context <=64, width <=128, hidden <=256. Limits are admission limits, not all combinations guaranteed to fit graph work/storage caps. NativeScientificTensorGraph checks independent finite differences, scalar trajectory parity, wider model training and same-process timing. Still C++ host graph, not a full source tensor language, stacked decoder, GPU backend or distributed runtime.
+
+
+## Phase XII: evolutionary graph research
+
+The tensor decoder now accepts 1..4 attention/MLP blocks. Extra block
+parameters append after the original head, leaving old single-block
+layout and default scalar behavior intact. Each block participates in
+tensor reverse differentiation. Dot and packed linear execution orders
+preserve increasing inner-index accumulation; strict-build bitwise
+parity and alternating timing tests qualify the schedules. No automatic
+hardware switch is installed.
+
+    build-frontend/SkellEvolve generation1.txt
+    build-frontend/SkellEvolve generation1.txt generation2.txt
+
+Each run mutates width, heads, hidden width or block count, trains up to
+five bounded candidates for identical step budgets on a common synthetic
+task and ranks held-out accuracy/loss/parameter count. Independent
+qualification retrains the incumbent and selected candidate with a
+different seed and split. Only a non-regressing accuracy, bounded loss
+and meaningful quality/size improvement may promote a candidate. If
+the candidate fails, retain the incumbent; do not search the qualification
+set for another winner. WorkerPool runs independent candidates with
+deterministic data and seeds. The versioned, exclusive-output lineage
+stores 32 generations of architecture and qualification evidence;
+no persistent model weights or source rewrite. Fresh synthetic splits
+can overlap prior generations, so this is not a generalization claim
+beyond this task family. Training time and structural size do not
+establish accelerator latency. CI runs two successive generations,
+preserves the first record, and publishes public synthetic evidence.

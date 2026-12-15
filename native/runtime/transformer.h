@@ -56,6 +56,9 @@ public:
 private:
     std::size_t vocab_,context_,width_,heads_,hidden_;
     std::size_t embedding_,position_,norm1_,q_,k_,v_,o_,norm2_,up_,down_,head_,bias_;
+    struct Block {std::size_t norm1,q,k,v,o,norm2,up,down;};
+    std::vector<Block> extra_blocks_;
+    TensorGraph::LinearOrder linear_order_;
     Values weights_,first_,second_,gradient_,proposal_,new_first_,new_second_;
     double beta1_=1.,beta2_=1.;
     std::uint64_t steps_=0;
@@ -171,17 +174,21 @@ private:
         const auto position=parameter(position_,context_,width_);
         const auto token_rows=g.gather(embeddings,input),position_rows=g.gather(position,positions);
         const auto x=g.add(token_rows,position_rows);
-        const auto normal=g.rms(x,parameter(norm1_,1,width_));
-        const auto query=g.linear(normal,parameter(q_,width_,width_));
-        const auto key=g.linear(normal,parameter(k_,width_,width_));
-        const auto val=g.linear(normal,parameter(v_,width_,width_));
-        const auto attended=g.attention(query,key,val,heads_);
-        const auto projected=g.linear(attended,parameter(o_,width_,width_));
-        const auto residual=g.add(projected,x);
-        const auto normal2=g.rms(residual,parameter(norm2_,1,width_));
-        const auto middle=g.tanh(g.linear(normal2,parameter(up_,hidden_,width_)));
-        const auto down=g.linear(middle,parameter(down_,width_,hidden_));
-        const auto final=g.add(down,residual);
+        const auto block=[&](Graph::Id input_id,const Block& b){
+            const auto normal=g.rms(input_id,parameter(b.norm1,1,width_));
+            const auto query=g.linear(normal,parameter(b.q,width_,width_));
+            const auto key=g.linear(normal,parameter(b.k,width_,width_));
+            const auto val=g.linear(normal,parameter(b.v,width_,width_));
+            const auto attended=g.attention(query,key,val,heads_);
+            const auto projected=g.linear(attended,parameter(b.o,width_,width_));
+            const auto residual=g.add(projected,input_id);
+            const auto normal2=g.rms(residual,parameter(b.norm2,1,width_));
+            const auto middle=g.tanh(g.linear(normal2,parameter(b.up,hidden_,width_)));
+            const auto down=g.linear(middle,parameter(b.down,width_,hidden_));
+            return g.add(down,residual);
+        };
+        auto final=block(x,{norm1_,q_,k_,v_,o_,norm2_,up_,down_});
+        for(const auto& b:extra_blocks_)final=block(final,b);
         const auto logits=g.linear(final,parameter(head_,vocab_,width_));
         return g.bias(logits,parameter(bias_,1,vocab_));
     }
@@ -190,7 +197,7 @@ private:
         if(differentiate)std::fill(gradient_.begin(),gradient_.end(),0.);
         double total=0.;
         for(const auto& ex:batch){
-            Graph g;GraphParameters parameters;
+            Graph g(linear_order_);GraphParameters parameters;
             const auto logits=graph_forward(g,ex.input,parameters);
             const auto loss=g.loss(logits,ex.target);total+=g.value(loss)[0];
             if(differentiate){
@@ -233,10 +240,13 @@ private:
     }
 public:
     TinyTransformer(std::size_t vocab,std::size_t context,std::size_t width,std::size_t heads,std::size_t hidden,
-                    std::uint64_t seed=43,AdamKernel adam=adam_reference,bool tensor_backend=false):
-        vocab_(vocab),context_(context),width_(width),heads_(heads),hidden_(hidden),adam_(adam),tensor_backend_(tensor_backend){
+                    std::uint64_t seed=43,AdamKernel adam=adam_reference,bool tensor_backend=false,
+                    std::size_t blocks=1,TensorGraph::LinearOrder order=TensorGraph::LinearOrder::dot):
+        vocab_(vocab),context_(context),width_(width),heads_(heads),hidden_(hidden),linear_order_(order),adam_(adam),tensor_backend_(tensor_backend){
         if(vocab<2||vocab>(tensor_backend?256u:32u)||!context||context>(tensor_backend?64u:8u)||!width||width>(tensor_backend?128u:16u)||!heads||width%heads||!hidden||hidden>(tensor_backend?256u:32u)||!seed||!adam)
             throw std::invalid_argument("transformer topology budget");
+        if(!blocks||blocks>4||(!tensor_backend&&blocks!=1))throw std::invalid_argument("transformer block budget");
+        if(order!=TensorGraph::LinearOrder::dot&&order!=TensorGraph::LinearOrder::packed)throw std::invalid_argument("transformer execution order");
         embedding_=allocate(vocab*width);position_=allocate(context*width);norm1_=allocate(width);
         q_=allocate(width*width);k_=allocate(width*width);v_=allocate(width*width);o_=allocate(width*width);
         norm2_=allocate(width);up_=allocate(width*hidden);down_=allocate(hidden*width);
@@ -246,6 +256,15 @@ public:
         initialize(up_,width*hidden,width,hidden,seed);initialize(down_,hidden*width,hidden,width,seed);
         initialize(head_,vocab*width,width,vocab,seed);
         for(std::size_t j=0;j<width;++j){weights_[norm1_+j]=1.;weights_[norm2_+j]=1.;}
+        for(std::size_t i=1;i<blocks;++i){
+            Block b{};
+            b.norm1=allocate(width);b.q=allocate(width*width);b.k=allocate(width*width);b.v=allocate(width*width);
+            b.o=allocate(width*width);b.norm2=allocate(width);b.up=allocate(width*hidden);b.down=allocate(hidden*width);
+            for(auto at:{b.q,b.k,b.v,b.o})initialize(at,width*width,width,width,seed);
+            initialize(b.up,width*hidden,width,hidden,seed);initialize(b.down,hidden*width,hidden,width,seed);
+            for(std::size_t j=0;j<width;++j){weights_[b.norm1+j]=1.;weights_[b.norm2+j]=1.;}
+            extra_blocks_.push_back(b);
+        }
         first_.resize(weights_.size());second_.resize(weights_.size());gradient_.resize(weights_.size());
         proposal_.resize(weights_.size());new_first_.resize(weights_.size());new_second_.resize(weights_.size());
         leaves_.reserve(weights_.size());
@@ -256,7 +275,12 @@ public:
     std::size_t graph_nodes() const noexcept{return graph_nodes_;}
     std::size_t graph_cells() const noexcept{return graph_cells_;}
     void use_tensor_backend(){tensor_backend_=true;}
-    std::vector<std::size_t> parameter_groups() const{return {embedding_,position_,norm1_,q_,k_,v_,o_,norm2_,up_,down_,head_,bias_};}
+    std::size_t blocks() const noexcept{return extra_blocks_.size()+1;}
+    std::vector<std::size_t> parameter_groups() const{
+        std::vector<std::size_t> out{embedding_,position_,norm1_,q_,k_,v_,o_,norm2_,up_,down_,head_,bias_};
+        for(const auto& b:extra_blocks_)for(auto at:{b.norm1,b.q,b.k,b.v,b.o,b.norm2,b.up,b.down})out.push_back(at);
+        return out;
+    }
     Checkpoint checkpoint() const{return {weights_,first_,second_,beta1_,beta2_,steps_};}
     void restore(const Checkpoint& cp){
         const auto n=weights_.size();
@@ -272,7 +296,7 @@ public:
     double differentiate(const std::vector<Example>& batch){return objective(batch,true);}
     Values logits(const Tokens& input,std::size_t position){
         if(position>=input.size())throw std::invalid_argument("transformer output position");
-        if(tensor_backend_){Graph g;GraphParameters parameters;const auto output=graph_forward(g,input,parameters);const auto& values=g.value(output);return Values(values.data()+position*vocab_,values.data()+(position+1)*vocab_);}
+        if(tensor_backend_){Graph g(linear_order_);GraphParameters parameters;const auto output=graph_forward(g,input,parameters);const auto& values=g.value(output);return Values(values.data()+position*vocab_,values.data()+(position+1)*vocab_);}
         const auto result=forward(input);Values out;
         for(auto id:result[position])out.push_back(tape_.value(id));
         return out;
