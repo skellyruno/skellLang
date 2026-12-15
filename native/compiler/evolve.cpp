@@ -5,6 +5,8 @@
 #include "../runtime/transformer.h"
 #include "awaken_training.h"
 #include "awaken_expression.h"
+#include "awaken_policy.h"
+#include "../runtime/neural.h"
 #include <optional>
 #ifdef SKELL_COMPILED_EXPRESSION
 extern "C" double sk_discoverweight(double,double,double,double,double,double);
@@ -169,6 +171,40 @@ double proposal_score(const State& state,const Genome& candidate){
     // less often, without permanently excluding them on one task.
     return (x.reward+.25)/static_cast<double>(1+x.trials)+.25/std::sqrt(1.+x.trials);
 }
+skell::awaken::Features policy_features(const Genome& g){
+    skell::awaken::Features x{};
+    x[0]=static_cast<double>(g.width)/32.;x[1]=static_cast<double>(g.heads)/8.;
+    x[2]=static_cast<double>(g.hidden)/64.;x[3]=static_cast<double>(g.blocks)/3.;
+    x[4]=static_cast<double>(g.rate)/2.;x[5]=static_cast<double>(g.decay)/7.;
+    x[6]=static_cast<double>(g.rule)/3.;x[7]=g.expression=="-"?0.:1.;
+    if(g.expression!="-"){
+        x[8]=static_cast<double>(g.expression.size())/15.;
+        x[9]=static_cast<double>(std::count(g.expression.begin(),g.expression.end(),'*'))/15.;
+        x[10]=static_cast<double>(std::count(g.expression.begin(),g.expression.end(),'r'))/15.;
+        x[11]=static_cast<double>(std::count(g.expression.begin(),g.expression.end(),'i'))/15.;
+    }
+    return x;
+}
+skell::awaken::Policy history_policy(const State& state){
+    std::vector<skell::awaken::Observation> train,holdout;
+    for(std::size_t i=0;i<state.history.size();++i){
+        const auto& record=state.history[i];
+        if(record.evidence.empty()||record.evidence.front().failed)continue;
+        auto& destination=i+1==state.history.size()?holdout:train;
+        const auto& base=record.evidence.front().score;
+        for(std::size_t j=1;j<record.evidence.size();++j){
+            const auto& item=record.evidence[j];
+            double reward=-2.;
+            if(!item.failed){
+                reward=(static_cast<double>(item.score.correct)-static_cast<double>(base.correct))/32.+
+                    std::max(-1.,std::min(1.,(base.loss-item.score.loss)/(1.+base.loss)));
+                if(j==record.selected&&!record.promoted)reward-=.5;
+            }
+            destination.push_back({policy_features(item.genome),reward});
+        }
+    }
+    return skell::awaken::qualify_policy(train,holdout);
+}
 std::vector<Genome> mutations(Genome g,unsigned generation,const State& state){
     std::vector<Genome> out{g};
     const auto add=[&](Genome candidate){
@@ -199,8 +235,14 @@ std::vector<Genome> mutations(Genome g,unsigned generation,const State& state){
     if(!proposals.empty()){
         const auto exploration=proposals[generation%proposals.size()];
         add(exploration);
+        const auto policy=history_policy(state);
+        std::printf("Proposal policy: neural %s, held-out MSE %.9g vs constant %.9g\n",
+            policy.enabled?"enabled":"fallback",policy.learned_error,policy.baseline_error);
+        const auto priority=[&](const Genome& candidate){
+            return proposal_score(state,candidate)+.25*policy.score(policy_features(candidate));
+        };
         std::stable_sort(proposals.begin(),proposals.end(),[&](const Genome& left,const Genome& right){
-            return proposal_score(state,left)>proposal_score(state,right);
+            return priority(left)>priority(right);
         });
         for(const auto& proposal:proposals){if(out.size()>=8)break;add(proposal);}
         candidate=proposals.front();candidate.decay=4+generation%4;add(candidate);
@@ -379,7 +421,7 @@ skell::awaken::Expression exported_expression(const State& state){
 }
 std::string genome_identity(const Genome& g){std::ostringstream out;out.imbue(std::locale::classic());write_genome(out,g);return out.str();}
 void champion_checkpoint(const State& state,const char* input,const char* output,unsigned additional){
-    if(state.history.empty()||!additional||additional>1000)throw std::invalid_argument("checkpoint training budget");
+    if(state.history.empty()||!additional||additional>2000)throw std::invalid_argument("checkpoint training budget");
     const auto& g=state.history.back().champion;
     const auto expr=optimizer_expression(g);
     Model model(10,3,g.width,g.heads,g.hidden,43,kernel(g.rule),true,g.blocks);
@@ -418,6 +460,70 @@ void champion_checkpoint(const State& state,const char* input,const char* output
     save_bytes(output,out.str());
     std::printf("Champion checkpoint: %zu parameters, %llu steps\n",cp.parameters.size(),static_cast<unsigned long long>(cp.steps));
 }
+// Transfer only the optimizer, not transformer weights or topology.
+// Independent dense classifiers, equal data/batch/initialization budgets.
+struct DenseData {skell::math::Numbers values;std::vector<std::size_t> labels;};
+DenseData dense_data(unsigned task,bool holdout){
+    DenseData out;
+    const int count=holdout?20:15;
+    for(int i=0;i<count;++i)for(int j=0;j<count;++j){
+        const double a=-1.+2.*(static_cast<double>(i)+(holdout?.37:.5))/count;
+        const double b=-1.+2.*(static_cast<double>(j)+(holdout?.73:.5))/count;
+        out.values.push_back(a);out.values.push_back(b);
+        // Ring boundary and nonlinear interaction, unrelated to token retrieval.
+        out.labels.push_back(task==0?(a*a+b*b>.5?1u:0u):(a*b+.2*a-.1*b>0.?1u:0u));
+    }
+    return out;
+}
+struct TransferScore {double loss=0.,ms=0.;std::size_t correct=0,total=0,parameters=0;bool failed=false;};
+TransferScore transfer(const Genome& g,unsigned task,std::uint64_t seed,unsigned steps){
+    using skell::math::DenseNetwork;
+    const auto training=dense_data(task,false),test=dense_data(task,true);
+    DenseNetwork model({2,24,12,2},seed);
+    const auto expr=optimizer_expression(g);
+    Random rng{seed^0x91936e2a8f2b1771ULL};
+    skell::math::Numbers values(64);std::vector<std::size_t> labels(32);
+    const auto start=std::chrono::steady_clock::now();
+    TransferScore score;score.parameters=model.parameters().size();score.total=test.labels.size();
+    try{
+        for(unsigned step=0;step<steps;++step){
+            for(std::size_t i=0;i<labels.size();++i){
+                const auto at=rng.below(training.labels.size());
+                values[2*i]=training.values[2*at];values[2*i+1]=training.values[2*at+1];labels[i]=training.labels[at];
+            }
+            const auto decay=decay_at(g,expr,model.steps());
+            model.train_with(values,labels,learning_rate(g.rate),[&](double weight,double m,double v,double p,double q,double rate){
+                return expr?expr->update(weight,m,v,p,q,rate):kernel(g.rule)(weight,m,v,p,q,rate);
+            },decay[0],decay[1],decay[2],decay[3]);
+        }
+        score.ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+        score.loss=model.loss(test.values,test.labels);
+        for(std::size_t i=0;i<score.total;++i)
+            if(model.predict({test.values[2*i],test.values[2*i+1]})==test.labels[i])++score.correct;
+        if(!std::isfinite(score.loss)||score.loss<0.)throw std::domain_error("transfer loss");
+    }catch(const std::domain_error&){score.failed=true;}
+    return score;
+}
+void transfer_audit(const State& state,const char* output){
+    if(state.history.empty())throw std::invalid_argument("transfer lineage");
+    const auto& champion=state.history.back().champion;
+    std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(17);
+    out<<"awaken-transfer-v1 "<<state.history.size()<<'\n'<<genome_identity(champion)<<'\n';
+    out<<"task seed optimizer rate steps parameters correct total loss elapsed_ms failed\n";
+    for(unsigned task=0;task<2;++task)for(std::uint64_t seed:{17u,43u,97u}){
+        for(unsigned variant=0;variant<4;++variant){
+            Genome candidate;
+            if(variant==3)candidate=champion;else candidate.rate=variant;
+            const auto score=transfer(candidate,task,seed,600);
+            out<<task<<' '<<seed<<' '<<(variant==3?"champion":"adam")<<' '<<candidate.rate<<' '
+               <<600<<' '<<score.parameters<<' '<<score.correct<<' '<<score.total<<' '<<score.loss<<' '
+               <<score.ms<<' '<<score.failed<<'\n';
+            if(variant<3&&score.failed)throw std::domain_error("Adam transfer baseline failure");
+        }
+    }
+    save_bytes(output,out.str());
+    std::puts("PASS: recorded 24 fixed-budget optimizer transfer trials; no automatic promotion");
+}
 unsigned parse_steps(const std::string& s){
     if(s.empty()||s.size()>4||s.find_first_not_of("0123456789")!=std::string::npos)throw std::invalid_argument("step count");
     return static_cast<unsigned>(std::stoul(s));
@@ -454,6 +560,9 @@ int schedule_test(){
 }
 int main(int argc,char** argv){
     try{
+        if(argc==4&&std::string(argv[1])=="--transfer-audit"){
+            transfer_audit(load(argv[2]),argv[3]);return 0;
+        }
         if(argc==5&&std::string(argv[1])=="--checkpoint"){
             champion_checkpoint(load(argv[2]),nullptr,argv[3],parse_steps(argv[4]));return 0;
         }
@@ -504,6 +613,15 @@ int main(int argc,char** argv){
             const auto a=decay_at(scheduled,generated,step);
             if(!(a[0]>0.&&a[0]<1.&&a[2]>0.&&a[2]<1.&&a[0]+a[1]==1.&&a[2]+a[3]==1.))return 14;
         }}
+        // Independent deterministic regression for the neural gate: a
+        // feature-dependent reward should beat a constant on new points.
+        std::vector<skell::awaken::Observation> policy_train,policy_test;
+        for(unsigned i=0;i<64;++i){
+            skell::awaken::Features x{};x[0]=static_cast<double>(i)/63.;
+            ((i%4)==0?policy_test:policy_train).push_back({x,2.*x[0]-1.});
+        }
+        const auto learned=skell::awaken::qualify_policy(policy_train,policy_test);
+        if(!learned.enabled||skell::awaken::qualify_policy({},policy_test).enabled)return 15;
         WorkerPool pool(4);
         state.history.push_back(evolve(state,pool));
         std::ostringstream out;write(out,state);

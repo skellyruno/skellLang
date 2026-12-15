@@ -121,20 +121,30 @@ public:
     }
     // Compute the entire proposed update before publishing any parameter
     // or optimizer state. Invalid batches leave trained weights unchanged.
-    double train(const Numbers& input,const std::vector<std::size_t>& labels,double rate){
-        if(!std::isfinite(rate)||rate<=0.||rate>1.||steps_>=10000000)throw std::invalid_argument("Adam step budget");
+    template<class Update>
+    double train_with(const Numbers& input,const std::vector<std::size_t>& labels,double rate,Update update,
+                      double b1,double a1,double b2,double a2){
+        if(!std::isfinite(rate)||rate<=0.||rate>1.||steps_>=10000000||
+           !(b1>=0.&&b1<1.&&a1>0.&&a1<=1.&&b2>=0.&&b2<1.&&a2>0.&&a2<=1.)||
+           std::abs(b1+a1-1.)>1e-12||std::abs(b2+a2-1.)>1e-12)
+            throw std::invalid_argument("network optimizer budget");
         const auto value=differentiate(input,labels);
-        const double p1=beta1_power_*.9,p2=beta2_power_*.999;
+        const double p1=beta1_power_*b1,p2=beta2_power_*b2;
         for(std::size_t i=0;i<weights_.size();++i){
             const double g=gradient_[i];
-            new_first_[i]=finite(.9*first_[i]+.1*g);
-            new_second_[i]=finite(.999*second_[i]+.001*g*g);
-            const double update=(new_first_[i]/(1.-p1))/(std::sqrt(new_second_[i]/(1.-p2))+1e-8);
-            proposal_[i]=finite(weights_[i]-rate*update);
+            new_first_[i]=finite(b1*first_[i]+a1*g);
+            new_second_[i]=finite(b2*second_[i]+a2*g*g);
+            proposal_[i]=finite(update(weights_[i],new_first_[i],new_second_[i],p1,p2,rate));
         }
         bounded(proposal_,1000000.);
         weights_.swap(proposal_);first_.swap(new_first_);second_.swap(new_second_);
         beta1_power_=p1;beta2_power_=p2;++steps_;return value;
+    }
+    double train(const Numbers& input,const std::vector<std::size_t>& labels,double rate){
+        return train_with(input,labels,rate,[](double w,double m,double v,double p,double q,double lr){
+            const double delta=(m/(1.-p))/(std::sqrt(v/(1.-q))+1e-8);
+            return w-lr*delta;
+        },.9,.1,.999,.001);
     }
 };
 }

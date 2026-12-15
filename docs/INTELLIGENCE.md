@@ -163,3 +163,31 @@ steps byte-for-byte. Checkpoints are bounded, exclusively created and not
 authenticated. This is a separate training stream, not a saved qualification
 winner. Hardware cost learning, real datasets, arbitrary tensor lowering,
 distributed and quantum execution remain outstanding.
+
+## Phase XVI: independent transfer and learned proposal qualification
+
+Phase XV passed all nine CI jobs, generated native callback parity, and
+60+60 checkpoint continuation. Generation two promoted a synthesized
+update (sb+b*, decay 6), but arithmetic remained only 3/32 correct.
+Phase XVI adds an opt-in transfer audit of the archived optimizer (not
+weights/topology) on two independently generated dense-classifier task
+families, three matched seeds, 600 updates, and three Adam rates. Records
+include all 24 outcomes, parameter counts, losses, accuracy, failures and
+training elapsed time. Identical model/data budgets do not imply identical
+FLOPs. No transfer outcome automatically promotes a candidate.
+
+A deterministic six-hidden-unit reward predictor uses features of earlier
+generations and is admitted only if its latest-generation holdout MSE
+beats a constant by a margin. The predictor only nudges proposal ordering;
+archive heuristic, exploration and independent training qualification remain.
+This is neural-guided ranking, not an evolved meta-search algorithm.
+
+A separate hypothesis test induces cyclic translations from two observations
+and checks composed unseen inputs/depths against an iterative oracle. The
+translation hypothesis is explicitly supplied; this is not open-ended
+mathematical reasoning. A small shape-checked host tensor DAG lowers to
+existing TensorGraph operations and measures parity-qualified dot/packed
+execution on four widths. This is a host IR prototype, not source tensor
+compilation, GPU generation or a learned hardware policy. CI also compares
+1000+1000 resumed champion updates against 2000 uninterrupted updates.
+No production changes or universal acceleration claim.
