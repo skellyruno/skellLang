@@ -1,5 +1,58 @@
 # SkellLang handoff — 2026-12-14 🩻
 
+## Phase IV • exact recurrences, exclusive borrows and tensor scheduling
+
+Implementation `faa01f026a50e0a269ffdf9fe6093249f85799af` follows
+`2c8e0df6286b8819522bcf0f167e9c006cd779d4`. Continue on
+`feat/legacy-native-controls-20261212`, fetch first and read both AGENTS files.
+Check [draft PR 7](https://github.com/skellyruno/skellLang/pull/7) for CI
+on the pushed revision and Linux C++/Rust comparisons. Keep main untouched.
+
+- [Source examples](examples/collections/kernels.skell) exercise multiple
+  borrowed and borrowmut parameters, exclusive matrix output, shared inputs
+  and a closed-form stride. The standalone compiler accepts up to eight
+  arguments, borrows first, vectors or rank-two tensors. At a call, follow
+  moves and aliases back to their allocation. Shared inputs can coincide.
+  Every writable argument must be exclusive. Typed inlining rebinds stores,
+  shapes, scalar references and branch/loop slots. Calls remain private,
+  whole let initializers or final returns with named arguments. Borrowed
+  callees cannot resize, release, return owners or call other borrowers.
+  Expansion charges bindings and loop counters, plus the expanded work budget.
+- RangeProof identifies single-update integer recurrences with a literal
+  step and exact bounded intermediates. Both targets preserve count validation
+  and the zero-trip value. Guarded native outer loops with nested work emit
+  two sweeps per back edge, testing the remaining count between sweeps.
+  Inspect exposes closed_form_loops and paired_native_sweeps. Forcing four
+  interleaved groups alone regressed in one paired timing. Two groups and
+  paired sweeps measured 0.7768 → 0.7510 µs locally, 2048 bitwise matches.
+  Treat this small difference as inconclusive. No fast math or unchecked
+  pointer assumptions. See [LLVM vectorization](https://llvm.org/docs/Vectorizers.html).
+- Stage two delegates infix opcode construction, comparison chaining and
+  literal identity selection to RuneLexer.skell. C++ still owns Pratt control,
+  symbol resolution, most IR and emission. This is partial bootstrapping.
+- Compiled web batch modules export
+  `multiplyTensors(left,right,m,k,n,mode="auto")` for row-major Float64Array
+  inputs. It returns a promise for backend, shape and values. Total cells
+  ≤1048576 and scalar products ≤67108864. The tiled WGSL path requires
+  nonnegative integers ≤65535, no negative zero, and a u32 partial-sum proof.
+  CPU fallback preserves order and validates before publishing. Auto measures
+  both paths, compares results and resamples per shape bucket. GPU mode rejects
+  out-of-domain values. This API is separate from standalone heap tensors.
+
+Windows Release CTest 9/9, Python 176 with five skips including successful
+Credential Manager recovery, Forge 5/5 and private scan clear. Run
+`node benchmarks/closed_form.mjs NEW OLD` with Phase III as OLD.
+Local WASM medians for 4096 calls were 13.5552 → 0.3175 ms, JS formula
+0.1355 ms. Run `python benchmarks/solver_compare.py OLD NEW` separately.
+Compile examples/SkellyComputeMath.skell to a fresh .mjs then supply it to
+tests/native/check_shader.py (wgpu 0.31.1 and NumPy), check_gpu_recovery.mjs
+and benchmarks/tensor.mjs. Radeon Vega 8 Vulkan matched all five shapes.
+384-square medians in ms were 18.179 WGSL including setup, 85.379 NumPy
+uint32 and 6.271 NumPy float64. Small matrices favored CPU. Device scheduling
+was tested with a mock separately from actual Vulkan shader execution.
+No new cryptographic provider, general recursion, native imports or security
+qualification. The authenticated file format remains unchanged.
+
 ## Phase III • guarded native loops, private borrowing and runtime extents
 
 Code `10d0ba0328899a3ea5457af72884083a1499c24f` follows `9a7e6ae`.
