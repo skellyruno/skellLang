@@ -64,7 +64,10 @@ int main(int argc,char** argv){
         // not a hard-coded polynomial or altered numerical precision.
         const auto fused=poly.fused();
         std::size_t checked=0;
-        for(const std::size_t cells:{1u,3u,65u,1025u,32769u}){
+        // Keep both axes inside matrix_size's existing 1024 limit.
+        const std::array<Graph::Shape,5> shapes{{{1,1},{1,3},{1,65},{5,205},{99,331}}};
+        for(const auto shape:shapes){
+            const auto cells=shape.rows*shape.cols;
             std::vector<skell::math::Numbers> inputs(2,skell::math::Numbers(cells));
             unsigned seed=43;
             for(auto& input:inputs)for(auto& x:input){
@@ -73,7 +76,7 @@ int main(int argc,char** argv){
             }
             const auto evaluate_graph=[&](){
                 Graph eager;
-                const auto x=eager.input({1,cells},inputs[0]),y=eager.input({1,cells},inputs[1]);
+                const auto x=eager.input(shape,inputs[0]),y=eager.input(shape,inputs[1]);
                 const auto result=poly.apply(eager,{x,y});
                 eager.backward(eager.sum(result));
                 return skell::math::ElementwiseProgram::Result{eager.value(result),{eager.gradient(x),eager.gradient(y)}};
