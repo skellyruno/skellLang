@@ -191,3 +191,26 @@ execution on four widths. This is a host IR prototype, not source tensor
 compilation, GPU generation or a learned hardware policy. CI also compares
 1000+1000 resumed champion updates against 2000 uninterrupted updates.
 No production changes or universal acceleration claim.
+
+## Phase XVII: structural law search and native graph specialization
+
+Phase XVI completed 9/9 CI, 13,632 unseen composition cases, generated
+optimizer parity, 24 transfer trials and 2000-step checkpoint parity.
+Transfer artifact 16849282358 (SHA256 1dad4213836373611a51cef92da5e3fd8b2b98d166dde438bff40b9c20a98c2a):
+champion 2335/2400, mean loss .071720; Adam rate .012 2345/2400,
+mean loss .068059. Retain Adam as the stronger aggregate reference.
+New structural search fits the simplest consistent modular constant,
+affine or quadratic law from sparse observations; ambiguous or unsupported
+laws are rejected. Affine composition uses repeated squaring; quadratic
+composition uses bounded iteration. This is restricted hypothesis search.
+A static graph generator specializes A*B+A for 2,3,4 square widths and two
+arithmetic-equivalent schedules, emits actual Rune 2 source, and CI compiles
+and checks against an independent native oracle with alternating timing.
+Input matrices are generated from scalar arguments, not general tensors.
+Meta-policy replays candidate ranking weights on chronological archive
+prefixes, then requires improvement on the latest generation; all actual
+candidate promotion gates remain unchanged. Replay only observes previously
+evaluated proposals, not counterfactual search outcomes. Six generations
+in Linux CI exercise the history gate; no policy improvement is guaranteed.
+No real-data transfer, automatic GPU code, distributed execution, quantum
+scheduling or self-hosting claim. Production remains unchanged.

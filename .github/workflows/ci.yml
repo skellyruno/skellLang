@@ -93,6 +93,11 @@ jobs:
           build-frontend/SkellEvolve --resume-checkpoint build-frontend/evolution-generation2.txt build-frontend/long-half.txt build-frontend/long-resumed.txt 1000
           build-frontend/SkellEvolve --checkpoint build-frontend/evolution-generation2.txt build-frontend/long-full.txt 2000
           cmp build-frontend/long-resumed.txt build-frontend/long-full.txt
+          for generation in 3 4 5 6; do build-frontend/SkellEvolve build-frontend/evolution-generation$((generation-1)).txt build-frontend/evolution-generation${generation}.txt; done
+          build-frontend/SkellStructuralSmoke build-frontend/generated-graph.skell
+          build-frontend/skell compile build-frontend/generated-graph.skell build-frontend/generated-graph.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off native/compiler/verify_generated_graph.cpp build-frontend/generated-graph.ll -o build-frontend/verify-generated-graph
+          build-frontend/verify-generated-graph
           python -c "from pathlib import Path; a=Path('build-frontend/evolution-generation1.txt').read_text().splitlines(); b=Path('build-frontend/evolution-generation2.txt').read_text().splitlines(); assert a[0]=='awaken-evolution-v4 1' and b[0]=='awaken-evolution-v4 2' and a[1:]==b[1:2]"
       - name: Preserve public evolutionary lineage
         if: runner.os == 'Linux'
@@ -105,6 +110,8 @@ jobs:
             build-frontend/champion-resumed.txt
             build-frontend/transfer-audit.txt
             build-frontend/long-resumed.txt
+            build-frontend/generated-graph.skell
+            build-frontend/generated-graph.ll
           if-no-files-found: error
       - name: Windows standalone compiler artifact
         if: runner.os == 'Windows'

@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-14 🩻
 
+## Phase XVII — structural discovery and generated tensor kernels
+
+Phase XVI passed 9/9 CI (49476172957), 13,632 composition cases and exact 2000-step recovery. Transfer artifact confirms strongest Adam baseline beat champion (2345/2400 vs 2335/2400). Phase XVII implements bounded modular law selection, static Rune 2 graph specialization, native oracle comparison, and chronological proposal-weight replay. New exact-head CI required. See docs/INTELLIGENCE.md. No merge or production changes.
+
+
 ## Phase XII — evolutionary architecture and execution search
 
 Base 3fc1da1 passed [9/9 CI](https://github.com/skellyruno/skellLang/actions/runs/49453093620). Tensor differential Linux 6.746x (33.758620→5.004399 ms), Windows 3.088x (55.771700→18.062300 ms), gradient parity 3.33e-16/2.22e-16. 35210 params 240 steps, loss 2.460370891→0.000114324, 32/32 held-out both. New tensor-only stacked decoder up to four blocks; preserves first block parameter offsets and scalar default. Alternative packed linear schedule preserves increasing-k arithmetic; tests require bitwise forward/gradient/training parity and measure actual local timing without automatic switching. SkellEvolve generates bounded width/head/hidden/depth mutations, trains candidates on same synthetic split/step budget in reusable worker pool, chooses validation winner, retrains parent and winner on fresh split/seed, promotes only if independent comparison passes. Exclusive versioned lineage file (architecture/evidence, not learned weights), bounded to 32 generations, two successive generations in Linux CI with prefix preservation. No autonomous source edits or universal hardware/AI claim. Need exact-head qualification; main unchanged.

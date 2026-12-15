@@ -205,6 +205,46 @@ skell::awaken::Policy history_policy(const State& state){
     }
     return skell::awaken::qualify_policy(train,holdout);
 }
+double observed_reward(const Record& record,const Evidence& item){
+    if(item.failed)return -2.;
+    const auto& base=record.evidence.front().score;
+    return (static_cast<double>(item.score.correct)-static_cast<double>(base.correct))/32.+
+        std::max(-1.,std::min(1.,(base.loss-item.score.loss)/(1.+base.loss)));
+}
+double replay_reward(const State& prefix,const Record& trial,double weight){
+    const auto predictor=history_policy(prefix);
+    std::size_t best=1;double rank=-std::numeric_limits<double>::infinity();
+    for(std::size_t i=1;i<trial.evidence.size();++i){
+        const auto& item=trial.evidence[i];
+        const double score=proposal_score(prefix,item.genome)+weight*predictor.score(policy_features(item.genome));
+        if(score>rank){rank=score;best=i;}
+    }
+    return observed_reward(trial,trial.evidence[best]);
+}
+double meta_weight(const State& state){
+    if(state.history.size()<5)return .25;
+    constexpr std::array<double,4> options{0.,.25,.5,1.};
+    std::array<double,4> reward{};
+    State prefix;
+    unsigned trials=0;
+    for(std::size_t i=0;i+1<state.history.size();++i){
+        const auto& record=state.history[i];
+        if(prefix.history.size()>=3&&record.evidence.size()>1){
+            for(std::size_t j=0;j<options.size();++j)reward[j]+=replay_reward(prefix,record,options[j]);
+            ++trials;
+        }
+        prefix.history.push_back(record);
+    }
+    const auto& last=state.history.back();
+    if(!trials||last.evidence.size()<2)return .25;
+    std::size_t best=1;
+    for(std::size_t j=0;j<options.size();++j)if(reward[j]>reward[best])best=j;
+    const double learned=replay_reward(prefix,last,options[best]),baseline=replay_reward(prefix,last,.25);
+    const bool accepted=best!=1&&reward[best]>reward[1]+.001&&learned>baseline+.001;
+    std::printf("Meta-policy replay: %u prior trials, candidate %.2f, held-out reward %.9g vs %.9g, %s\n",
+        trials,options[best],learned,baseline,accepted?"accepted":"fallback");
+    return accepted?options[best]:.25;
+}
 std::vector<Genome> mutations(Genome g,unsigned generation,const State& state){
     std::vector<Genome> out{g};
     const auto add=[&](Genome candidate){
@@ -238,8 +278,9 @@ std::vector<Genome> mutations(Genome g,unsigned generation,const State& state){
         const auto policy=history_policy(state);
         std::printf("Proposal policy: neural %s, held-out MSE %.9g vs constant %.9g\n",
             policy.enabled?"enabled":"fallback",policy.learned_error,policy.baseline_error);
+        const double weight=meta_weight(state);
         const auto priority=[&](const Genome& candidate){
-            return proposal_score(state,candidate)+.25*policy.score(policy_features(candidate));
+            return proposal_score(state,candidate)+weight*policy.score(policy_features(candidate));
         };
         std::stable_sort(proposals.begin(),proposals.end(),[&](const Genome& left,const Genome& right){
             return priority(left)>priority(right);
