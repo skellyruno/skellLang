@@ -214,3 +214,12 @@ evaluated proposals, not counterfactual search outcomes. Six generations
 in Linux CI exercise the history gate; no policy improvement is guaranteed.
 No real-data transfer, automatic GPU code, distributed execution, quantum
 scheduling or self-hosting claim. Production remains unchanged.
+
+Local validation exposed nested cell expression syntax and statement budget
+limits in the initial generator. The corrected generator computes one
+shape-specialized output cell per call, with checked tensor A access and
+implicit affine B. Loop and unrolled arithmetic preserve increasing-k
+order. Using the Phase XVI Linux compiler artifact, equivalent generated
+source compiled to LLVM and a native shared object; 870 output comparisons
+passed against an independent Python oracle with exact schedule parity on
+binary-fraction inputs. Full updated-source CI remains required.

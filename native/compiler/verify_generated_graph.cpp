@@ -15,8 +15,8 @@ extern "C" double sk_graph4staged(double,double,double,double);
 using Kernel=double(*)(double,double,double,double);
 double oracle(unsigned n,unsigned i,unsigned j,double x,double y){
     double acc=0.;
-    for(unsigned k=0;k<n;++k)acc+=(x+i*n+k)*(y-static_cast<double>(k*n+j));
-    return acc+x+static_cast<double>(i*n+j); // compare tolerance for residual association
+    for(unsigned k=0;k<n;++k)acc+=(x+static_cast<double>(i*n+k))*(y-static_cast<double>(k*n+j));
+    return acc+(x+static_cast<double>(i*n+j));
 }
 int main(){
     const std::array<std::array<Kernel,2>,3> kernels{{{{sk_graph2inline,sk_graph2staged}},{{sk_graph3inline,sk_graph3staged}},{{sk_graph4inline,sk_graph4staged}}}};

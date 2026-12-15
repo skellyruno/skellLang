@@ -71,9 +71,9 @@ void law_test(){
     bool rejected=false;
     try{(void)infer({{0,0},{1,0},{2,0},{3,1}},7);}catch(const std::domain_error&){rejected=true;}
     if(!rejected)throw std::logic_error("unsupported law accepted");
-    // A composite ring can admit distinct quadratics on sparse inputs.
+    // A composite ring can admit distinct affine laws on sparse inputs.
     rejected=false;
-    try{(void)infer({{0,0},{2,0},{4,4}},8);}catch(const std::domain_error&){rejected=true;}
+    try{(void)infer({{0,0},{2,4},{4,0}},8);}catch(const std::domain_error&){rejected=true;}
     if(!rejected)throw std::logic_error("ambiguous law accepted");
     std::printf("Structural law search: %zu laws, %zu unseen input/depth cases\n",laws,cases);
 }
@@ -87,22 +87,17 @@ std::string emit_graph(){
         out<<"skell recipe "<<name<<" with row as number, col as number, x as number, y as number yields number\n";
         out<<"skell let a as tensor = "<<n<<','<<n<<": [";
         for(unsigned i=0;i<n*n;++i)out<<(i?", ":"")<<"x+"<<i;
-        out<<"]\nskell let b as tensor = "<<n<<','<<n<<": [";
-        for(unsigned i=0;i<n*n;++i)out<<(i?", ":"")<<"y-"<<i;
-        out<<"]\nskell let result as tensor = allocate "<<n<<','<<n<<"\n";
-        for(unsigned i=0;i<n;++i)for(unsigned j=0;j<n;++j){
-            if(variant){
-                out<<"skell var acc"<<i<<j<<" = 0\n";
-                for(unsigned k=0;k<n;++k)
-                    out<<"skell set acc"<<i<<j<<" = acc"<<i<<j<<"+(cell a at "<<i<<','<<k<<")*(cell b at "<<k<<','<<j<<")\n";
-                out<<"skell put result at "<<i<<','<<j<<" = acc"<<i<<j<<"+(cell a at "<<i<<','<<j<<")\n";
-            }else{
-                out<<"skell put result at "<<i<<','<<j<<" = 0";
-                for(unsigned k=0;k<n;++k)out<<"+(cell a at "<<i<<','<<k<<")*(cell b at "<<k<<','<<j<<')';
-                out<<"+(cell a at "<<i<<','<<j<<")\n";
-            }
+        out<<"]\nskell let residual = cell a at row,col\n";
+        if(variant){
+            out<<"skell var k = 0\nskell var left = 0\nskell var acc = 0\nskell repeat "<<n<<" limit 4\n";
+            out<<"skell set left = cell a at row,k\nskell set acc = acc+left*(y-(k*"<<n<<"+col))\n";
+            out<<"skell set k = k+1\nskell endrepeat\nskell return acc+residual\n";
+        }else{
+            out<<"skell return 0";
+            for(unsigned k=0;k<n;++k)out<<"+(x+(row*"<<n<<'+'<<k<<"))*(y-("<<k*n<<"+col))";
+            out<<"+residual\n";
         }
-        out<<"skell return cell result at row,col\nskell end\nreveal "<<name<<'\n';
+        out<<"skell end\nreveal "<<name<<'\n';
     }
     out<<"awaken\n";return out.str();
 }
