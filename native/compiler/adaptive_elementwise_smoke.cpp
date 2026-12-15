@@ -76,5 +76,40 @@ int main(){
     if(!same(limited.execute(inputs),programs[0].evaluate(inputs,true)))return 8;
     try{A impossible(programs[0],inputs,data(1025,43),true,1);return 9;}catch(const std::length_error&){}
     try{A invalid(programs[0],inputs,bad,true);return 13;}catch(const std::domain_error&){}
+    // Exact policy/forecast checks do not depend on timer noise.
+    const std::vector<A::Evidence> horizon{{S::scalar,0,true,{100.,1000.}},{S::simd,0,true,{60.,600.}},{S::prepared,0,true,{50.,900.}}};
+    if(A::choose_reuse(horizon)!=S::prepared||A::choose(horizon)!=S::simd)return 14;
+    const auto forecast=A::forecast(horizon,S::prepared,125.,10);
+    if(forecast.break_even_calls!=3.||forecast.minimum_saving_us!=50.||forecast.net_saving_us!=375.||!forecast.amortizes)return 15;
+    if(A::forecast(horizon,S::prepared,125.,2).amortizes)return 16;
+    const auto small=data(65,17),valid=data(65,43);
+    A short_plan(programs[0],small,valid,true,64u*1024u*1024u,1);
+    if(short_plan.strategy()!=S::scalar||short_plan.cost_report().tuned||short_plan.cost_report().calibration_calls||!same(short_plan.execute(valid),programs[0].evaluate(valid,true)))return 17;
+    A long_plan(programs[0],small,valid,true,64u*1024u*1024u,1000);
+    if(!long_plan.cost_report().tuned||long_plan.cost_report().calibration_calls>250||!same(long_plan.execute(valid),programs[0].evaluate(valid,true)))return 18;
+    // A long add/sub chain needs only two materialized forward buffers.
+    std::vector<P::Step> chain;
+    for(std::size_t i=0;i<24;++i)chain.push_back({i%2?C::sub:C::add,i?i+1:0,1,0.});
+    const P chain_program(2,chain,25);
+    for(bool reverse:{false,true}){
+        A plan(chain_program,small,valid,reverse);
+        if(plan.planned_slots()!=2||!same(plan.execute(valid),chain_program.evaluate(valid,reverse)))return 19;
+        for(const auto& e:plan.evidence())if(!e.qualified)return 20;
+    }
+    // Random DAGs include reused operands, unused nodes, roots that are
+    // inputs or internal nodes, and live multiplications pinned for AD.
+    std::mt19937 rng(2601);std::size_t random_cells=0;
+    for(unsigned trial=0;trial<100;++trial){
+        const std::size_t count=1+rng()%20,n=1+trial%33;
+        std::vector<P::Step> code;
+        for(std::size_t i=0;i<count;++i)code.push_back({static_cast<C>(rng()%4),rng()%(2+i),rng()%(2+i),static_cast<double>(static_cast<int>(rng()%7)-3)/8.});
+        const P p(2,code,rng()%(2+count));
+        const auto a=data(n,trial+17),b=data(n,trial+43),heldout=data(n,trial+97);
+        A plan(p,a,b,true);
+        for(const auto& e:plan.evidence())if(!e.qualified)return 21;
+        if(!same(plan.execute(heldout),p.evaluate(heldout,true)))return 22;
+        random_cells+=n;
+    }
+    std::printf("Reuse: short calibration %zu calls, long %zu calls, forecast %.0f calls, chain 24 -> 2 slots, %zu random cells passed\n",short_plan.cost_report().calibration_calls,long_plan.cost_report().calibration_calls,forecast.break_even_calls,random_cells);
     std::printf("PASS: %zu adaptive plans, %zu independent held-out cells, stable dispatch, memory cap and recovery\n",plans,cells);
 }

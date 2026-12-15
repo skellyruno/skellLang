@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXVI — reuse horizon and liveness-based arena allocation
+
+Base 92f292f passed 9/9 CI (49544083649). Optional expected_calls through typed adaptive API bounds calibration evaluations, skips tuning for short horizons, selects by worst absolute savings and reports measured preparation/break-even/net forecast. Preserve legacy zero-horizon behavior. Linear-scan prepared value slots pin output and live multiplication operands for AD; 24-op add/sub chain uses 2 slots, all gradient buffers retained. Local strict GCC and Clang ASan/UBSan pass prior 609,516 held-out cells plus 100 random DAGs/1,684 cells, policy/forecast/short and long horizon tests. Exact-head integration CI pending. No production change or persistent profile, general GPU or compiler bootstrap claim. See docs/INTELLIGENCE.md.
+
+
 ## Phase XXV — adaptive computational preparation
 
 Base f05632c passed 9/9 CI (49543054486). Added opt-in TensorRecipe::adaptive and AdaptiveElementwiseProgram: scalar/SSE2/prepared materialized CPU schedules, two-set bitwise qualification, bounded rotated calibration, conservative selection and per-call payload budget. Local exact core GCC and Clang ASan/UBSan passed 24 plans / 609,516 held-out cells and failure recovery; final GCC held-out scalar vs selected 1.88–3.85x at 32,769 cells, setup 6.17–48.64 ms. Not an eager-graph comparison or universal speedup. Fixed shape, single caller, outputs allocate, GPU separate. New parser integration and CTest pending full CI. No production default changes. See docs/INTELLIGENCE.md.

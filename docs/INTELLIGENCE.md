@@ -416,3 +416,42 @@ selected prepared on all six, timings variable. Sanitizer runs selected
 SIMD; instrumentation not a production performance comparison.
 No superiority claim over existing eager tensor graph/optimized BLAS.
 New CTest and typed parser integration need exact-head qualification.
+
+## Phase XXVI: reuse-aware optimization and reverse-safe arena liveness
+
+Phase XXV exact head 92f292f passed 9/9 CI (49544083649); Linux 22/22
+frontend tests and 609,516 held-out cells. Add optional expected_calls
+to TensorRecipe::adaptive and AdaptiveElementwiseProgram (zero retains
+legacy calibration). For an explicit reuse horizon, cap qualification and
+timed evaluations to at most one-quarter of expected calls, skipping
+calibration entirely if fewer than 14 evaluations per candidate fit.
+A skipped plan validates shapes and memory admission, but numerical
+validation occurs at execution. Tuned plans still require two-set
+bitwise qualification and >5% speed gain on both calibration sets.
+Select the greatest minimum absolute saving; report measured preparation,
+minimum saving per call, ceil break-even calls, forecast net savings
+and whether the requested horizon amortizes measured preparation.
+Preparation is already sunk once measured; keep fastest qualified
+steady-state plan even if the forecast is negative. This is a conservative
+count-budget heuristic and two-point forecast, not a guaranteed time
+budget or globally optimal lifetime scheduler. No persisted profile yet.
+
+Prepared materialized evaluation now allocates reusable value buffers
+by last-use analysis. Output and live multiplication operands are pinned
+through reverse execution; remaining temporaries can reuse a dead slot
+only after its last consumer. All forward operations, including unused
+nodes, retain domain checks. Gradient buffers remain per node, original
+order unchanged. Local strict GCC 14.2 O3 and Clang 17 O2 ASan/UBSan
+passed prior 24 plans/609516 held-out cells, 100 randomized DAGs/1684
+additional held-out cells, deterministic break-even and policy tests,
+and a 24-node add/sub chain using 2 instead of 24 forward buffers
+(91.67% fewer forward intermediate buffer slots, not total memory).
+One-call plan: zero calibration evaluations. 1000-call plan: 222
+evaluations on the 65-cell fixture (limit 250). Legacy opt-in calibration
+still supported. AMD EPYC 9V74 local 32769-cell scalar/selected medians,
+five paired eight-call trials: 217.885/107.019,1441.615/437.369,
+181.985/82.350,1034.823/379.064,193.041/90.956,1034.927/366.424 us.
+These are legacy-horizon steady-state comparisons, not evidence of
+lifetime speed improvement from the new horizon policy. Exact new CI
+pending. General tensor, automatic machine code, persisted hardware
+profiles, GPU scheduling, distributed and self-hosting remain open.

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstring>
 #include <memory>
+#include <limits>
 namespace skell::math {
 // Prepared, fixed-shape selection. Timing occurs only during construction.
 // A plan is single-caller: the materialized candidate reuses mutable storage.
@@ -19,12 +20,41 @@ public:
         bool qualified=false;
         std::array<double,2> median_us{};
     };
+    struct CostReport {
+        std::size_t expected_calls=0,calibration_calls=0;
+        double preparation_us=0.,minimum_saving_us=0.,break_even_calls=0.,net_saving_us=0.;
+        bool tuned=false,amortizes=false;
+    };
 private:
     P program_;
     std::size_t cells_;
     bool reverse_;
     Strategy chosen_=Strategy::scalar;
     std::vector<Evidence> evidence_;
+    CostReport cost_{};
+    std::array<std::size_t,64> slots_{};
+    std::size_t slot_count_=0;
+    // Linear-scan allocation in original operation order. The result and
+    // live multiplication operands are pinned for output/reverse reads.
+    void plan_slots(){
+        const auto n=program_.arity_,steps=program_.steps_.size(),count=n+steps;
+        std::array<std::size_t,72> last{};
+        std::array<std::size_t,64> until{};
+        for(std::size_t i=0;i<steps;++i)last[n+i]=n+i;
+        for(std::size_t i=0;i<steps;++i){
+            const auto& s=program_.steps_[i];const auto at=n+i;
+            if(s.op==P::Code::literal)continue;
+            last[s.a]=std::max(last[s.a],at);last[s.b]=std::max(last[s.b],at);
+            if(reverse_&&program_.live_[at]&&s.op==P::Code::mul){last[s.a]=count;last[s.b]=count;}
+        }
+        last[program_.result_]=count;
+        for(std::size_t i=0;i<steps;++i){
+            std::size_t slot=0;
+            while(slot<slot_count_&&until[slot]>=n+i)++slot;
+            if(slot==slot_count_)++slot_count_;
+            slots_[i]=slot;until[slot]=last[n+i];
+        }
+    }
     // Reused materialized graph buffers. Input rows are caller-owned.
     struct Arena {std::vector<Buffer> values,gradients;};
     std::unique_ptr<Arena> arena_;
@@ -49,7 +79,7 @@ private:
             refs[i]=&inputs[i];
         }
         for(std::size_t i=0;i<program_.steps_.size();++i){
-            const auto& s=program_.steps_[i];auto& out=a.values[i];
+            const auto& s=program_.steps_[i];auto& out=a.values[slots_[i]];
             if(s.op==P::Code::literal)std::fill(out.begin(),out.end(),s.constant);
             else{
                 const auto& x=*refs[s.a];const auto& y=*refs[s.b];
@@ -111,9 +141,47 @@ public:
         }
         return best;
     }
+    // Conservative reuse forecast: take the smaller absolute saving on
+    // the two input sets. Setup is a common sunk cost after calibration.
+    // Keep the best qualified steady-state strategy even if payback fails.
+    static CostReport forecast(const std::vector<Evidence>& e,Strategy selected,
+                               double preparation_us,std::size_t expected_calls){
+        if(!std::isfinite(preparation_us)||preparation_us<0.)throw std::invalid_argument("invalid preparation cost");
+        (void)choose(e); // validate complete qualified timings
+        CostReport report;report.expected_calls=expected_calls;report.preparation_us=preparation_us;report.tuned=true;
+        const auto it=std::find_if(e.begin(),e.end(),[&](const Evidence& item){return item.strategy==selected&&item.qualified;});
+        if(it==e.end())throw std::invalid_argument("unqualified selected strategy");
+        report.minimum_saving_us=std::min(e.front().median_us[0]-it->median_us[0],e.front().median_us[1]-it->median_us[1]);
+        if(report.minimum_saving_us>0.){
+            report.break_even_calls=std::ceil(preparation_us/report.minimum_saving_us);
+            report.net_saving_us=static_cast<double>(expected_calls)*report.minimum_saving_us-preparation_us;
+            report.amortizes=expected_calls>0&&report.net_saving_us>=0.;
+        }else{
+            report.break_even_calls=std::numeric_limits<double>::infinity();
+            report.net_saving_us=-preparation_us;
+        }
+        return report;
+    }
+    // For an explicit horizon, maximize worst absolute savings rather
+    // than relative speed. Require the same 5% improvement on both sets.
+    static Strategy choose_reuse(const std::vector<Evidence>& e){
+        (void)choose(e);
+        Strategy best=Strategy::scalar;double saving=0.;
+        for(std::size_t i=1;i<e.size();++i){
+            if(!e[i].qualified)continue;
+            const auto& a=e.front().median_us;const auto& b=e[i].median_us;
+            if(b[0]>=.95*a[0]||b[1]>=.95*a[1])continue;
+            const auto gain=std::min(a[0]-b[0],a[1]-b[1]);
+            if(gain>saving){best=e[i].strategy;saving=gain;}
+        }
+        return best;
+    }
     AdaptiveElementwiseProgram(P p,const std::vector<Buffer>& calibration,
-        const std::vector<Buffer>& validation,bool reverse=false,std::size_t budget=64u*1024u*1024u)
+        const std::vector<Buffer>& validation,bool reverse=false,std::size_t budget=64u*1024u*1024u,
+        std::size_t expected_calls=0)
         :program_(std::move(p)),cells_(calibration.empty()?0:calibration.front().size()),reverse_(reverse){
+        const auto started=std::chrono::steady_clock::now();
+        cost_.expected_calls=expected_calls;
         validate(calibration);validate(validation);
         const auto arity=program_.arity_,steps=program_.steps_.size();
         if(!cells_||cells_>P::max_cells||cells_>(P::cell_cap-(reverse_?2u:0u))/(2*(arity+steps)))
@@ -123,13 +191,29 @@ public:
         const std::size_t output=cells_*(1+(reverse_?arity:0))*sizeof(double);
         const std::size_t scalar=output+program_.scratch_bytes();
         const std::size_t simd=output+2*program_.scratch_bytes();
-        const std::size_t graph=output+cells_*(steps+(reverse_?arity+steps:0))*sizeof(double)+72*sizeof(const Buffer*);
+        plan_slots();
+        const std::size_t graph=output+cells_*(slot_count_+(reverse_?arity+steps:0))*sizeof(double)+72*sizeof(const Buffer*);
         if(scalar>budget)throw std::length_error("adaptive memory budget");
         evidence_.push_back({Strategy::scalar,scalar,true,{}});
-        if(P::simd_available()&&simd<=budget)evidence_.push_back({Strategy::simd,simd,false,{}});
-        if(graph<=budget){
+        const bool allow_simd=P::simd_available()&&simd<=budget,allow_graph=graph<=budget;
+        const std::size_t candidates=1+(allow_simd?1u:0u)+(allow_graph?1u:0u);
+        // Bound calibration by execution-count equivalents, not time.
+        // Four qualification evaluations plus ten timed rounds per candidate.
+        auto calls=std::max<std::size_t>(1,std::min<std::size_t>(32,100000/(cells_*(arity+steps))));
+        if(expected_calls){
+            const auto allowance=expected_calls/4/candidates;
+            if(candidates==1||allowance<14){
+                // No speculative numeric work. Actual execute still checks
+                // every input/intermediate. Only shape was validated here.
+                cost_.preparation_us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-started).count();
+                return;
+            }
+            calls=std::min(calls,(allowance-4)/10);
+        }
+        if(allow_simd)evidence_.push_back({Strategy::simd,simd,false,{}});
+        if(allow_graph){
             arena_=std::make_unique<Arena>();
-            arena_->values.assign(steps,Buffer(cells_));
+            arena_->values.assign(slot_count_,Buffer(cells_));
             if(reverse_)arena_->gradients.assign(arity+steps,Buffer(cells_));
             evidence_.push_back({Strategy::prepared,graph,false,{}});
         }
@@ -137,14 +221,14 @@ public:
         for(auto& e:evidence_){
             e.qualified=true;
             for(const auto* data:sets){
+                ++cost_.calibration_calls;
                 const auto reference=program_.evaluate(*data,reverse_);
-                try{if(!equal(reference,run(e.strategy,*data)))e.qualified=false;}
+                try{++cost_.calibration_calls;if(!equal(reference,run(e.strategy,*data)))e.qualified=false;}
                 catch(const std::domain_error&){e.qualified=false;}
             }
         }
         // Work bound: five rotated rounds, at most 32 calls per strategy
         // per input set; calibration is never on the execution path.
-        const auto calls=std::max<std::size_t>(1,std::min<std::size_t>(32,100000/(cells_*(arity+steps))));
         for(std::size_t k=0;k<sets.size();++k){
             std::vector<std::array<double,5>> samples(evidence_.size());
             for(std::size_t trial=0;trial<5;++trial)for(std::size_t offset=0;offset<evidence_.size();++offset){
@@ -153,6 +237,7 @@ public:
                 const auto begin=std::chrono::steady_clock::now();
                 double checksum=0.;
                 for(std::size_t j=0;j<calls;++j){
+                    ++cost_.calibration_calls;
                     const auto result=run(e.strategy,*sets[k]);
                     checksum+=result.values[j%cells_];
                 }
@@ -165,10 +250,15 @@ public:
                 auto& t=samples[i];std::sort(t.begin(),t.end());evidence_[i].median_us[k]=t[2];
             }
         }
-        chosen_=choose(evidence_);
+        chosen_=expected_calls?choose_reuse(evidence_):choose(evidence_);
         if(chosen_!=Strategy::prepared)arena_.reset();
+        const auto count=cost_.calibration_calls;
+        cost_=forecast(evidence_,chosen_,std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-started).count(),expected_calls);
+        cost_.calibration_calls=count;
     }
     Strategy strategy()const noexcept{return chosen_;}
+    const CostReport& cost_report()const noexcept{return cost_;}
+    std::size_t planned_slots()const noexcept{return slot_count_;}
     const std::vector<Evidence>& evidence()const noexcept{return evidence_;}
     Result execute(const std::vector<Buffer>& inputs){validate(inputs);return run(chosen_,inputs);}
 };
