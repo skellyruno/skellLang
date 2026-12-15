@@ -98,6 +98,11 @@ jobs:
       - name: Qualify generated approximate affine recurrence candidates
         if: runner.os == 'Linux'
         run: python tests/native/check_affine_jump.py build-frontend/skell
+      - name: Qualify exact nonlinear orbit synthesis in both generated backends
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/qualify_orbits.py build-frontend/skell
+          python tests/native/qualify_orbits.py build-frontend/skell --number
       - name: Evolve and resume public synthetic architecture lineage
         if: runner.os == 'Linux'
         run: |

@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXXI — NEM VA RU: exact nonlinear orbit discovery
+
+Base 5a328b0 passed 9/9 CI (49637421354). Bounded symbolic finite-difference closure generates exact modular Rune 2 candidates, number/word and typed-u64 modes. Six maps incl three-state nonlinear, order-six and modular-only closure. Each passes 66,048 native/Wasm output checks, 90 traps and 6 rejection fixtures. Typed coupled map 1.54–1.56x vs optimized Skell loop, 1.61x vs first generated code; checked C++ closed form still faster. Simple loop already optimized by LLVM; no promotion. 80 new neural trajectories replay 37.5% lower update budget, same 2597/2700 accuracy but Iris loss worsens; retain full search. Prior affine/cipher local regression passes. See docs/PHASE_XXXI_QUALIFICATION.md. Full CI pending; no production change.
+
+
 ## Phase XXX — cross-language and autonomous discovery qualification
 
 Base ab84008 passed 9/9 (49558109204). Recovered exact Linux compiler and lineage. Ten external language comparisons, 13 configurations and two ordered scalar workloads; all 257 cases per workload match. Integer-induction experiment rejected on integration regression. New bounded affine generator compiles actual Rune candidates; 45,000 native comparisons, 2,440 Wasm checks, high precision oracle, 64.9–74.4x on a specific approximate scalar learning recurrence. No strict compiler rewrite. Independent 100-run NumPy optimizer transfer audit on four datasets with equal four-candidate searches: evolved selected 5/20, 2573/2700 vs Adam-only 2582/2700, retain Adam. New synthetic Node/Python cipher interop and rejection regression. See docs/PHASE_XXX_QUALIFICATION.md; CI pending; no production changes.
