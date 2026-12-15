@@ -1,5 +1,42 @@
 # SkellLang handoff — 2026-12-14 🩻
 
+## Phase V • seven-minute checkpoint
+
+Implementation `2e1036075a8a650052c8ca7b1feab10995172412` follows
+`40ab02e6ca6af1d6ba8d1611fd06862c92d00278`. Fetch the live head of
+`feat/legacy-native-controls-20261212` and check [draft PR 7](https://github.com/skellyruno/skellLang/pull/7)
+and Actions before proceeding. Remote CI pending at handoff. Follow AGENTS.md
+and SkellWorld/AGENTS.md. Leave main untouched.
+
+- examples/collections/words.skell uses add32, sub32, mul32, xor32, and32,
+  or32 and rotl32. Numeric operands must be unsigned integral 32-bit values.
+  LLVM and WASM use real i32 operations with modular arithmetic and masked
+  rotation counts. The public scalar ABI still uses doubles. Rotation stays
+  on CPU for web batches. Public arithmetic has no constant-time guarantee.
+- Forward symbolic differentiation now uses the quotient rule. Singularities
+  and nonfinite intermediates still trap. Stage two delegates signed recurrence
+  step selection to RuneLexer.skell. Most compilation still needs C++.
+- examples/collections/foreign.skell declares a trusted external scalar
+  function. Link LLVM with an extern C double sk_import_calibrate(double,double).
+  The wrapper checks finite results. No dynamic loading or sandbox for host
+  code. WASM rejects reachable foreign declarations. Local LLVM JIT called
+  a Python callback and returned 42. CI exercises the C++ link.
+- Optional skelllang.mlkem requires pqcrypto==1.0.0. Windows cryptography
+  47 reported unsupported ML-KEM. The separate provider passed round-trip,
+  malformed length and modified ciphertext tests. No peer authentication,
+  secure erasure, production validation or vault format changes.
+- Windows Release CTest 9/9, Forge 5/5, Python 177 run with five skips,
+  credential recovery and private scan passed. Run node tests/native/check_words.mjs
+  with the compiler for 100000 randomized comparisons across both modes.
+  Radeon Vega 8 verified 65536 integer shader results and five matrix shapes.
+  The 384-square shader took 16.51 ms including setup vs NumPy u32 79.24 ms
+  and float64 5.15 ms. See check_shader.py and the workflow for reproduction.
+
+Still open are general algorithm discovery, first-class integer signatures,
+full self-hosting, general symbolic algebra and foreign types, larger GPU
+workloads, production PQ protocols, automatic host acceleration, recursion,
+recoverable errors and a complete standalone application.
+
 ## Phase IV • exact recurrences, exclusive borrows and tensor scheduling
 
 Implementation `faa01f026a50e0a269ffdf9fe6093249f85799af` follows
