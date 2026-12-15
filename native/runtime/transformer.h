@@ -305,17 +305,27 @@ public:
         const auto values=logits(input,input.size()-1);
         return static_cast<std::size_t>(std::max_element(values.begin(),values.end())-values.begin());
     }
-    double train(const std::vector<Example>& batch,double rate){
-        if(!std::isfinite(rate)||rate<=0.||rate>.1||steps_>=1000000)throw std::invalid_argument("transformer Adam step");
-        const auto value=differentiate(batch);const auto p=beta1_*.9,q=beta2_*.999;
+    // Research hook: explicit convex EMA coefficients and a typed update
+    // callable. Existing train() uses the exact historical constants.
+    template<class Update>
+    double train_with(const std::vector<Example>& batch,double rate,Update update,
+                      double b1,double a1,double b2,double a2){
+        if(!std::isfinite(rate)||rate<=0.||rate>.1||steps_>=1000000||
+           !(b1>=0.&&b1<1.&&a1>0.&&a1<=1.&&b2>=0.&&b2<1.&&a2>0.&&a2<=1.)||
+           std::abs(b1+a1-1.)>1e-12||std::abs(b2+a2-1.)>1e-12)
+            throw std::invalid_argument("transformer optimizer step");
+        const auto value=differentiate(batch);const auto p=beta1_*b1,q=beta2_*b2;
         for(std::size_t i=0;i<weights_.size();++i){
             const auto g=gradient_[i];
-            new_first_[i]=.9*first_[i]+.1*g;new_second_[i]=.999*second_[i]+.001*g*g;
-            proposal_[i]=adam_(weights_[i],new_first_[i],new_second_[i],p,q,rate);
+            new_first_[i]=b1*first_[i]+a1*g;new_second_[i]=b2*second_[i]+a2*g*g;
+            proposal_[i]=update(weights_[i],new_first_[i],new_second_[i],p,q,rate);
         }
         domain(proposal_,100.);domain(new_first_,1e12);domain(new_second_,1e24);
         weights_.swap(proposal_);first_.swap(new_first_);second_.swap(new_second_);
         beta1_=p;beta2_=q;++steps_;return value;
+    }
+    double train(const std::vector<Example>& batch,double rate){
+        return train_with(batch,rate,adam_,.9,.1,.999,.001);
     }
 };
 }

@@ -113,3 +113,29 @@ The floating-point Awaken path does not imply symbolic equivalence proofs
 for arbitrary real-valued optimizer equations. Independent workloads,
 learned rule construction, full optimizer state evolution, hardware
 qualification and compiler self-hosting remain open.
+
+## Phase XIV: bounded recursive mathematical discovery
+
+Awaken synthesizes positive-denominator postfix expression trees over the
+corrected second-moment square root, four positive constants, addition and
+multiplication. Programs are capped at 15 tokens and validated before use;
+fixed-stack evaluation and forward differentiation share the grammar. The
+update remains a bias-corrected first moment divided by a synthesized
+positive denominator. Search also mutates four convex EMA coefficient
+pairs and retains the historical exact Adam update path. This is restricted
+expression synthesis, not arbitrary program invention or unrestricted
+optimizer recurrence evolution.
+
+Selection uses an approximate parameter-update work budget (capped at 2x
+steps); it is not equal FLOPs or wall-clock time. Qualification includes
+held-out token retrieval and modular arithmetic, with separate seeds and
+splits; neither is a real-world dataset. V3 lineage stores all selection
+candidates, scores, steps, domain failures, the selected candidate and
+qualification result (full scores if both trials complete). V1/V2 history
+remains readable and migrates without inventing missing evidence. The
+archive is bounded and exclusively created, not an authenticated record.
+Linux CI exports a generated candidate as .skell, compiles it through
+Awaken and checks native callback parity on a numerical grid and 20 model
+updates. Candidate search itself uses the validated fixed-stack evaluator.
+No production promotion, hardware learning, distributed runtime or
+persistent model weights are introduced here.
