@@ -1,5 +1,45 @@
 # Bones intelligence and quantum computation
 
+## Phase XIX
+
+The Phase XVIII Linux failure occurred in GCC 15 intrinsic wrappers when the AVX2 function target also disabled FMA. Target AVX2 alone inside runtime dispatch. Strict builds still disable contraction and fast math. The Linux job checks disassembly for fused instructions and runs Clang ASan and UBSan on the scheduler. All eligible kernels evaluate a cancellation case at widths 1 through 65 where contraction changes zero to a nonzero result. MSVC exercises the portable kernels.
+
+### Discovery and replay
+
+The enumerator produced 3,804 distinct behaviors from 15,664 combinations through seven nodes. Independent typed tree evaluation checked 95,100 cases. On six held-out targets both fixed and disagreement sampling solved six under the same 16-query cap per target, using 67 and 35 queries respectively. Reusing the six verified functions yielded 36 distinct candidate behaviors. Two counterexamples guided selection of `law4(law1(x,y),y)` for `((x+2)(y+1))²+y² mod 5`, absent from the original grammar results. Verification used all 25 unique input pairs including discovery probes. This establishes equality only on the finite grid. The exporter emits Rune source after verification. Independent JavaScript and C++ checks use closed forms.
+
+Evolution now compares 12 combinations of neural weight, exploration and failure penalty on recorded proposals with matching budget and architecture. Earlier folds select a candidate. The final two folds (one with only two folds available) must show no loss and mean gain above 0.001, also required in development. No runner-up retuning. Seven local generations retained the default with zero observed gain in generations six and seven. Generation seven scored 32/32 retrieval and 3/32 arithmetic. Replay cannot score actions missing from the archive. Earlier transfer evidence favoring Adam remains in force.
+
+### Windows measurements
+
+Ryzen 5 3450U, MSVC 19.51 Release, strict floating point. One integrated CTest run. Timings vary with host load. These compare local implementations only.
+
+| Validated 28×29×35 branching forward path | Median µs | p95 µs |
+| --- | ---: | ---: |
+| Allocating dot | 131.662 | 189.194 |
+| Allocating selected (dot) | 127.950 | 278.400 |
+| Prepared dot | 65.294 | 153.156 |
+| Prepared selected (dot) | 65.688 | 144.819 |
+
+One warmup per mode, then 31 rotating batches of 16 calls with changed inputs per batch. Preparation and calibration excluded. Prepared borrows inputs, reuses 15,680 bytes of numeric workspace by last use, validates each node and copies the final result after success. Use one instance per concurrent execution. This host API can throw. The graph retains the 64-node and 128-per-dimension bounds. Six unseen shapes gave five fastest-kernel matches but a mean time ratio of 1.028746 to dot. Another run matched two and measured 1.036041. Calibration stays optional.
+
+Tensor Adam, batch eight, 35,210 parameters, two warmups and nine alternating measurements. Serial median/max 18.1002/20.9590 ms and four persistent workers 9.0610/15.4270 ms. Separate run measured 20.9316 vs 11.4117 ms median. Per-example graphs stage up to 32 MiB of gradients plus graph storage. Ordered reduction preserves serial rounding. The masked two-block replay checks gradients, parameters, moments and checkpoint continuation across 1, 3 and 4 workers for 24 steps. The existing 240-step serial task retained 32/32. No network transport or GPU involved.
+
+### Reproduce
+
+Run from the repository root. On Windows use the Release subdirectory for executables. Use the Linux native workflow for Clang linking and sanitizer commands.
+
+```sh
+cmake -S native/compiler -B build-frontend -DCMAKE_BUILD_TYPE=Release
+cmake --build build-frontend --config Release
+ctest --test-dir build-frontend -C Release -V --no-tests=error
+build-frontend/SkellSynthesisSmoke --emit-rune > build-frontend/qualified-laws.skell
+build-frontend/skell compile build-frontend/qualified-laws.skell build-frontend/qualified-laws.wasm
+node tests/native/check_discovered.mjs build-frontend/qualified-laws.wasm
+build-frontend/SkellEvolve build-frontend/gen1.txt
+for i in 2 3 4 5 6 7; do build-frontend/SkellEvolve build-frontend/gen$((i-1)).txt build-frontend/gen$i.txt; done
+```
+
 Goal: a general computational platform with a verifiable classical/quantum
 intermediate representation, AI model training, automated algorithm discovery
 and eventually qualified heterogeneous hardware execution.

@@ -1,4 +1,12 @@
-# SkellLang handoff — 2026-12-14 🩻
+# SkellLang handoff — 2026-12-15 🩻
+
+## Phase XIX — strict schedules, executable discoveries and parallel gradients
+
+Implementation `b3c36fe4dca47e47c9ca0dee614094cfdae44ced` on `feat/legacy-native-controls-20261212`. Continue from the latest draft [PR #7](https://github.com/skellyruno/skellLang/pull/7) head. Check its SHA and Actions results before relying on Linux qualification. Phase XVIII run 49482336745 failed two jobs on GCC 15 targeting. This milestone removes the conflicting function target and adds strict arithmetic and compiled law checks. No merge, publication or production migration.
+
+Windows Release passed 19/19 CTests, 178 Python tests with five platform skips, 5/5 Forge parity and private artifact scan. The compiled Wasm laws passed 175 comparisons and 84 invalid cases. The measured CPU batch and prepared graph both took about half the original median time. The calibrated kernel selector lost to dot on average and policy replay retained the default. See [evidence and reproduction](docs/INTELLIGENCE.md#phase-xix) and the draft PR for exact-head CI.
+
+Continue in order. First qualify selection against fixed kernels and optimized libraries on multiple machines including preparation cost. Then connect prepared lowering to more tensor graph operators with gradient parity. Expand the bounded synthesis archive with fresh held-out families and matched query budgets before promoting search changes. Distributed recovery, GPU execution and full compiler self-hosting remain open.
 
 ## Phase XVIII — synthesis and CPU schedule calibration
 
