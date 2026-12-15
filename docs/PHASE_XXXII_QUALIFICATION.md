@@ -34,7 +34,7 @@ nonlinear lifted observables and four nonunit-pivot families. Each
 backend: 10,240 sequential, 20,480 full-u32 independent matrix-reference,
 20,480 composition and 3,200 Wasm word checks = 54,400. Both pass, plus
 12 independently verified certificates and 12 corrupted certificate
-rejections per backend, 320 invalid Wasm argument traps per backend
+rejections per backend, 290 invalid Wasm argument traps per backend
 (sum of dimension*(dimension+1)*5 over fixtures), three unsupported
 linear-relation fixtures. Prior Phase XXXI both backends rerun against
 latest compiler: 66,048 checks each, all pass. These are output-word
