@@ -1,5 +1,34 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXII — typed discovery through CPU, AD and GPU
+
+Implementation a68cfa5fdf97c2ac68979c69551f3a994a4aa2f7 from verified c350722. Continue from [draft PR #7](https://github.com/skellyruno/skellLang/pull/7) and check the exact head run there. Local MSVC Release passed 20/20 CTests. No production deployment.
+
+SkellSynthesisSmoke --emit-polynomial emits Rune 2 poly, dx and dy. The degree-bounded recursive search deduplicates 10,933 attempts to 1,598 coefficient forms. Six fixed interpolation probes reject five successive hypotheses and recover x*x+y*(x+y). Equality follows for degree-at-most-two polynomial oracles from three axis roots on each axis plus (1,1) fixing the cross term. A cubic agreeing on all probes fails the independent grid. The 169 grid points and 338 derivative checks do not prove arbitrary programs equivalent.
+
+TensorRecipe in native/compiler/rune_tensor.h consumes typed Function IR, shares ordered subexpressions and appends number literals, parameters, add, subtract and multiply to the existing TensorGraph. Pure single-return expressions only. Sum supplies a scalar root. SkellRuneTensorSmoke compares both symbolic partials with reverse AD and independent closed forms on 20,620 dyadic pairs. Native CI links the Rune LLVM exports into this test with sanitizer instrumentation on the C++ harness. Local LLVM JIT and Wasm each passed 49,923 comparisons. Wasm rejected overflow. See .github/workflows/ci.yml for replay.
+
+Run python tests/native/check_tensor_shader.py PATH_TO_SkellRuneTensorSmoke with wgpu 0.31.1. Hardware execution passed on AMD Radeon Vega 8 integrated Vulkan, driver 22.20.27.09. All three shaders agreed at lengths 1, 63, 64, 65 and 65,537 including maximum coordinates. Each packet uses bits 0–14 and 16–30. Only emit if every unsigned addition and multiplication fits u32. Negative, fractional and unsupported operations require CPU execution. No GPU speedup or general GPU training claim.
+
+### Local comparisons
+
+Ryzen 5 3450U, MSVC 19.51 /O2 /fp:strict. Build benchmarks/frontend_throughput.cpp with native/compiler on the include path at both revisions. Pass examples/RuneLexer.skell and examples/collections/{kernels,challenges,science}.skell. Nine batches of 100 uncached parses plus single-worker LLVM and Wasm generation and output checks per source. This excludes CLI startup and linking. Digests matched.
+
+| Median µs in final sequential rerun | c350722 | XXII |
+| --- | ---: | ---: |
+| RuneLexer |2032.67|1473.89|
+| kernels |1221.43|685.075|
+| challenges |1098.86|610.761|
+| science |2111.87|1319.91|
+
+Sum of medians improved 1.58×. Two contended runs in opposite orders gave 2.73× and 1.93× but RuneLexer regressed 6.5% in one. Do not extrapolate to all modules.
+
+SkellTensorGraphSmoke now builds immutable parameter nodes once per worker per batch. Rewind drops activations, updates storage counts and clears retained gradients only when dirty. Fresh graph comparison checks shrinking sequences. Three alternating runs gave median 240-step Adam 1493.971 to 1401.293 ms (ranges 1354–1866 and 1076–1572). Batch eight serial medians 6.3630 to 5.7791 ms, four workers 6.4836 to 5.4092 ms. Loss 0.000114324 and 32/32 held out. Timing gain provisional.
+
+Separate Phase XIX branching graph control, median/p95 µs in one run. Strict optimized C++ allocating dot 147.925/248.281, allocating AVX2 117.456/200.344, prepared AVX2 15.850/22.694. benchmarks/validated_graph.jl Julia 1.10.10 single-thread OpenBLAS 21.006/23.519 and validated_graph.py NumPy 2.5.5 95.388/135.725, maximum absolute error 3.553e-15. Different layouts and rounding, no universal ranking or training comparison.
+
+Next profile retained activation allocation and attention separately from reduction and Adam. Extend typed lowering to control flow only with domain proofs. Search policy evolution, distributed recovery, general GPU scheduling and a genuine self-hosted bootstrap remain open.
+
 ## Phase XXI — transformer and expression frontend
 
 Base 07dceff passed [9/9](https://github.com/skellyruno/skellLang/actions/runs/49488381451). See draft PR #7 for current CI. [First qualification](https://github.com/skellyruno/skellLang/actions/runs/49490250073) measured packed vs dot at 2.4800 vs 3.9522 ms on Windows and 1.3475 vs 0.9923 ms on Linux. Tensor-backed TinyTransformer now defaults to packed projections only on linked MSVC x64 with AVX2 available. Other builds retain dot. Packed uses guarded AVX2 for 16 or more output columns where linked, and independent SSE2 gradient lanes on x64. Aliased gradients retain scalar ordering. Dot remains selectable. Scientific and transformer domain checks share a bounded vector scan. The parser initializes each emitted node including argument padding, leaving unused slots untouched. Only inspect nodes below used.
