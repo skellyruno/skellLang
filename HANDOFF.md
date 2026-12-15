@@ -2,7 +2,7 @@
 
 ## Phase XXI — transformer and expression frontend
 
-Base 07dceff passed [9/9](https://github.com/skellyruno/skellLang/actions/runs/49488381451). See draft PR #7 for current CI. Tensor-backed TinyTransformer defaults to packed projections, guarded AVX2 for 16 or more output columns where linked, and independent SSE2 gradient lanes on x64. Aliased gradients retain scalar ordering. Dot remains selectable. Scientific and transformer domain checks share a bounded vector scan. The parser initializes each emitted node including argument padding, leaving unused slots untouched. Only inspect nodes below used.
+Base 07dceff passed [9/9](https://github.com/skellyruno/skellLang/actions/runs/49488381451). See draft PR #7 for current CI. [First qualification](https://github.com/skellyruno/skellLang/actions/runs/49490250073) measured packed vs dot at 2.4800 vs 3.9522 ms on Windows and 1.3475 vs 0.9923 ms on Linux. Tensor-backed TinyTransformer now defaults to packed projections only on linked MSVC x64 with AVX2 available. Other builds retain dot. Packed uses guarded AVX2 for 16 or more output columns where linked, and independent SSE2 gradient lanes on x64. Aliased gradients retain scalar ordering. Dot remains selectable. Scientific and transformer domain checks share a bounded vector scan. The parser initializes each emitted node including argument padding, leaving unused slots untouched. Only inspect nodes below used.
 
 Windows Ryzen 5 3450U, MSVC 19.51 /O2 /fp:strict, three process pairs in old/new, new/old, old/new order. Run SkellTensorGraphSmoke at each revision and compile the current frontend_smoke.cpp against each revision's headers. Mixed frontend times are medians of eleven 80,000-expression rounds after two warmups, including invalid inputs. No CLI startup or backend in that measurement.
 
@@ -13,7 +13,7 @@ Windows Ryzen 5 3450U, MSVC 19.51 /O2 /fp:strict, three process pairs in old/new
 | Batch eight four-worker median ms |11.459, 10.868, 9.295|6.905, 5.894, 6.359|
 | Lex, parse and type ns |369.466, 246.042, 274.870|315.983, 245.329, 230.218|
 
-All training runs reached loss 0.000114324 and 32/32 held out. The new test compares loss and checkpoint against ordered dot after each of eleven updates. Four workers now lose to serial on this local batch. Keep parallel training opt-in and measure staging and reduction costs before automatic selection. Full graph compilation, GPU scheduling and self-hosting remain open.
+All training runs reached loss 0.000114324 and 32/32 held out. The new test compares loss and checkpoint across both orders after each of eleven updates. Four workers now lose to serial on this local batch. Keep parallel training opt-in and measure staging and reduction costs before automatic selection. Full graph compilation, GPU scheduling and self-hosting remain open.
 
 ## Phase XX — Windows prepared graph acceleration
 

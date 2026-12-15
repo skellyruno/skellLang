@@ -240,9 +240,15 @@ private:
         return result;
     }
 public:
+    static TensorGraph::LinearOrder default_order(){
+#if defined(SKELL_MS_SIMD) && defined(_M_X64)
+        if(skell::schedule::wide_product())return TensorGraph::LinearOrder::packed;
+#endif
+        return TensorGraph::LinearOrder::dot;
+    }
     TinyTransformer(std::size_t vocab,std::size_t context,std::size_t width,std::size_t heads,std::size_t hidden,
                     std::uint64_t seed=43,AdamKernel adam=adam_reference,bool tensor_backend=false,
-                    std::size_t blocks=1,TensorGraph::LinearOrder order=TensorGraph::LinearOrder::packed):
+                    std::size_t blocks=1,TensorGraph::LinearOrder order=default_order()):
         vocab_(vocab),context_(context),width_(width),heads_(heads),hidden_(hidden),linear_order_(order),adam_(adam),tensor_backend_(tensor_backend){
         if(vocab<2||vocab>(tensor_backend?256u:32u)||!context||context>(tensor_backend?64u:8u)||!width||width>(tensor_backend?128u:16u)||!heads||width%heads||!hidden||hidden>(tensor_backend?256u:32u)||!seed||!adam)
             throw std::invalid_argument("transformer topology budget");
