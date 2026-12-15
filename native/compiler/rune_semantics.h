@@ -3,6 +3,10 @@
 
 namespace skell {
 enum class Kind : int { invalid=0, number=1, truth=2 };
+#ifdef SKELL_BOOTSTRAP_SCANNER
+extern "C" double sk_optype(double,double,double,double,double);
+static_assert(static_cast<int>(ExprOp::positive)==19,"bootstrap operator ABI");
+#endif
 struct TypedArena {
     Kind kinds[64]{};
 };
@@ -22,10 +26,19 @@ bool type_expression(const ArithmeticParser& p,TypedArena& ir,Resolver resolve) 
         }
         const auto number=Kind::number,truth=Kind::truth;
         Kind k=Kind::invalid;
+#ifdef SKELL_BOOTSTRAP_SCANNER
+        if(n.op!=ExprOp::name&&n.op!=ExprOp::call){
+            const auto kind=sk_optype(static_cast<int>(n.op),n.argc,static_cast<int>(args[0]),
+                                      static_cast<int>(args[1]),static_cast<int>(args[2]));
+            if(kind!=1&&kind!=2)return false;
+            ir.kinds[i]=kind==1?number:truth;
+            continue;
+        }
+#endif
         switch(n.op){
         case ExprOp::heap_text_alloc:case ExprOp::heap_text_move:case ExprOp::heap_borrow:case ExprOp::heap_text_borrow:case ExprOp::heap_endborrow:case ExprOp::heap_borrow_mut:case ExprOp::heap_text_borrow_mut:
         case ExprOp::heap_length:case ExprOp::heap_resize:case ExprOp::heap_move:case ExprOp::heap_release:
-        case ExprOp::heap_scan:case ExprOp::fold:case ExprOp::heap_alloc:case ExprOp::heap_store:case ExprOp::checked_count:case ExprOp::lookup:return false; // standalone module constructs and verifies lookup nodes
+        case ExprOp::dimension:case ExprOp::heap_scan:case ExprOp::fold:case ExprOp::heap_alloc:case ExprOp::heap_store:case ExprOp::checked_count:case ExprOp::lookup:return false; // standalone module constructs and verifies lookup nodes
         case ExprOp::literal:k=number;break;
         case ExprOp::truth:k=truth;break;
         case ExprOp::name:k=resolve(n,args,false);break;

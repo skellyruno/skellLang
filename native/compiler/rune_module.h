@@ -156,10 +156,14 @@ inline Expression slot_expression(View name){
     e.nodes.push_back(n);e.types.kinds[0]=Kind::number;e.cost=1;return e;
 }
 inline std::string shape_key(View name,std::size_t axis){return std::string(name)+".#axis"+std::to_string(axis);}
+// Outside the admissible static extent domain. Dynamic axes carry
+// immutable checked extents in hidden scalar slots, copied on aliasing.
+inline constexpr std::size_t dynamic_axis=1048577;
 inline std::size_t tensor_axis(const Function& f,View name,std::size_t axis){
     const auto i=local_index(f,shape_key(name,axis));
     if(i>=f.inputs.size()+f.locals.size())return 0;
     const auto& e=f.locals.at(i-f.inputs.size()).expr;
+    if(e.nodes.back().op==ExprOp::dimension||e.nodes.back().op==ExprOp::name)return dynamic_axis;
     return static_cast<std::size_t>(std::stoul(e.source));
 }
 inline std::vector<std::size_t> tensor_shape(const Function& f,View name){
@@ -285,12 +289,17 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
             const auto part=indices[axis];
             if(prefix(part,"cell ")||prefix(part,"lookup "))throw std::runtime_error("nested tensor index requires local");
             if(flat>=0){
-                const auto stride=append_expression(e,parse_expression(std::to_string(shape[axis]),m,f));
+                const auto stride=append_expression(e,shape[axis]==dynamic_axis?slot_expression(shape_key(name,axis)):parse_expression(std::to_string(shape[axis]),m,f));
                 flat=tensor_binary(e,ExprOp::mul,flat,stride);
             }
             const auto index=parse_expression(part,m,f);
             if(index.types.kinds[index.nodes.size()-1]!=Kind::number)throw std::runtime_error("tensor index must be number");
-            const auto checked=tensor_checked_axis(e,append_expression(e,index),shape[axis]);
+            const auto child=append_expression(e,index);
+            int checked;
+            if(shape[axis]==dynamic_axis){
+                const auto extent=append_expression(e,slot_expression(shape_key(name,axis)));
+                checked=tensor_binary(e,ExprOp::checked_count,child,extent);
+            }else checked=tensor_checked_axis(e,child,shape[axis]);
             flat=flat<0?checked:tensor_binary(e,ExprOp::add,flat,checked);
         }
         if(e.nodes.size()>=64||e.source.size()+name.size()+1>512)throw std::runtime_error("tensor lookup budget");
@@ -487,11 +496,10 @@ inline void repeat_collection(Function& f,const Module& m,View name,View value){
 }
 // Heap owners are private to one recipe invocation. They cannot appear in
 // scalar parameters or returns, cannot alias, and cannot be copied.
-inline void allocate_collection(Function& f,const Module& m,View name,View count_source,bool text=false){
+inline void allocate_expression(Function& f,View name,Expression e,bool text){
     std::size_t owners=0;
     for(const auto& l:f.locals)if(is_alloc_op(l.expr.nodes.back().op))++owners;
     if(owners>=4||f.locals.size()>=32)throw std::runtime_error("heap owner budget");
-    auto e=parse_expression(count_source,m,f);
     if(e.types.kinds[e.nodes.size()-1]!=Kind::number||e.nodes.size()>=64)
         throw std::runtime_error("allocate requires numeric length");
     const int child=static_cast<int>(e.nodes.size()-1);
@@ -500,6 +508,9 @@ inline void allocate_collection(Function& f,const Module& m,View name,View count
     ExprNode n{};n.op=text?ExprOp::heap_text_alloc:ExprOp::heap_alloc;n.token={offset,name.size()};n.args[0]=child;n.argc=1;
     e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);++e.cost;
     f.locals.push_back({{length_key(name),Kind::number},std::move(e)});
+}
+inline void allocate_collection(Function& f,const Module& m,View name,View count_source,bool text=false){
+    allocate_expression(f,name,parse_expression(count_source,m,f),text);
 }
 inline void put_collection(Function& f,const Module& m,View statement){
     const auto at=statement.find(" at ");
@@ -570,16 +581,20 @@ inline void resize_collection(Function& f,const Module& m,View statement){
     e.types.kinds[e.nodes.size()]=Kind::number;e.nodes.push_back(n);++e.cost;
     f.locals.push_back({{std::string(name)+".#resize"+std::to_string(f.locals.size()),Kind::number},std::move(e)});
 }
-// Heap tensor extents are deliberately constant in this first version.
+// Runtime extents are captured once, before allocation.
 // The total size is checked before emitting an allocation. Aliases copy
 // immutable shape metadata, not payload; flat resize is forbidden.
 inline void heap_tensor(Function& f,const Module& m,View name,View value){
     std::vector<std::size_t> shape;
+    View origin;
     if(prefix(value,"allocate ")){
         const auto extents=split_indices(value.substr(9));
         if(extents.size()<2)throw std::runtime_error("tensor rank 2-4");
         std::size_t total=1;
         for(auto extent:extents){
+            if(valid_name(extent)&&local_kind(f,extent)==Kind::number){
+                shape.push_back(dynamic_axis);continue;
+            }
             if(extent.empty()||extent.size()>7)throw std::runtime_error("tensor extent");
             std::size_t n=0;
             for(char c:extent){
@@ -590,18 +605,36 @@ inline void heap_tensor(Function& f,const Module& m,View name,View value){
             total*=n;shape.push_back(n);
         }
         if(f.locals.size()+shape.size()+1>32)throw std::runtime_error("tensor slot budget");
+        if(std::find(shape.begin(),shape.end(),dynamic_axis)!=shape.end()){
+            Expression product;
+            int size=-1;
+            for(std::size_t i=0;i<shape.size();++i){
+                auto dim=parse_expression(extents[i],m,f);
+                if(shape[i]==dynamic_axis){
+                    ExprNode guard{};guard.op=ExprOp::dimension;guard.argc=1;guard.args[0]=0;
+                    dim.types.kinds[1]=Kind::number;dim.nodes.push_back(guard);++dim.cost;
+                }
+                const auto key=shape_key(name,i);
+                f.locals.push_back({{key,Kind::number},std::move(dim)});
+                const auto next=append_expression(product,slot_expression(key));
+                size=size<0?next:tensor_binary(product,ExprOp::mul,size,next);
+            }
+            allocate_expression(f,name,std::move(product),false);
+            return;
+        }
         allocate_collection(f,m,name,std::to_string(total));
     }else{
         const bool move=prefix(value,"move "),mut=prefix(value,"borrowmut "),borrow=prefix(value,"borrow ");
         if(!move&&!mut&&!borrow)throw std::runtime_error("tensor initializer");
         const auto source=value.substr(move?5:mut?10:7);
+        origin=source;
         shape=tensor_shape(f,source);
         if(shape.empty()||f.locals.size()+shape.size()+1>32)throw std::runtime_error("tensor shape or slot budget");
         if(move)move_collection(f,name,source,false,true);
         else borrow_collection(f,name,source,false,mut,true);
     }
     for(std::size_t i=0;i<shape.size();++i)
-        f.locals.push_back({{shape_key(name,i),Kind::number},parse_expression(std::to_string(shape[i]),m,f)});
+        f.locals.push_back({{shape_key(name,i),Kind::number},shape[i]==dynamic_axis?slot_expression(shape_key(origin,i)):parse_expression(std::to_string(shape[i]),m,f)});
 }
 // Sequential scan over a checked slice of an owned numeric buffer. The
 // earlier step recipe receives (accumulator, old cell, absolute index,
@@ -929,6 +962,65 @@ inline std::uint32_t work_budget(const Function& f){
     }
     return static_cast<std::uint32_t>(total);
 }
+// Private read-only recipes are verified once with symbolic shape slots.
+// Inline typed nodes at the call site. No pointer, writable alias or
+// collection-valued result crosses the scalar host ABI.
+struct ReadRecipe {
+    std::string owner;
+    std::size_t rank=0;
+    Function body;
+};
+inline Expression read_call(View source,const Module& m,Function& f,
+                            const std::vector<ReadRecipe>& readers,bool binding){
+    const auto open=source.find('(');
+    if(open==View::npos||source.back()!=')')return parse_expression(source,m,f);
+    for(const auto& reader:readers){
+        const auto& body=reader.body;
+        if(trim(source.substr(0,open))!=body.name)continue;
+        const auto actual=split_indices(source.substr(open+1,source.size()-open-2));
+        if(actual.size()!=body.inputs.size()+1)throw std::runtime_error("borrowed argument count");
+        const auto owner=actual[0];
+        if(!valid_name(owner)||!has_heap(f,owner)||!heap_readable(f,owner)||heap_text(f,owner)||
+           tensor_shape(f,owner).size()!=reader.rank)
+            throw std::runtime_error("expected live readable numeric owner with matching rank");
+        for(std::size_t i=0;i<body.inputs.size();++i){
+            if(!valid_name(actual[i+1])||local_kind(f,actual[i+1])!=body.inputs[i].type)
+                throw std::runtime_error("expected named scalar argument of matching type");
+        }
+        const auto skip=1+reader.rank,base=f.locals.size();
+        if(base+body.locals.size()-skip+(binding?1:0)>32)throw std::runtime_error("borrowed call slot budget");
+        const auto key=[&](std::size_t i){return std::string("#read")+std::to_string(base+i-skip);};
+        const auto bind=[&](Expression e){
+            for(auto& n:e.nodes){
+                std::string target;
+                if(n.op==ExprOp::lookup||n.op==ExprOp::heap_length){
+                    if(token(e,n)!=reader.owner)throw std::runtime_error("invalid borrowed access");
+                    target=std::string(owner);
+                }else if(n.op==ExprOp::name){
+                    const auto slot=local_index(body,token(e,n));
+                    if(slot<body.inputs.size())target=std::string(actual[slot+1]);
+                    else{
+                        const auto index=slot-body.inputs.size();
+                        if(!index||index>=body.locals.size())throw std::runtime_error("invalid borrowed slot");
+                        target=index<skip?shape_key(owner,index-1):key(index);
+                    }
+                }else continue;
+                if(e.source.size()+1+target.size()>512)throw std::runtime_error("borrowed expression budget");
+                n.token={e.source.size()+1,target.size()};e.source+=' ';e.source+=target;
+            }
+            return e;
+        };
+        for(std::size_t i=skip;i<body.locals.size();++i){
+            auto l=body.locals[i];
+            l.symbol.name=key(i);l.expr=bind(std::move(l.expr));
+            if(l.flow==Flow::assign)l.operand=f.inputs.size()+base+(l.operand-body.inputs.size()-skip);
+            if(l.flow==Flow::finish||l.flow==Flow::alternate||l.flow==Flow::join)l.operand=base+(l.operand-skip);
+            f.locals.push_back(std::move(l));
+        }
+        return bind(body.returns);
+    }
+    return parse_expression(source,m,f);
+}
 inline Module parse_module(View source,Module m={}){
     const auto imported=m.functions.size();
     const auto visible=std::move(m.exports);
@@ -945,6 +1037,8 @@ inline Module parse_module(View source,Module m={}){
         return text=="T"?specialization:kind(text);
     };
     Blocks blocks;
+    std::vector<ReadRecipe> readers;
+    ReadRecipe reading;
     Function f;bool active=false,header=false,ended=false;
     std::size_t rows=0,line=0;
     while(!source.empty()){
@@ -958,6 +1052,10 @@ inline Module parse_module(View source,Module m={}){
             if(!header){if(s!="skelly rune 2")throw std::runtime_error("expected skelly rune 2");header=true;continue;}
             if(ended)throw std::runtime_error("nothing follows awaken");
             if(active){
+                if(!reading.owner.empty()&&
+                   (prefix(s,"skell exit ")||prefix(s,"skell put ")||prefix(s,"skell scan ")||
+                    prefix(s,"skell release ")||prefix(s,"skell resize ")||prefix(s,"skell endborrow ")))
+                    throw std::runtime_error("borrowed recipe requires read-only access and one final return");
                 if(f.returns.nodes.empty()&&blocks.statement(f,m,s))continue;
                 if(!blocks.stack.empty()&&!prefix(s,"skell put "))
                     throw std::runtime_error("block requires set, put, exit, repeat, if or matching terminator");
@@ -974,7 +1072,12 @@ inline Module parse_module(View source,Module m={}){
                         for(const auto& l:f.locals)verify(l.expr);
                         verify(f.returns);
                     }
-                    f.cost=work_budget(f);m.functions.push_back(std::move(f));f=Function{};active=false;
+                    f.cost=work_budget(f);
+                    if(reading.owner.empty())m.functions.push_back(std::move(f));
+                    else{
+                        reading.body=std::move(f);readers.push_back(std::move(reading));reading=ReadRecipe{};
+                    }
+                    f=Function{};active=false;
                     if(specialization==Kind::number){
                         source=replay;line=replay_line;specialization=Kind::truth;
                     }else specialization=Kind::invalid;
@@ -988,6 +1091,8 @@ inline Module parse_module(View source,Module m={}){
                     if(!valid_name(name)||collection_name(f,name)||f.locals.size()>=32||local_kind(f,name)!=Kind::invalid||m.find(name)!=m.functions.size())
                         throw std::runtime_error("invalid or duplicate local");
                     const auto annotation=as==View::npos?View{}:declaration.substr(as+4);
+                    if(!reading.owner.empty()&&(name==reading.owner||annotation=="numbers"||annotation=="tensor"||
+                       annotation=="text"||annotation=="record"))throw std::runtime_error("borrowed recipe requires scalar locals");
                     if(annotation=="tensor"){
                         const auto value=s.substr(sep+3);
                         if(prefix(value,"allocate ")||prefix(value,"move ")||prefix(value,"borrow ")||prefix(value,"borrowmut "))
@@ -1015,7 +1120,7 @@ inline Module parse_module(View source,Module m={}){
                         else collection(f,m,name,value,annotation=="record");
                         continue;
                     }
-                    auto e=parse_expression(s.substr(sep+3),m,f);
+                    auto e=reading.owner.empty()?read_call(s.substr(sep+3),m,f,readers,true):parse_expression(s.substr(sep+3),m,f);
                     const Kind t=e.types.kinds[e.nodes.size()-1];
                     if(annotation=="u32"&&t==Kind::number){
                         // A checked refinement, not wrapping arithmetic.
@@ -1038,7 +1143,7 @@ inline Module parse_module(View source,Module m={}){
                 }else if(prefix(s,"skell release ")){
                     release_collection(f,s.substr(14));
                 }else if(prefix(s,"skell return ")){
-                    auto e=parse_expression(s.substr(13),m,f);
+                    auto e=reading.owner.empty()?read_call(s.substr(13),m,f,readers,false):parse_expression(s.substr(13),m,f);
                     if(e.types.kinds[e.nodes.size()-1]!=f.result)throw std::runtime_error("return type mismatch");
                     f.returns=std::move(e);
                 }else throw std::runtime_error("invalid function body");
@@ -1078,6 +1183,8 @@ inline Module parse_module(View source,Module m={}){
                     if(!valid_name(f.name)||m.find(f.name)!=m.functions.size())
                         throw std::runtime_error("invalid or duplicate generic specialization");
                 }
+                if(m.functions.size()+readers.size()>=32)throw std::runtime_error("recipe budget");
+                for(const auto& r:readers)if(r.body.name==f.name)throw std::runtime_error("duplicate borrowed recipe");
                 bool typed=false;
                 if(with!=View::npos){
                     s.remove_prefix(with+6);
@@ -1087,7 +1194,19 @@ inline Module parse_module(View source,Module m={}){
                         const auto as=param.find(" as ");
                         if(as==View::npos||f.inputs.size()>=8)throw std::runtime_error("invalid parameter");
                         const auto key=param.substr(0,as);const auto t=declared_kind(param.substr(as+4));
-                        if(!valid_name(key)||t==Kind::invalid||local_kind(f,key)!=Kind::invalid||m.find(key)!=m.functions.size())
+                        const auto annotation=param.substr(as+4);
+                        if(annotation=="borrowed numbers"||annotation=="borrowed tensor"){
+                            if(generic||!valid_name(key)||!f.inputs.empty()||!reading.owner.empty()||m.find(key)!=m.functions.size())
+                                throw std::runtime_error("first parameter must be the sole borrow");
+                            reading.owner=std::string(key);reading.rank=annotation=="borrowed tensor"?2:0;
+                            f.locals.push_back({{length_key(key),Kind::number},heap_statement(ExprOp::heap_borrow,key)});
+                            for(std::size_t i=0;i<reading.rank;++i)
+                                f.locals.push_back({{shape_key(key,i),Kind::number},slot_expression(shape_key(key,i))});
+                            if(comma==View::npos)break;
+                            s.remove_prefix(comma+1);continue;
+                        }
+                        if(!reading.owner.empty()&&f.inputs.size()>=3)throw std::runtime_error("borrowed scalar parameter budget");
+                        if(key==reading.owner||!valid_name(key)||t==Kind::invalid||local_kind(f,key)!=Kind::invalid||m.find(key)!=m.functions.size())
                             throw std::runtime_error("invalid or duplicate parameter");
                         typed=typed||param.substr(as+4)=="T";
                         f.inputs.push_back(Symbol{std::string(key),t});

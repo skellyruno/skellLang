@@ -20,7 +20,8 @@ struct LLVMFunction {
     const Function& function;
     bool optimize;
     RangeProof ranges;
-    bool proven=false;
+    bool proven=false,guarded=false;
+    std::set<std::size_t> counters;
     std::string code;
     std::vector<std::string> locals;
     struct Owner {std::string pointer,length,bytes;};
@@ -55,9 +56,52 @@ struct LLVMFunction {
         // Conversion is dominated by a proven nonnegative integral range.
         return instruction("fptoui double "+value+" to i64");
     }
-    std::string heap_address(View name,const std::string& index,const ExprNode& node){
+    // Keep an integer shadow only for side-effect-free, exact recurrences.
+    // Scalar reads still see the original double (including signed zero).
+    bool integral(const Expression& e,int i) const{
+        const auto& n=e.nodes[i];
+        if(n.op==ExprOp::literal){
+            const auto x=decimal(token(e,n));
+            return exact_range(x,x).known();
+        }
+        if(n.op==ExprOp::name)return counters.count(local_index(function,token(e,n)))!=0;
+        if(n.op==ExprOp::checked_count)return ranges.bounds.count(&n)&&integral(e,n.args[0]);
+        return ranges.finite.count(&n)&&integral(e,n.args[0])&&integral(e,n.args[1]);
+    }
+    void find_counters(){
+        if(!optimize||ranges.bounds.empty())return;
+        for(std::size_t i=0;i<function.locals.size();++i){
+            const auto& l=function.locals[i];
+            if(l.flow==Flow::variable&&l.expr.nodes.back().op==ExprOp::literal&&
+               integral(l.expr,static_cast<int>(l.expr.nodes.size()-1)))counters.insert(i+function.inputs.size());
+        }
+        // Reject dependent counters transitively, regardless of source order.
+        std::size_t previous;
+        do{
+            previous=counters.size();
+            for(const auto& l:function.locals)if(l.flow==Flow::assign&&counters.count(l.operand)&&
+               !integral(l.expr,static_cast<int>(l.expr.nodes.size()-1)))counters.erase(l.operand);
+        }while(previous!=counters.size());
+    }
+    std::string integer_expr(const Expression& e,int i){
+        const auto& n=e.nodes[i];
+        if(n.op==ExprOp::literal)return std::to_string(static_cast<std::int64_t>(decimal(token(e,n))));
+        if(n.op==ExprOp::name)return instruction("load i64, ptr %idx"+std::to_string(local_index(function,token(e,n))));
+        const auto a=integer_expr(e,n.args[0]);
+        if(n.op==ExprOp::checked_count)return a;
+        const auto b=integer_expr(e,n.args[1]);
+        const std::string op=n.op==ExprOp::add?"add":n.op==ExprOp::sub?"sub":"mul";
+        return instruction(op+" nsw i64 "+a+", "+b);
+    }
+    std::string heap_address(const Expression& e,const ExprNode& node){
+        const auto name=token(e,node);
         const auto& owner=heap.at(std::string(name));
-        const auto offset=ranges.bounds.count(&node)?instruction("fptoui double "+index+" to i64"):checked_integer(index,owner.length,false);
+        std::string offset;
+        if(ranges.bounds.count(&node)&&integral(e,node.args[0]))offset=integer_expr(e,node.args[0]);
+        else{
+            const auto index=expr(e,node.args[0]);
+            offset=ranges.bounds.count(&node)?instruction("fptoui double "+index+" to i64"):checked_integer(index,owner.length,false);
+        }
         return instruction("getelementptr double, ptr "+owner.pointer+", i64 "+offset);
     }
     Owner allocate_owner(const std::string& count){
@@ -140,8 +184,7 @@ struct LLVMFunction {
             return count;
         }
         if(n.op==ExprOp::heap_store){
-            const auto index=arg(0);
-            const auto ptr=heap_address(token(e,n),index,n);
+            const auto ptr=heap_address(e,n);
             const auto value=arg(1);
             if(heap_text(function,token(e,n))){
                 const auto scalar=checked_integer(value,llvm_number(1114111.),true);
@@ -198,9 +241,16 @@ struct LLVMFunction {
             line(index_next+" = fadd double "+index+", "+llvm_number(1.));
             line("br label %"+header);enter(exit);return value;
         }
+        if(n.op==ExprOp::dimension){
+            const auto size=arg(0);
+            (void)checked_integer(size,llvm_number(1048576.),true);
+            require(instruction("fcmp ogt double "+size+", 0.0"));
+            return size;
+        }
         if(n.op==ExprOp::checked_count){
             if(ranges.bounds.count(&n))return arg(0);
             const auto count=arg(0);
+            if(n.argc==2){(void)checked_integer(count,arg(1),false);return count;}
             const auto cap=decimal(token(e,n));
             const auto lower=instruction("fcmp oge double "+count+", "+llvm_number(0.));
             const auto upper=instruction("fcmp ole double "+count+", "+llvm_number(cap));
@@ -215,8 +265,7 @@ struct LLVMFunction {
         }
         if(n.op==ExprOp::lookup){
             if(has_heap(function,token(e,n))){
-                const auto index=arg(0);
-                return instruction("load double, ptr "+heap_address(token(e,n),index,n)+", align 8");
+                return instruction("load double, ptr "+heap_address(e,n)+", align 8");
             }
             const auto slots=numeric_slots(function,token(e,n));
             if(slots.empty()&&!has_length(function,token(e,n)))throw std::logic_error("missing lookup slots");
@@ -286,7 +335,7 @@ struct LLVMFunction {
         }
         if(!op.empty()){
             const auto result=instruction(op+" double "+a+", "+b);
-            return ranges.finite.count(&n)?result:finite(result);
+            return (guarded||ranges.finite.count(&n))?result:finite(result);
         }
         const auto operand=e.types.kinds[n.args[0]];
         switch(n.op){
@@ -307,23 +356,40 @@ struct LLVMFunction {
         }
     }
     std::string emit(bool exported){
-        code="define "+std::string(exported?"":"internal ")+llvm_type(function.result)+(proven?" @skell_proven_":" @sk_")+function.name+"(";
+        code="define "+std::string(exported?"":"internal ")+llvm_type(function.result)+(guarded?" @skell_bounded_":proven?" @skell_proven_":" @sk_")+function.name+"(";
         for(std::size_t i=0;i<function.inputs.size();++i){
             if(i)code+=", ";
             auto name="%a"+std::to_string(i);
             code+=llvm_type(function.inputs[i].type)+" "+name;locals.push_back(name);
         }
         code+=proven?") alwaysinline {\nentry:\n":") {\nentry:\n";
+        find_counters();
+        for(auto i:counters)line("%idx"+std::to_string(i)+" = alloca i64");
         // Entry allocas are promoted to SSA by LLVM. Nested loops never
         // allocate in a back edge, including unoptimized builds.
         for(std::size_t i=0;i<function.locals.size();++i){
             const auto& l=function.locals[i];
             if(l.flow==Flow::variable||l.flow==Flow::repeat)
-                line("%slot"+std::to_string(function.inputs.size()+i)+" = alloca "+llvm_type(l.symbol.type));
+                line("%slot"+std::to_string(function.inputs.size()+i)+" = alloca "+(l.flow==Flow::repeat?"i64":llvm_type(l.symbol.type)));
         }
         struct Frame {std::string head,exit;};
         std::vector<Frame> frames;
-        if(!proven&&(!optimize||exported))for(std::size_t i=0;i<function.inputs.size();++i){
+        if(!guarded&&optimize&&ranges.bounded_kernel(function)){
+            std::string ok="true",args;
+            for(const auto& input:locals){
+                const auto mag=instruction("call double @llvm.fabs.f64(double "+input+")");
+                const auto fits=instruction("fcmp ole double "+mag+", "+llvm_number(std::ldexp(1.,512)));
+                ok=instruction("and i1 "+ok+", "+fits);
+                if(!args.empty())args+=", ";
+                args+="double "+input;
+            }
+            line("br i1 "+ok+", label %bounded, label %fallback");
+            enter("bounded");
+            const auto result=instruction("call double @skell_bounded_"+function.name+"("+args+")");
+            line("ret double "+result);
+            enter("fallback");
+        }
+        if(!guarded&&!proven&&(!optimize||exported))for(std::size_t i=0;i<function.inputs.size();++i){
             if(function.inputs[i].type==Kind::number)(void)finite(locals[i]);
             else line("call void @skell_checked_truth(i32 "+locals[i]+")");
         }
@@ -344,24 +410,36 @@ struct LLVMFunction {
             }
             case Flow::variable:case Flow::assign:{
                 const auto target=l.flow==Flow::variable?slot:"%slot"+std::to_string(l.operand);
+                const auto index=l.flow==Flow::variable?locals.size():l.operand;
+                if(counters.count(index)){
+                    const auto exact=integer_expr(l.expr,static_cast<int>(l.expr.nodes.size()-1));
+                    line("store i64 "+exact+", ptr %idx"+std::to_string(index));
+                }
                 line("store "+type+" "+evaluate()+", ptr "+target);break;
             }
             case Flow::repeat:{
                 const auto count=evaluate();
-                (void)checked_integer(count,llvm_number(static_cast<double>(l.operand)),true);
-                line("store double "+count+", ptr "+slot);
+                const auto trips=checked_integer(count,llvm_number(static_cast<double>(l.operand)),true);
+                line("store i64 "+trips+", ptr "+slot);
                 Frame loop{label(),label()};
                 line("br label %"+loop.head);enter(loop.head);
-                const auto left=instruction("load double, ptr "+slot);
-                const auto done=instruction("fcmp oeq double "+left+", 0.0");
+                const auto left=instruction("load i64, ptr "+slot);
+                const auto done=instruction("icmp eq i64 "+left+", 0");
                 const auto body=label();
                 line("br i1 "+done+", label %"+loop.exit+", label %"+body);enter(body);
-                const auto remaining=instruction("fsub double "+left+", 1.0");
-                line("store double "+remaining+", ptr "+slot);frames.push_back(loop);break;
+                const auto remaining=instruction("sub nuw i64 "+left+", 1");
+                line("store i64 "+remaining+", ptr "+slot);frames.push_back(loop);break;
             }
             case Flow::finish:{
                 const auto loop=frames.back();frames.pop_back();
-                line("br label %"+loop.head);enter(loop.exit);break;
+                // Avoid premature full unrolling before the vectorizer
+                // can consider dependence checks and contiguous accesses.
+                bool vector_candidate=guarded&&function.locals[l.operand].operand>=8;
+                for(auto j=l.operand+1;vector_candidate&&j<locals.size()-function.inputs.size();++j){
+                    const auto flow=function.locals[j].flow;
+                    if(flow!=Flow::assign&&flow!=Flow::value)vector_candidate=false;
+                }
+                line("br label %"+loop.head+(vector_candidate?", !llvm.loop !0":""));enter(loop.exit);break;
             }
             case Flow::branch:{
                 const auto test=instruction("icmp ne i32 "+evaluate()+", 0");
@@ -728,6 +806,10 @@ entry:
             if(!keep[i])continue;
             LLVMFunction checked(m,m.functions[i],optimize);
             emitted[i]=checked.emit(exported(i));
+            if(optimize&&checked.ranges.bounded_kernel(m.functions[i])){
+                LLVMFunction fast(m,m.functions[i],true);fast.guarded=true;
+                emitted[i]+=fast.emit(false);
+            }
         }
         // A changed dependency can change a cached caller's proof.
         for(std::size_t i=worker;i<m.functions.size();i+=jobs){
@@ -774,6 +856,11 @@ entry:
     result.reserve(bytes);
     for(const auto& code:emitted)result+=code;
     for(const auto& code:specialized)result+=code;
+    if(result.find("!llvm.loop !0")!=std::string::npos)result+=R"IR(
+!0 = distinct !{!0, !1, !2}
+!1 = !{!"llvm.loop.unroll.disable"}
+!2 = !{!"llvm.loop.vectorize.enable", i1 true}
+)IR";
     if(cache){
         cache->module_key.clear();
         cache->module_ir.clear();

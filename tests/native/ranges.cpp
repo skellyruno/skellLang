@@ -7,6 +7,8 @@
 extern "C" double sk_screened(double,double,double);
 extern "C" double sk_network(double,double,double,double,double,double);
 extern "C" double rust_screened(double,double,double,bool);
+extern "C" double sk_ramp(double);
+extern "C" double sk_matrix(double,double,double,double);
 
 static void require(bool ok){if(!ok)std::abort();}
 template<bool checked>
@@ -35,7 +37,20 @@ template<class F> static double measure(const char* label,F f){
     std::printf("Screened %s %.4f us/call checksum %.12g\n",label,samples[4],sum);
     return sum;
 }
-int main(){
+int main(int argc,char** argv){
+    if(argc>1){
+        switch(argv[1][0]){
+        case 'o':(void)sk_screened(48,1.79e308,1);break;
+        case 'a':(void)sk_matrix(2,3,0,3);break;
+        case 'd':(void)sk_matrix(1025,1024,0,0);break;
+        case 'f':(void)sk_matrix(2.5,4,0,0);break;
+        case 'p':(void)sk_screened(48,1,33);break;
+        }
+        return 0;
+    }
+    require(sk_ramp(10)==253&&sk_matrix(7,17,6,16)==42);
+    for(double load:{-1e200,1e200,std::ldexp(1.,512),-0.0})
+        require(sk_screened(48,load,16)==solve<true>(48,load,16));
     for(int steps:{0,1,2,31,48})for(int i=0;i<=32;++i){
         const double ref=solve<true>(steps,-2,i);
         require(sk_screened(steps,-2,i)==ref);

@@ -124,6 +124,7 @@ void inspect(const skell::Module& m){
                  <<",\"bounds_retained\":"<<(proof.guards-proof.bounds.size())
                  <<",\"finite_proven\":"<<proof.finite.size()
                  <<",\"native_stack_buffers\":"<<proof.stack_cells.size()
+                 <<",\"native_bounded_variant\":"<<(proof.bounded_kernel(f)?"true":"false")
                  <<",\"wasm_local_reuse_bytes\":";
         try{
             frames[i]=skell::plan_frame(m,f,frames,true);

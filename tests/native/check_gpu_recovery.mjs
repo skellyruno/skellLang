@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {pathToFileURL} from "node:url";
 const oldNavigator=Object.getOwnPropertyDescriptor(globalThis,"navigator");
-let requests=0,allocations=0,destroyed=0,lose,failPipeline=false,failReadback=false;
+let requests=0,allocations=0,destroyed=0,lose,failPipeline=false,failReadback=false,dispatches=0,corrupt=false;
 globalThis.GPUBufferUsage={STORAGE:1,COPY_SRC:2,COPY_DST:4,MAP_READ:8};
 globalThis.GPUMapMode={READ:1};
 function device() {
@@ -21,7 +21,8 @@ function device() {
     createBindGroup({entries}){return entries[0].resource.buffer;},
     createCommandEncoder(){return {
       beginComputePass(){return {setPipeline(){},setBindGroup(_,buffer){bound=buffer;},
-        dispatchWorkgroups(){for(let i=0;i<bound.data.length;++i)bound.data[i]**=2;},end(){}};},
+        dispatchWorkgroups(){++dispatches;for(let i=0;i<bound.data.length;++i)bound.data[i]**=2;
+          if(corrupt)bound.data[0]=0;},end(){}};},
       copyBufferToBuffer(src,so,dst,doff,size){dst.data.set(src.data.subarray(so/4,(so+size)/4),doff/4);},
       finish(){return {};}
     };}
@@ -52,6 +53,31 @@ try {
   await assert.rejects(mapNumbers("square",values,"gpu"),/lost/);
   assert.deepEqual((await mapNumbers("square",values,"gpu")).values,expected);
   assert.equal(requests,4);
+  const large=new Float64Array(65536).fill(2);
+  const descriptor=Object.getOwnPropertyDescriptor(globalThis,"performance");
+  try{
+    // Deterministic simulated clock. Candidate, packing start/end, dispatch
+    // start/end and reference end are the six timing reads in a sample.
+    let times;
+    Object.defineProperty(globalThis,"performance",{configurable:true,value:{now:()=>times.shift()??100000}});
+    const sample=async gpu=>{
+      times=[100000,100000,100001,100001,100001+gpu,100011+gpu];
+      const result=await mapNumbers("square",large);
+      assert.equal(result.values[0],4);
+      return result.backend;
+    };
+    assert.equal(await sample(20),"wasm");
+    const start=dispatches;
+    for(let i=0;i<31;++i)assert.equal(await sample(1),"wasm");
+    assert.equal(dispatches,start);
+    assert.equal(await sample(1),"webgpu");
+    for(let i=0;i<31;++i)assert.equal(await sample(1),"webgpu");
+    corrupt=true;
+    assert.equal(await sample(1),"wasm");
+    const disabled=dispatches;
+    for(let i=0;i<34;++i)assert.equal(await sample(1),"wasm");
+    assert.equal(dispatches,disabled);
+  }finally{Object.defineProperty(globalThis,"performance",descriptor);}
   console.log("PASS: simulated WebGPU loss, stale-plan invalidation and pipeline retry");
 }finally{
   if(oldNavigator)Object.defineProperty(globalThis,"navigator",oldNavigator);else delete globalThis.navigator;

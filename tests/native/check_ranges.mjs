@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync,spawnSync} from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -72,6 +72,25 @@ function oracle(n,q){
   return predict(q,w);
 }
 try{
+  const borrowed=read("borrowed").replaceAll("\r","");
+  assert.equal(inspect(solvers)[0].proof.native_bounded_variant,true);
+  const kernel=compile(solvers,true,"ll");
+  assert.match(kernel,/@skell_bounded_screened/);
+  assert.match(kernel,/llvm\.loop\.vectorize\.enable/);
+  assert.doesNotMatch(compile(solvers,false,"ll"),/@skell_bounded_screened/);
+  assert.doesNotMatch(compile(solvers.replace("(load+left+right)*0.25","load+left+right"),true,"ll"),/@skell_bounded_screened/);
+  for(const bad of [
+    borrowed.replace("skell let count = length values","skell put values at 0 = 5"),
+    borrowed.replace("skell return acc","skell return values"),
+    borrowed.replace("skell let first = total(data)","skell release data\nskell let first = total(data)"),
+    borrowed.replace("skell let first = total(data)","skell let exclusive as numbers = borrowmut data\nskell let first = total(data)"),
+    borrowed.replace("readcell(moved,r,c)","total(moved)"),
+    borrowed.replace("readcell(moved,r,c)","readcell(grid,r,c)"),
+    borrowed.replace("reveal ramp","reveal total\nreveal ramp")
+  ]){
+    fs.writeFileSync(src,bad);
+    assert.equal(spawnSync(compiler,["check",src]).status,1);
+  }
   const report=inspect(flow).find(r=>r.signature.startsWith("heat ")).proof;
   assert.equal(report.induction_variables,2);
   assert.equal(report.bounds_proven,15);
@@ -85,6 +104,32 @@ try{
   assert.match(raw,/@skell_heap_allocate/);
   assert.equal(raw.split("@llvm.trunc.f64").length-fast.split("@llvm.trunc.f64").length,16);
   for(const opt of [true,false]){
+    const {ramp,matrix}=compile(borrowed,opt);
+    for(const axes of [["n","3","n"],["2","n","4","n"]]){
+      const indices=axes.map(a=>a==="n"?"n-1":String(Number(a)-1)).join(",");
+      const volume=axes.map(a=>a==="n"?5:Number(a)).reduce((a,b)=>a*b);
+      const source=`skelly rune 2
+skell recipe shape with n as number yields number
+skell let t as tensor = allocate ${axes.join(",")}
+skell put t at ${indices} = 11
+skell let size = length t
+skell let value = cell t at ${indices}
+skell return size+value
+skell end
+reveal shape
+awaken
+`;
+      const shape=compile(source,opt).shape;
+      assert.equal(shape(5),volume+11);
+      assert.throws(()=>shape(0),WebAssembly.RuntimeError);
+      assert.throws(()=>shape(1048576),WebAssembly.RuntimeError);
+    }
+    for(const n of [1,2,31,1024])assert.equal(ramp(n),n*(n+1)/2+198);
+    for(const args of [[1,1,0,0],[4,13,3,12],[1024,1024,1023,1023]])assert.equal(matrix(...args),42);
+    for(const args of [[0,3,0,0],[2,0,0,0],[.5,2,0,0],[2,3,0,3],[2,3,2,0],[1025,1024,0,0],[2,3,-1,0]]){
+      assert.throws(()=>matrix(...args),WebAssembly.RuntimeError);
+      assert.equal(matrix(2,3,1,2),42);
+    }
     const {reuse}=compile(owner,opt);
     assert.equal(reuse(4,0),10);
     assert.equal(reuse(4,1),10);

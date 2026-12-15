@@ -54,6 +54,22 @@ skell let additive = size == 1 and (a == 43 or a == 45)
 skell let product = size == 1 and (a == 42 or a == 47)
 skell return when either then 10 otherwise when both then 20 otherwise when compare then 30 otherwise when additive then 40 otherwise when product then 50 otherwise -1
 skell end
+# Stage two operator typing. Kind 0 rejects, 1 is number and 2 is truth.
+# Names and calls still use the host symbol table.
+skell recipe optype with op as number, count as number, a as number, b as number, c as number yields number
+skell let literal = when op == 0 then 1 otherwise when op == 8 then 2 otherwise 0
+skell let sign = (op == 6 or op == 19) and a == 1
+skell let unary = when sign then 1 otherwise when op == 9 and a == 2 then 2 otherwise 0
+skell let arithmetic = op >= 2 and op <= 5 and a == 1
+skell let logic = (op == 10 or op == 11) and a == 2
+skell let equality = (op == 12 or op == 13) and a > 0
+skell let order = op >= 14 and op <= 17 and a == 1
+skell let pair = when arithmetic then 1 otherwise when logic or equality or order then 2 otherwise 0
+skell let choice = when op == 18 and count == 3 and a == 2 and b == c then b otherwise 0
+skell let more = when count == 2 and a == b then pair otherwise choice
+skell return when literal > 0 then literal otherwise when count == 1 then unary otherwise more
+skell end
+reveal optype
 reveal bindingpower
 reveal scan
 reveal digit

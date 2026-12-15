@@ -155,8 +155,12 @@ export async function mapNumbers(name, values, mode="auto") {
   if (length>1048576) throw new TypeError("invalid batch length");
   const key=name+":"+Math.floor(Math.log2(length||1));
   const automatic=mode==="auto";
+  const choice=choices.get(key);
+  // Periodically remeasure full transfer + compute versus WASM. A
+  // disagreement disables this device/bucket until device replacement.
+  const sample=automatic&&(!choice||(!choice.disabled&&++choice.calls>=32));
   const candidate=mode!=="cpu" && length>0 && shaders.has(name) &&
-    (!automatic || (length>=65536 && activeGpu<2 && choices.get(key)!=="cpu" && globalThis.navigator?.gpu && performance.now()>=retryAfter));
+    (!automatic || (length>=65536 && activeGpu<2 && (sample||choice?.gpu) && globalThis.navigator?.gpu && performance.now()>=retryAfter));
   // The synchronous path snapshots directly into private WASM memory.
   const packingStart=candidate?performance.now():0;
   const input=candidate?new Float64Array(values):values;
@@ -201,19 +205,20 @@ export async function mapNumbers(name, values, mode="auto") {
     if (plan.pending!==devicePromise) throw new Error("WebGPU device lost");
   } catch(error) {
     if (!automatic) throw error;
-    if (generation===epoch) choices.set(key,"cpu");
+    if (generation===epoch) choices.set(key,{gpu:false,calls:0});
     return {backend:"wasm",values:cpu()};
   } finally { --activeGpu; }
-  if (automatic && !choices.has(key)) {
+  if (sample && choices.get(key)===choice) {
     const middle=performance.now();
     const reference=cpu();
     const end=performance.now();
     const matches=reference.every((x,i)=>Object.is(x,result[i]));
-    const faster=matches && packingTime+middle-start < (end-middle)*0.9;
-    choices.set(key,faster?"gpu":"cpu");
+    // Require a ten percent win to switch, tolerate timing noise on GPU.
+    const faster=matches && packingTime+middle-start < (end-middle)*(choice?.gpu?1.1:0.9);
+    choices.set(key,{gpu:faster,calls:0,disabled:!matches});
     if (!faster) return {backend:"wasm",values:reference};
   }
-  if(automatic&&choices.get(key)==="cpu")return {backend:"wasm",values:cpu()};
+  if(automatic&&!choices.get(key)?.gpu)return {backend:"wasm",values:cpu()};
   return {backend:"webgpu",values:result};
 }
 )JS";

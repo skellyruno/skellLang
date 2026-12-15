@@ -124,9 +124,16 @@ jobs:
           clang++ -std=c++17 -O0 -ffp-contract=off tests/native/flow.cpp raw-flow.ll -o build-frontend/raw-flow
           build-frontend/raw-flow
           build-frontend/skell compile examples/collections/solvers.skell solvers.ll
+          build-frontend/skell compile examples/collections/borrowed.skell borrowed.ll
           rustc --edition 2021 -O --crate-type staticlib tests/native/ranges.rs -o build-frontend/libranges.a
-          clang++ -std=c++17 -O3 -ffp-contract=off tests/native/ranges.cpp solvers.ll build-frontend/libranges.a -ldl -pthread -o build-frontend/ranges
+          clang++ -std=c++17 -O3 -ffp-contract=off tests/native/ranges.cpp solvers.ll borrowed.ll build-frontend/libranges.a -ldl -pthread -o build-frontend/ranges
           build-frontend/ranges
+          python - <<'PY'
+          import signal, subprocess
+          for case in ["overflow","axis","dimensions","fraction","probe"]:
+              run=subprocess.run(["build-frontend/ranges",case],timeout=10)
+              assert run.returncode == -signal.SIGILL, (case,run.returncode)
+          PY
       - name: Compare SkellLang scanner and linked collections with native references
         if: runner.os == 'Linux'
         run: |
@@ -137,6 +144,8 @@ jobs:
           clang++ -std=c++17 -O2 -pthread -ffp-contract=off -DSKELL_BOOTSTRAP_SCANNER native/compiler/skell.cpp scanner.ll -o build-frontend/stage2
           build-frontend/stage2 compile examples/RuneLexer.skell stage2.ll
           cmp scanner.ll stage2.ll
+          build-frontend/stage2 compile examples/collections/borrowed.skell stage2-borrowed.ll
+          cmp borrowed.ll stage2-borrowed.ll
           build-frontend/stage2 compile examples/collections/main.skell stage2-mix.ll --module examples/collections/math.skell
           cmp mix.ll stage2-mix.ll
           build-frontend/stage2 check examples/package/main.skell --package examples/package/package.skell

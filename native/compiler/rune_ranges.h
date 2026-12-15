@@ -59,6 +59,49 @@ struct RangeProof {
         }
         return {};
     }
+    // Prove a uniform invariant for a guarded copy of a numeric kernel.
+    // On entry every parameter is bounded by 2^512. Every local and
+    // every cell must re-establish that same bound after every write.
+    // No iteration-count assumption or reassociation is needed.
+    bool bounded_kernel(const Function& f) const{
+        if(stack_cells.empty()||!structured(f)||f.result!=Kind::number)return false;
+        for(const auto& s:f.inputs)if(s.type!=Kind::number)return false;
+        bool benefit=false;
+        const auto safe=[&](const Expression& e){
+            std::vector<int> powers;
+            for(const auto& n:e.nodes){
+                int p=512;
+                const auto arg=[&](int i){return powers.at(n.args[i]);};
+                switch(n.op){
+                case ExprOp::literal:{
+                    const auto x=std::abs(decimal(token(e,n)));
+                    int exp=0;
+                    const auto mantissa=std::frexp(x,&exp);
+                    p=x==0?0:exp-(mantissa==.5?1:0);
+                    break;
+                }
+                case ExprOp::name:case ExprOp::lookup:break;
+                case ExprOp::heap_alloc:case ExprOp::checked_count:p=32;break;
+                case ExprOp::heap_store:if(arg(1)>512)return false;p=0;break;
+                case ExprOp::positive:case ExprOp::neg:p=arg(0);break;
+                case ExprOp::add:case ExprOp::sub:case ExprOp::mul:
+                    if(finite.count(&n))p=52;
+                    else{
+                        benefit=true;
+                        p=n.op==ExprOp::mul?arg(0)+arg(1):std::max(arg(0),arg(1))+1;
+                    }
+                    break;
+                default:return false;
+                }
+                if(p>1022)return false;
+                // Subnormal products can round up to the least subnormal.
+                powers.push_back(std::max(-1022,p));
+            }
+            return powers.back()<=512;
+        };
+        for(const auto& l:f.locals)if(!safe(l.expr))return false;
+        return safe(f.returns)&&benefit;
+    }
     explicit RangeProof(const Function& f,bool enabled=true){
         if(!enabled||(!structured(f)&&!uses_heap(f)))return;
         const auto base=f.inputs.size();
@@ -78,6 +121,7 @@ struct RangeProof {
                 }else if(n.op==ExprOp::name)out=state.at(local_index(f,token(e,n)));
                 else if(n.op==ExprOp::checked_count){
                     ++guards;
+                    if(n.argc==2){out=exact_range(0,1048575);continue;}
                     const auto cap=decimal(token(e,n));
                     if(a.within(cap)){bounds.insert(&n);out=a;}
                     else out=exact_range(0,cap);

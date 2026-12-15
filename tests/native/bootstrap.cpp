@@ -1,4 +1,4 @@
-#include "rune_expression.h"
+#include "rune_semantics.h"
 #include <array>
 #include <cstdio>
 #include <random>
@@ -7,6 +7,7 @@
 extern "C" double sk_scan(double,double,double);
 extern "C" double sk_mix(double);
 extern "C" double sk_bindingpower(double,double,double,double,double);
+extern "C" double sk_optype(double,double,double,double,double);
 
 static bool compare(const std::string& source){
     using namespace skell;
@@ -38,6 +39,23 @@ static bool compare(const std::string& source){
 }
 
 int main(){
+    using namespace skell;
+    for(int op=0;op<=static_cast<int>(ExprOp::positive);++op){
+        if(op==static_cast<int>(ExprOp::name)||op==static_cast<int>(ExprOp::call))continue;
+        for(int count=0;count<=3;++count)for(int mask=0;mask<(1<<count);++mask){
+            ArithmeticParser p{"",nullptr,0};
+            int indices[3]{},types[3]{};
+            for(int j=0;j<count;++j){
+                types[j]=1+((mask>>j)&1);
+                indices[j]=p.add(types[j]==1?ExprOp::literal:ExprOp::truth,{});
+            }
+            const auto result=p.add(static_cast<ExprOp>(op),{},indices,count);
+            TypedArena ir{};
+            const bool ok=type_expression(p,ir,[](const ExprNode&,const Kind*,bool){return Kind::invalid;});
+            const int expected=ok?static_cast<int>(ir.kinds[result]):0;
+            if(sk_optype(op,count,types[0],types[1],types[2])!=expected)return 7;
+        }
+    }
     for(int i=-4096;i<=4096;++i){
         const double x=i/16.;
         if(sk_mix(x)!=(x+x+3)+x*x-x)return 1;
