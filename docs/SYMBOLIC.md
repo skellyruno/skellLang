@@ -45,3 +45,7 @@ Next: affine recurrences with non-unit multiplier, polynomial sums,
 exact integer constraint reasoning, alternative factor ordering and
 cost models, source-visible arbitrary precision, typed symbolic
 differentiation and separately proven strict floating-point transforms.
+
+## Isolated local evidence
+
+With a minimal typed-AST adapter and checksum-matched BigUInt/symbolic headers, GCC -O2 -Wall -Wextra -Werror and Clang ASan/UBSan each passed 100,000 full-range input sets per integer width. Cancellation 13→1 expression nodes, common factoring 11→7, coefficient folding 17→3 (u64) and 29→3 (u128). These are planner-level structural reductions, not execution timings. The actual parser/emitter module smoke and full backend differential tests require exact-head CI.

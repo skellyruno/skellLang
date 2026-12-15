@@ -29,5 +29,18 @@ int main(){
         try{parsed=skell::parse_module(mutation);}catch(const std::runtime_error&){continue;}
         if(skell::emit_wasm(parsed).empty()||skell::emit_wasm(parsed,false).empty())return 6;
     }
-    std::puts("PASS: standalone whole-file parsing, symbol resolution and WASM generation");
+    const auto exact=skell::parse_module(
+        "skelly rune 2\n"
+        "skell recipe cancel with a as u64, b as u64, c as u64 yields u64\n"
+        "skell return a*(b+c)-a*b-a*c\nskell end\n"
+        "skell recipe progress with x as u64, a as u64, n as number yields u64\n"
+        "skell var state = x\nskell repeat n limit 4096\n"
+        "skell set state = state+a\nskell endrepeat\nskell return state\nskell end\n"
+        "reveal cancel\nreveal progress\nawaken\n");
+    const auto& e=exact.functions[0].returns;
+    const auto plan=skell::symbolic_plan(exact.functions[0],e,static_cast<int>(e.nodes.size()-1));
+    if(!plan||plan.nodes.size()!=1||plan.nodes[0].literal!="0")return 7;
+    if(skell::symbolic_report(exact.functions[1]).loops!=1)return 8;
+    if(skell::emit_wasm(exact).empty()||skell::emit_wasm(exact,false).empty())return 9;
+    std::puts("PASS: standalone whole-file parsing, symbol resolution, exact symbolic proofs and WASM generation");
 }

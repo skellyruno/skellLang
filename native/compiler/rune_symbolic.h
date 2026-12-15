@@ -4,6 +4,7 @@
 #include "rune_ranges.h"
 #include "exact_integer.h"
 #include <optional>
+#include <iterator>
 
 namespace skell {
 using Coefficient=math::BigUInt;
@@ -28,7 +29,7 @@ struct PolynomialRing {
     explicit PolynomialRing(Kind k):modulus(k==Kind::u64?"18446744073709551616":"340282366920938463463374607431768211456"){}
     void tick(){if(!remaining)throw SymbolicBudget{};--remaining;}
     Coefficient reduce(const Coefficient& x) const{return x<modulus?x:x%modulus;}
-    Coefficient neg(const Coefficient& x) const{return x.is_zero()?x:modulus-x;}
+    Coefficient neg(const Coefficient& x) const{if(x.is_zero())return Coefficient{};return modulus-x;}
     void insert(Polynomial& p,const Monomial& key,const Coefficient& value){
         tick();
         if(key.size()>16)throw SymbolicBudget{};
