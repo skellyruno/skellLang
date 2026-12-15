@@ -89,8 +89,9 @@ public:
     math::AdaptiveElementwiseProgram adaptive(
         const std::vector<math::Numbers>& calibration,const std::vector<math::Numbers>& validation,
         bool reverse=false,std::size_t budget=64u*1024u*1024u,
-        std::size_t expected_calls=0)const{
-        return math::AdaptiveElementwiseProgram(fused(),calibration,validation,reverse,budget,expected_calls);
+        std::size_t expected_calls=0,const std::string& environment={},
+        const math::AdaptiveElementwiseProgram::Profile* previous=nullptr)const{
+        return math::AdaptiveElementwiseProgram(fused(),calibration,validation,reverse,budget,expected_calls,environment,previous);
     }
     std::string packed_shader()const{
         if(arity_!=2)return {};

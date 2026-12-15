@@ -155,6 +155,14 @@ int main(int argc,char** argv){
         const auto short_result=short_plan.execute({{3.,4.,0.},{2.,7.,-1.}});
         if(short_plan.cost_report().tuned||short_plan.cost_report().calibration_calls||
            short_result.values!=lowered.values||short_result.gradients!=lowered.gradients)return 23;
+        auto profiled=bound.adaptive({{1.,2.,3.},{2.,4.,6.}},{{-1.,0.,1.},{2.,-3.,4.}},true,64u*1024u*1024u,1000,"typed-fixture-v1");
+        using Adaptive=skell::math::AdaptiveElementwiseProgram;
+        const auto stored=Adaptive::decode_profile(Adaptive::encode_profile(profiled.profile()));
+        auto reused=bound.adaptive({{2.,3.,4.},{1.,2.,3.}},{{1.,0.,-1.},{3.,4.,5.}},true,64u*1024u*1024u,1000,"typed-fixture-v1",&stored);
+        const auto reused_result=reused.execute({{3.,4.,0.},{2.,7.,-1.}});
+        if(!reused.cost_report().profile_reused||reused.cost_report().calibration_calls!=4||
+           reused_result.values!=lowered.values||reused_result.gradients!=lowered.gradients)return 24;
+        std::puts("PASS: typed adaptive profile round trip and fresh qualification");
         std::puts("PASS: typed one-shot plan skips calibration and preserves gradients");
         std::puts("PASS: adaptive typed binding plan on independent inputs");
         std::puts("PASS: immutable numeric binding lowering, shared gradients and unused-domain rejection");

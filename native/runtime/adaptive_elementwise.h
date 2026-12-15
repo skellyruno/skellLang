@@ -5,6 +5,12 @@
 #include <cstring>
 #include <memory>
 #include <limits>
+#include <cfenv>
+#include <cstdint>
+#include <iomanip>
+#include <locale>
+#include <sstream>
+#include <string>
 namespace skell::math {
 // Prepared, fixed-shape selection. Timing occurs only during construction.
 // A plan is single-caller: the materialized candidate reuses mutable storage.
@@ -23,7 +29,12 @@ public:
     struct CostReport {
         std::size_t expected_calls=0,calibration_calls=0;
         double preparation_us=0.,minimum_saving_us=0.,break_even_calls=0.,net_saving_us=0.;
-        bool tuned=false,amortizes=false;
+        bool tuned=false,amortizes=false,profile_reused=false;
+    };
+    // Local performance hint, not executable code or a proof of correctness.
+    struct Profile {
+        std::string key;
+        std::vector<Evidence> evidence;
     };
 private:
     P program_;
@@ -32,6 +43,7 @@ private:
     Strategy chosen_=Strategy::scalar;
     std::vector<Evidence> evidence_;
     CostReport cost_{};
+    std::string profile_key_;
     std::array<std::size_t,64> slots_{};
     std::size_t slot_count_=0;
     // Linear-scan allocation in original operation order. The result and
@@ -58,6 +70,54 @@ private:
     // Reused materialized graph buffers. Input rows are caller-owned.
     struct Arena {std::vector<Buffer> values,gradients;};
     std::unique_ptr<Arena> arena_;
+    static void validate_profile(const Profile& p){
+        if(p.key.empty()||p.key.size()>4096||p.evidence.empty()||p.evidence.size()>3)
+            throw std::invalid_argument("profile budget");
+        for(char ch:p.key)if(ch<33||ch>126)throw std::invalid_argument("profile key");
+        unsigned previous=0;
+        for(std::size_t i=0;i<p.evidence.size();++i){
+            const auto& e=p.evidence[i];const auto id=static_cast<unsigned>(e.strategy);
+            if(id>2||(!i&&id!=0)||(i&&id<=previous)||!e.qualified||!e.bytes||e.bytes>128u*1024u*1024u)
+                throw std::invalid_argument("profile evidence");
+            for(double t:e.median_us)if(!(t>0.)||t>1e12||!std::isfinite(t))throw std::invalid_argument("profile timing");
+            previous=id;
+        }
+    }
+    std::string key(const std::string& environment,std::size_t budget)const{
+        if(environment.empty()||environment.size()>128)throw std::invalid_argument("profile environment");
+        for(char ch:environment)if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='-'||ch=='_'||ch=='.'))
+            throw std::invalid_argument("profile environment");
+        std::ostringstream out;out.imbue(std::locale::classic());
+        out<<"skell-ew-v1:"<<environment<<':'<<sizeof(void*)<<':'<<P::simd_available()<<':'<<std::fegetround();
+#if defined(_M_X64) || defined(__x86_64__)
+        // Include rounding and denormal modes; not transient exception flags.
+        out<<':'<<(_mm_getcsr()&0xe040u);
+#endif
+#if defined(__clang__)
+        out<<":clang-"<<__clang_major__<<'.'<<__clang_minor__<<'.'<<__clang_patchlevel__;
+#elif defined(_MSC_VER)
+        out<<":msvc-"<<_MSC_FULL_VER;
+#elif defined(__GNUC__)
+        out<<":gcc-"<<__GNUC__<<'.'<<__GNUC_MINOR__<<'.'<<__GNUC_PATCHLEVEL__;
+#else
+        out<<":other";
+#endif
+        out<<':'<<cells_<<':'<<reverse_<<':'<<budget<<':'<<program_.arity_<<':'<<program_.result_;
+        for(const auto& s:program_.steps_){
+            out<<':'<<static_cast<unsigned>(s.op)<<',';
+            if(s.op==P::Code::literal){
+                static_assert(sizeof(double)==sizeof(std::uint64_t),"binary64 profile");
+                std::uint64_t bits_value=0;std::memcpy(&bits_value,&s.constant,sizeof(bits_value));
+                out<<std::hex<<bits_value<<std::dec;
+            }else out<<s.a<<','<<s.b;
+        }
+        return out.str();
+    }
+    void allocate_arena(){
+        arena_=std::make_unique<Arena>();
+        arena_->values.assign(slot_count_,Buffer(cells_));
+        if(reverse_)arena_->gradients.assign(program_.arity_+program_.steps_.size(),Buffer(cells_));
+    }
     static bool bits(const Buffer& a,const Buffer& b){
         return a.size()==b.size()&&(a.empty()||std::memcmp(a.data(),b.data(),a.size()*sizeof(double))==0);
     }
@@ -141,6 +201,35 @@ public:
         }
         return best;
     }
+    // Versioned bounded text, intentionally no input data or executable bytes.
+    // Persistence and atomic/exclusive file ownership belong to the caller.
+    static std::string encode_profile(const Profile& p){
+        validate_profile(p);
+        std::ostringstream out;out.imbue(std::locale::classic());
+        out<<"SKELL-ELEMENTWISE-PROFILE-1\n"<<p.key<<'\n'<<p.evidence.size()<<'\n'<<std::setprecision(std::numeric_limits<double>::max_digits10);
+        for(const auto& e:p.evidence)out<<static_cast<unsigned>(e.strategy)<<' '<<e.bytes<<' '<<e.median_us[0]<<' '<<e.median_us[1]<<'\n';
+        return out.str();
+    }
+    static Profile decode_profile(const std::string& encoded){
+        if(encoded.size()>8192)throw std::invalid_argument("profile size");
+        std::istringstream in(encoded);in.imbue(std::locale::classic());
+        std::string magic;Profile p;std::size_t count=0;
+        if(!std::getline(in,magic)||magic!="SKELL-ELEMENTWISE-PROFILE-1"||!std::getline(in,p.key)||!(in>>count)||!count||count>3)
+            throw std::invalid_argument("profile format");
+        for(std::size_t i=0;i<count;++i){
+            unsigned id=0;std::size_t bytes=0;double a=0.,b=0.;
+            if(!(in>>id>>bytes>>a>>b)||id>2)throw std::invalid_argument("profile record");
+            p.evidence.push_back({static_cast<Strategy>(id),bytes,true,{a,b}});
+        }
+        in>>std::ws;if(!in.eof())throw std::invalid_argument("profile trailing data");
+        validate_profile(p);return p;
+    }
+    Profile profile()const{
+        if(profile_key_.empty()||!cost_.tuned||cost_.profile_reused)throw std::logic_error("no fresh profile");
+        Profile p{profile_key_,{}};
+        for(const auto& e:evidence_)if(e.qualified)p.evidence.push_back(e);
+        validate_profile(p);return p;
+    }
     // Conservative reuse forecast: take the smaller absolute saving on
     // the two input sets. Setup is a common sunk cost after calibration.
     // Keep the best qualified steady-state strategy even if payback fails.
@@ -178,7 +267,7 @@ public:
     }
     AdaptiveElementwiseProgram(P p,const std::vector<Buffer>& calibration,
         const std::vector<Buffer>& validation,bool reverse=false,std::size_t budget=64u*1024u*1024u,
-        std::size_t expected_calls=0)
+        std::size_t expected_calls=0,const std::string& environment={},const Profile* previous=nullptr)
         :program_(std::move(p)),cells_(calibration.empty()?0:calibration.front().size()),reverse_(reverse){
         const auto started=std::chrono::steady_clock::now();
         cost_.expected_calls=expected_calls;
@@ -196,6 +285,39 @@ public:
         if(scalar>budget)throw std::length_error("adaptive memory budget");
         evidence_.push_back({Strategy::scalar,scalar,true,{}});
         const bool allow_simd=P::simd_available()&&simd<=budget,allow_graph=graph<=budget;
+        if(previous&&environment.empty())throw std::invalid_argument("profile environment required");
+        if(!environment.empty())profile_key_=key(environment,budget);
+        if(previous){
+            validate_profile(*previous);
+            bool compatible=previous->key==profile_key_;
+            for(const auto& e:previous->evidence){
+                const bool match=e.strategy==Strategy::scalar?e.bytes==scalar:e.strategy==Strategy::simd?allow_simd&&e.bytes==simd:allow_graph&&e.bytes==graph;
+                compatible=compatible&&match;
+            }
+            // Four untimed evaluations fit the explicit horizon budget.
+            if(compatible&&(!expected_calls||expected_calls>=16)){
+                const auto selected=expected_calls?choose_reuse(previous->evidence):choose(previous->evidence);
+                if(selected==Strategy::prepared)allocate_arena();
+                bool qualified=true;
+                const std::array<const std::vector<Buffer>*,2> sets{&calibration,&validation};
+                for(const auto* data:sets){
+                    ++cost_.calibration_calls;
+                    const auto reference=program_.evaluate(*data,reverse_);
+                    try{++cost_.calibration_calls;if(!equal(reference,run(selected,*data)))qualified=false;}
+                    catch(const std::domain_error&){qualified=false;}
+                }
+                const auto elapsed=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-started).count();
+                if(qualified){
+                    evidence_=previous->evidence;chosen_=selected;
+                    cost_=forecast(evidence_,chosen_,elapsed,expected_calls);
+                    cost_.calibration_calls=4;cost_.tuned=false;cost_.profile_reused=true;
+                }else{
+                    // Do not spend another calibration budget on a rejected hint.
+                    arena_.reset();cost_.preparation_us=elapsed;
+                }
+                return;
+            }
+        }
         const std::size_t candidates=1+(allow_simd?1u:0u)+(allow_graph?1u:0u);
         // Bound calibration by execution-count equivalents, not time.
         // Four qualification evaluations plus ten timed rounds per candidate.
@@ -212,9 +334,7 @@ public:
         }
         if(allow_simd)evidence_.push_back({Strategy::simd,simd,false,{}});
         if(allow_graph){
-            arena_=std::make_unique<Arena>();
-            arena_->values.assign(slot_count_,Buffer(cells_));
-            if(reverse_)arena_->gradients.assign(arity+steps,Buffer(cells_));
+            allocate_arena();
             evidence_.push_back({Strategy::prepared,graph,false,{}});
         }
         const std::array<const std::vector<Buffer>*,2> sets{&calibration,&validation};

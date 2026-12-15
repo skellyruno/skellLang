@@ -455,3 +455,44 @@ These are legacy-horizon steady-state comparisons, not evidence of
 lifetime speed improvement from the new horizon policy. Exact new CI
 pending. General tensor, automatic machine code, persisted hardware
 profiles, GPU scheduling, distributed and self-hosting remain open.
+
+## Phase XXVII: reusable computational profiles
+
+Phase XXVI exact head b2f7b50 passed 9/9 CI (49550201817).
+AdaptiveElementwiseProgram accepts an optional caller-supplied environment
+identity and previously serialized Profile. Versioned bounded text codec
+records qualified strategy timings, estimated bytes, and an exact ordered
+program key (literal bit patterns, operation dependencies, root, arity,
+length, reverse mode, budget, compiler version, pointer width, SIMD
+availability, rounding and x64 denormal mode). The caller must supply an
+accurate CPU/OS/build/configuration identity and own local file persistence.
+Profiles contain program structure, so keep private profiles local. No
+input arrays, credentials or executable code are serialized. No automatic
+filesystem writes, machine fingerprint collection or global cache.
+
+Recompute memory admission and require identical key and recorded byte
+estimates. A compatible hint chooses using historical timings, then checks
+two fresh input sets bitwise against scalar (four untimed evaluations,
+no new timing campaign). A rejected candidate falls back to scalar;
+incompatible hints follow the ordinary horizon policy. Short horizons
+below 16 calls cannot spend the four requalification evaluations. Keep
+historical timing evidence separate from fresh tuning; forecasts on a hit
+are historical estimates, not new timing evidence. Invalid profile format
+throws; caller can discard it and use normal preparation. Timing drift
+can still make a valid cached choice slower; no performance guarantee or
+authentication claim. Execution checks remain active.
+
+Local strict GCC 14.2 O3 on AMD EPYC 9V74 and Clang 17 O2 ASan/UBSan
+passed 18 profiles, 74,970 independent held-out cells, bitwise forward
+and gradient parity, malformed records, identity/program/shape/mode/
+budget/signed-zero/byte invalidation, nonfinite rejection and recovery.
+Fresh 3576 vs cached 72 calibration evaluations across the 18 fixtures.
+Separate emit and reuse processes passed using a serialized local file.
+4097-cell reverse polynomial, 7 alternating preparation trials:
+GCC median fresh 17003.183 us vs cached 534.659 us (31.802x).
+This is preparation only, not execution speed or overall application
+speedup; timers and operating conditions vary. Existing Phase XXVI
+standalone regression passed against the new header. New typed API and
+CTest require exact-head Windows/Linux qualification. No production
+defaults changed; general tensor/automatic native code/GPU/distributed/
+self-hosted optimization remain open.

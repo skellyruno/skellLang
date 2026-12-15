@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXVII — reusable local execution profiles
+
+Base b2f7b50 passed 9/9 CI (49550201817). Optional explicit environment/build tag and profile codec; exact program/shape/mode/budget/compiler/FP key, bounded records, fresh two-set bitwise requalification on cache hit (four evaluations, no timing campaign). Caller owns persistence and accurate machine identity; historical timings are hints, not proof. Local GCC and Clang ASan/UBSan: 18 profiles/74,970 cells, 3576 vs 72 calibration evaluations, invalidation and recovery; separate processes passed file round trip. 4097-cell reverse fixture median preparation 17.003 vs 0.535 ms (7 paired trials). No execution speedup claim; typed integration/full CI pending. No production change. See docs/INTELLIGENCE.md.
+
+
 ## Phase XXVI — reuse horizon and liveness-based arena allocation
 
 Base 92f292f passed 9/9 CI (49544083649). Optional expected_calls through typed adaptive API bounds calibration evaluations, skips tuning for short horizons, selects by worst absolute savings and reports measured preparation/break-even/net forecast. Preserve legacy zero-horizon behavior. Linear-scan prepared value slots pin output and live multiplication operands for AD; 24-op add/sub chain uses 2 slots, all gradient buffers retained. Local strict GCC and Clang ASan/UBSan pass prior 609,516 held-out cells plus 100 random DAGs/1,684 cells, policy/forecast/short and long horizon tests. Exact-head integration CI pending. No production change or persistent profile, general GPU or compiler bootstrap claim. See docs/INTELLIGENCE.md.
