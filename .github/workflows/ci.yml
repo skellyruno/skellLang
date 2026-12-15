@@ -120,6 +120,9 @@ jobs:
           python tests/native/check_science.py build-frontend/skell
           python tests/native/check_challenges.py build-frontend/skell
           python tests/native/check_symbolic.py build-frontend/skell
+          build-frontend/skell compile examples/collections/adam.skell adam.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off -DSKELL_COMPILED_ADAM native/compiler/transformer_smoke.cpp adam.ll -o build-frontend/compiled-transformer
+          build-frontend/compiled-transformer build-frontend/transformer-checkpoint.txt
           build-frontend/skell compile examples/collections/summation.skell sums.ll
           clang++ -std=c++17 -O0 tests/native/summation.cpp sums.ll -o build-frontend/sums
           build-frontend/sums
@@ -148,6 +151,13 @@ jobs:
               run=subprocess.run(["build-frontend/ranges",case],timeout=10)
               assert run.returncode == -signal.SIGILL, (case,run.returncode)
           PY
+      - name: Preserve trained synthetic transformer checkpoint
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skell-transformer-checkpoint
+          path: build-frontend/transformer-checkpoint.txt
+          if-no-files-found: error
       - name: Compare SkellLang scanner and linked collections with native references
         if: runner.os == 'Linux'
         run: |

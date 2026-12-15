@@ -1,6 +1,8 @@
 # SkellLang handoff — 2026-12-14 🩻
 
-## Phase X — learned compiler search
+## Phase X — transformer and learned compiler search
+
+Native TinyTransformer implements trainable token/position embeddings, RMSNorm, causal multihead attention, residual tanh MLP and language head with a bounded scalar reverse-mode tape, masked stable cross-entropy, Adam and in-memory resumable optimizer state. CI uses disjoint token-pair contextual retrieval, 36 finite-difference checks across parameter groups, causal masking, checkpoint continuation and bad-input rejection. Linux links a compiled SkellLang Adam kernel and exports a synthetic checkpoint. All graph construction and differentiation remain C++ host code. No large model, AGI, or GPU claim. Exact-head qualification pending.
 
 Base b99a117 passed [9/9 CI](https://github.com/skellyruno/skellLang/actions/runs/49449839743), 658-parameter classifier held-out 98.438% on both platforms, 20-qubit GHZ and polynomial summation 62.429x. New optional Awaken profile learns actual proof-checked polynomial candidate tree costs using ridge regression; 384/128 disjoint polynomials, up to 24 orders, top-two extra proposals, baseline preserved, exact verification and lower structural cost required. CLI --awaken-profile for optimized LLVM/WASM or inspect; bypass native incremental cache for profiled functions. Synthetic trained model artifact and 10000 differential cases. No hardware-latency or automatic deployment claim. Full exact-head CI pending. Main unchanged.
 

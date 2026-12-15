@@ -1,0 +1,241 @@
+#pragma once
+// Bounded CPU reference decoder. Every weight participates in reverse-mode
+// differentiation; not a large-model or accelerator implementation.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <vector>
+namespace skell::math {
+class TransformerTape {
+public:
+    using Id=std::uint32_t;
+private:
+    static constexpr Id none=std::numeric_limits<Id>::max();
+    struct Node {double value,grad,da,db;Id a,b;};
+    std::vector<Node> nodes_;
+    Id append(double v,Id a=none,Id b=none,double da=0.,double db=0.){
+        if(nodes_.size()>=250000||!std::isfinite(v)||!std::isfinite(da)||!std::isfinite(db))
+            throw std::domain_error("transformer tape budget or domain");
+        nodes_.push_back({v,0.,da,db,a,b});return static_cast<Id>(nodes_.size()-1);
+    }
+public:
+    TransformerTape(){nodes_.reserve(32768);}
+    void clear() noexcept{nodes_.clear();}
+    double value(Id a) const{return nodes_[a].value;}
+    double gradient(Id a) const{return nodes_[a].grad;}
+    Id constant(double v){return append(v);}
+    Id add(Id a,Id b){return append(value(a)+value(b),a,b,1.,1.);}
+    Id sub(Id a,Id b){return append(value(a)-value(b),a,b,1.,-1.);}
+    Id mul(Id a,Id b){return append(value(a)*value(b),a,b,value(b),value(a));}
+    Id scale(Id a,double k){return append(value(a)*k,a,none,k);}
+    Id div(Id a,Id b){const double inv=1./value(b);return append(value(a)*inv,a,b,inv,-value(a)*inv*inv);}
+    Id exp(Id a){const auto y=std::exp(value(a));return append(y,a,none,y);}
+    Id log(Id a){return append(std::log(value(a)),a,none,1./value(a));}
+    Id tanh(Id a){const auto y=std::tanh(value(a));return append(y,a,none,1.-y*y);}
+    Id rsqrt(Id a){const auto y=1./std::sqrt(value(a));return append(y,a,none,-.5*y*y*y);}
+    void backward(Id result){
+        nodes_[result].grad=1.;
+        for(std::size_t i=nodes_.size();i-- >0;){
+            const auto n=nodes_[i];
+            if(n.a!=none)nodes_[n.a].grad+=n.grad*n.da;
+            if(n.b!=none)nodes_[n.b].grad+=n.grad*n.db;
+        }
+    }
+};
+class TinyTransformer {
+public:
+    using Id=TransformerTape::Id;
+    using Tokens=std::vector<std::size_t>;
+    using Values=std::vector<double>;
+    using AdamKernel=double(*)(double,double,double,double,double,double);
+    struct Example {Tokens input,target;}; // target==vocabulary masks loss
+    struct Checkpoint {Values parameters,first,second;double beta1,beta2;std::uint64_t steps;};
+private:
+    std::size_t vocab_,context_,width_,heads_,hidden_;
+    std::size_t embedding_,position_,norm1_,q_,k_,v_,o_,norm2_,up_,down_,head_,bias_;
+    Values weights_,first_,second_,gradient_,proposal_,new_first_,new_second_;
+    double beta1_=1.,beta2_=1.;
+    std::uint64_t steps_=0;
+    TransformerTape tape_;
+    std::vector<Id> leaves_;
+    AdamKernel adam_;
+    static double adam_reference(double weight,double m,double v,double p,double q,double rate){
+        return weight-rate*(m/(1.-p))/(std::sqrt(v/(1.-q))+1e-8);
+    }
+    std::size_t allocate(std::size_t count){const auto at=weights_.size();weights_.resize(at+count);return at;}
+    void initialize(std::size_t at,std::size_t count,std::size_t fanin,std::size_t fanout,std::uint64_t& seed){
+        const double limit=std::sqrt(6./static_cast<double>(fanin+fanout));
+        for(std::size_t i=0;i<count;++i){
+            seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;
+            weights_[at+i]=(2.*static_cast<double>(seed>>11)*0x1p-53-1.)*limit;
+        }
+    }
+    static void domain(const Values& v,double bound){
+        for(double x:v)if(!std::isfinite(x)||std::abs(x)>bound)throw std::domain_error("transformer parameter domain");
+    }
+    void validate(const Tokens& input) const{
+        if(input.empty()||input.size()>context_)throw std::invalid_argument("transformer context");
+        for(auto t:input)if(t>=vocab_)throw std::invalid_argument("transformer token");
+    }
+    void prepare(){tape_.clear();leaves_.clear();for(double p:weights_)leaves_.push_back(tape_.constant(p));}
+    std::vector<Id> linear(const std::vector<Id>& input,std::size_t offset,std::size_t output){
+        std::vector<Id> result(output);
+        for(std::size_t j=0;j<output;++j){
+            auto sum=tape_.constant(0.);
+            for(std::size_t i=0;i<input.size();++i)sum=tape_.add(sum,tape_.mul(input[i],leaves_[offset+j*input.size()+i]));
+            result[j]=sum;
+        }
+        return result;
+    }
+    std::vector<Id> norm(const std::vector<Id>& x,std::size_t offset){
+        auto sum=tape_.constant(0.);
+        for(auto value:x)sum=tape_.add(sum,tape_.mul(value,value));
+        const auto inv=tape_.rsqrt(tape_.add(tape_.scale(sum,1./static_cast<double>(width_)),tape_.constant(1e-5)));
+        std::vector<Id> result(width_);
+        for(std::size_t i=0;i<width_;++i)result[i]=tape_.mul(tape_.mul(x[i],inv),leaves_[offset+i]);
+        return result;
+    }
+    std::vector<Id> softmax(const std::vector<Id>& x){
+        double maximum=-std::numeric_limits<double>::infinity();
+        for(auto id:x)maximum=std::max(maximum,tape_.value(id));
+        const auto shift=tape_.constant(maximum);
+        auto sum=tape_.constant(0.);std::vector<Id> result;
+        for(auto id:x){const auto e=tape_.exp(tape_.sub(id,shift));result.push_back(e);sum=tape_.add(sum,e);}
+        for(auto& id:result)id=tape_.div(id,sum);
+        return result;
+    }
+    std::vector<std::vector<Id>> forward(const Tokens& input){
+        validate(input);prepare();
+        const auto length=input.size(),size=width_/heads_;
+        std::vector<std::vector<Id>> x(length),qs(length),ks(length),vs(length),logits(length);
+        for(std::size_t t=0;t<length;++t){
+            x[t].resize(width_);
+            for(std::size_t j=0;j<width_;++j)x[t][j]=tape_.add(leaves_[embedding_+input[t]*width_+j],leaves_[position_+t*width_+j]);
+            const auto normalized=norm(x[t],norm1_);
+            qs[t]=linear(normalized,q_,width_);ks[t]=linear(normalized,k_,width_);vs[t]=linear(normalized,v_,width_);
+        }
+        for(std::size_t t=0;t<length;++t){
+            std::vector<Id> context(width_);
+            for(std::size_t head=0;head<heads_;++head){
+                const auto offset=head*size;std::vector<Id> scores;
+                for(std::size_t past=0;past<=t;++past){
+                    auto sum=tape_.constant(0.);
+                    for(std::size_t j=0;j<size;++j)sum=tape_.add(sum,tape_.mul(qs[t][offset+j],ks[past][offset+j]));
+                    scores.push_back(tape_.scale(sum,1./std::sqrt(static_cast<double>(size))));
+                }
+                const auto probabilities=softmax(scores);
+                for(std::size_t j=0;j<size;++j){
+                    auto sum=tape_.constant(0.);
+                    for(std::size_t past=0;past<=t;++past)sum=tape_.add(sum,tape_.mul(probabilities[past],vs[past][offset+j]));
+                    context[offset+j]=sum;
+                }
+            }
+            auto residual=linear(context,o_,width_);
+            for(std::size_t j=0;j<width_;++j)residual[j]=tape_.add(residual[j],x[t][j]);
+            auto middle=linear(norm(residual,norm2_),up_,hidden_);
+            for(auto& id:middle)id=tape_.tanh(id);
+            auto final=linear(middle,down_,width_);
+            for(std::size_t j=0;j<width_;++j)final[j]=tape_.add(final[j],residual[j]);
+            logits[t]=linear(final,head_,vocab_);
+            for(std::size_t j=0;j<vocab_;++j)logits[t][j]=tape_.add(logits[t][j],leaves_[bias_+j]);
+        }
+        return logits;
+    }
+    std::size_t validate_batch(const std::vector<Example>& batch) const{
+        if(batch.empty()||batch.size()>32)throw std::invalid_argument("transformer batch");
+        std::size_t count=0;
+        for(const auto& ex:batch){
+            validate(ex.input);
+            if(ex.target.size()!=ex.input.size())throw std::invalid_argument("transformer target shape");
+            for(auto t:ex.target){if(t>vocab_)throw std::invalid_argument("transformer target");if(t<vocab_)++count;}
+        }
+        if(!count)throw std::invalid_argument("empty transformer loss");
+        return count;
+    }
+    double objective(const std::vector<Example>& batch,bool differentiate){
+        const auto count=validate_batch(batch);
+        if(differentiate)std::fill(gradient_.begin(),gradient_.end(),0.);
+        double total=0.;
+        for(const auto& ex:batch){
+            const auto logits=forward(ex.input);auto loss=tape_.constant(0.);
+            for(std::size_t t=0;t<ex.target.size();++t){
+                if(ex.target[t]==vocab_)continue;
+                double maximum=-std::numeric_limits<double>::infinity();
+                for(auto id:logits[t])maximum=std::max(maximum,tape_.value(id));
+                const auto shift=tape_.constant(maximum);auto sum=tape_.constant(0.);
+                for(auto id:logits[t])sum=tape_.add(sum,tape_.exp(tape_.sub(id,shift)));
+                loss=tape_.add(loss,tape_.add(tape_.sub(shift,logits[t][ex.target[t]]),tape_.log(sum)));
+            }
+            total+=tape_.value(loss);
+            if(differentiate){
+                tape_.backward(loss);
+                for(std::size_t i=0;i<weights_.size();++i)gradient_[i]+=tape_.gradient(leaves_[i]);
+            }
+        }
+        if(differentiate){for(double& g:gradient_)g/=static_cast<double>(count);domain(gradient_,1e12);}
+        const double result=total/static_cast<double>(count);
+        if(!std::isfinite(result))throw std::domain_error("transformer loss");
+        return result;
+    }
+public:
+    TinyTransformer(std::size_t vocab,std::size_t context,std::size_t width,std::size_t heads,std::size_t hidden,
+                    std::uint64_t seed=43,AdamKernel adam=adam_reference):
+        vocab_(vocab),context_(context),width_(width),heads_(heads),hidden_(hidden),adam_(adam){
+        if(vocab<2||vocab>32||!context||context>8||!width||width>16||!heads||width%heads||!hidden||hidden>32||!seed||!adam)
+            throw std::invalid_argument("transformer topology budget");
+        embedding_=allocate(vocab*width);position_=allocate(context*width);norm1_=allocate(width);
+        q_=allocate(width*width);k_=allocate(width*width);v_=allocate(width*width);o_=allocate(width*width);
+        norm2_=allocate(width);up_=allocate(width*hidden);down_=allocate(hidden*width);
+        head_=allocate(vocab*width);bias_=allocate(vocab);
+        initialize(embedding_,vocab*width,vocab,width,seed);initialize(position_,context*width,context,width,seed);
+        for(auto at:{q_,k_,v_,o_})initialize(at,width*width,width,width,seed);
+        initialize(up_,width*hidden,width,hidden,seed);initialize(down_,hidden*width,hidden,width,seed);
+        initialize(head_,vocab*width,width,vocab,seed);
+        for(std::size_t j=0;j<width;++j){weights_[norm1_+j]=1.;weights_[norm2_+j]=1.;}
+        first_.resize(weights_.size());second_.resize(weights_.size());gradient_.resize(weights_.size());
+        proposal_.resize(weights_.size());new_first_.resize(weights_.size());new_second_.resize(weights_.size());
+        leaves_.reserve(weights_.size());
+    }
+    const Values& parameters() const noexcept{return weights_;}
+    const Values& gradient() const noexcept{return gradient_;}
+    std::uint64_t steps() const noexcept{return steps_;}
+    std::vector<std::size_t> parameter_groups() const{return {embedding_,position_,norm1_,q_,k_,v_,o_,norm2_,up_,down_,head_,bias_};}
+    Checkpoint checkpoint() const{return {weights_,first_,second_,beta1_,beta2_,steps_};}
+    void restore(const Checkpoint& cp){
+        const auto n=weights_.size();
+        if(cp.parameters.size()!=n||cp.first.size()!=n||cp.second.size()!=n||cp.steps>1000000||
+           !std::isfinite(cp.beta1)||!std::isfinite(cp.beta2)||cp.beta1<0||cp.beta1>1||cp.beta2<0||cp.beta2>1||
+           (!cp.steps&&(cp.beta1!=1.||cp.beta2!=1.))||(cp.steps&&(cp.beta1>=1.||cp.beta2>=1.)))
+            throw std::invalid_argument("transformer checkpoint");
+        domain(cp.parameters,100.);domain(cp.first,1e12);domain(cp.second,1e24);
+        for(double v:cp.second)if(v<0.)throw std::invalid_argument("negative Adam variance");
+        weights_=cp.parameters;first_=cp.first;second_=cp.second;beta1_=cp.beta1;beta2_=cp.beta2;steps_=cp.steps;
+    }
+    double loss(const std::vector<Example>& batch){return objective(batch,false);}
+    double differentiate(const std::vector<Example>& batch){return objective(batch,true);}
+    Values logits(const Tokens& input,std::size_t position){
+        if(position>=input.size())throw std::invalid_argument("transformer output position");
+        const auto result=forward(input);Values out;
+        for(auto id:result[position])out.push_back(tape_.value(id));
+        return out;
+    }
+    std::size_t predict(const Tokens& input){
+        const auto values=logits(input,input.size()-1);
+        return static_cast<std::size_t>(std::max_element(values.begin(),values.end())-values.begin());
+    }
+    double train(const std::vector<Example>& batch,double rate){
+        if(!std::isfinite(rate)||rate<=0.||rate>.1||steps_>=1000000)throw std::invalid_argument("transformer Adam step");
+        const auto value=differentiate(batch);const auto p=beta1_*.9,q=beta2_*.999;
+        for(std::size_t i=0;i<weights_.size();++i){
+            const auto g=gradient_[i];
+            new_first_[i]=.9*first_[i]+.1*g;new_second_[i]=.999*second_[i]+.001*g*g;
+            proposal_[i]=adam_(weights_[i],new_first_[i],new_second_[i],p,q,rate);
+        }
+        domain(proposal_,100.);domain(new_first_,1e12);domain(new_second_,1e24);
+        weights_.swap(proposal_);first_.swap(new_first_);second_.swap(new_second_);
+        beta1_=p;beta2_=q;++steps_;return value;
+    }
+};
+}

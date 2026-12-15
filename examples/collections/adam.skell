@@ -1,0 +1,7 @@
+skelly rune 2
+# Bias-corrected Adam update. The trainer supplies accumulated moments.
+skell recipe adamweight with weight as number, m as number, v as number, p as number, q as number, rate as number yields number
+skell return weight-rate*(m/(1-p))/(root(v/(1-q))+0.00000001)
+skell end
+reveal adamweight
+awaken

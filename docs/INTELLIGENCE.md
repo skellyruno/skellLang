@@ -52,3 +52,7 @@ small training programs; these generalized libraries are C++ host code.
 
 References: https://docs.pytorch.org/docs/stable/generated/torch.optim.Adam.html
 and https://openqasm.com/versions/3.0/index.html .
+
+## Phase X: trainable decoder transformer
+
+native/runtime/transformer.h implements a bounded CPU reference decoder block with embeddings, two or more heads, causal attention, RMSNorm, residual tanh MLP, masked next-token loss and scalar reverse-mode AD. All parameters train with Adam; in-memory checkpoint retains moments and step. Tests cover 36 finite differences across trainable groups, future-token masking, held-out token-pair retrieval, exact checkpoint continuation and invalid-input rejection. Linux links examples/collections/adam.skell through the actual compiler and executes it on every parameter update. The generated checkpoint contains synthetic model data only. The trainer remains C++ with one compiled SkellLang kernel; full tensor graph lowering, stacked layers, tokenizer, disk resume loader, mixed precision, GPU, distributed training and large-model qualification are outstanding.
