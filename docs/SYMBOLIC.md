@@ -53,3 +53,30 @@ With a minimal typed-AST adapter and checksum-matched BigUInt/symbolic headers, 
 ## Phase VIII: proof-checked candidate search and affine recurrences
 
 Search up to four variable orders (frequency, ascending slot, descending slot, degree frequency), reconstruct the normalized polynomial of each candidate, and select by tree size then multiplication count. The additional search is bounded per candidate. For a single state update P(s)=A*s+B, split the canonical polynomial into invariant A and B. A=1 remains direct addition; otherwise compose (A,B) with itself to obtain (A*A,A*B+B), consume one bit of the count at a time and apply selected powers to state. This is O(log n) even in modular rings with noninvertible A, preserves wrapping, and retains the checked count. Nonadditive loops with static cap below 32 stay ordinary. Multiple state updates, arbitrary nonlinear recurrences, secret-safe execution and general equation solving remain outside this pass. X-Ray reports symbolic_affine_loops and symbolic_verified_candidates. No runtime measurements claimed until executed.
+
+
+## Evidence-driven learning foundation
+
+Run locally with an existing compiler and Node:
+
+    python tools/awaken_train.py --compiler build-frontend/skell --state awaken-corpus.json --budget 32
+
+Repeat the same command to advance generations. Each invocation generates up to
+128 previously unseen synthetic polynomials, prioritizes prior weak structural
+reductions, mutates hard cases, and retains a bounded corpus (512 records).
+The original and optimized WASM outputs must both match a Python arbitrary-
+precision integer oracle on 128 input sets per program before the result
+is admitted. Alternating same-process medians are recorded, along with
+compiler fingerprint, engine, proof counts and generation. Timing is a noisy
+tertiary research signal, not a correctness criterion or a proof of global
+optimality. State replacement is atomic; on failure the previous corpus is
+preserved. Only local synthetic inputs are used; no source harvesting, network,
+automatic production changes or security claims. Web CI runs two generations
+and publishes the resulting synthetic corpus artifact. To continue it on
+another machine, explicitly supply the prior JSON file.
+
+This is an actual bounded feedback loop for discovering and retaining harder
+challenges. Candidate compilation itself uses proof-checked structural
+selection, not a learned latency model. The next research stage is calibrated
+hardware-specific cost models, multi-state polynomial sum/recurrence synthesis,
+and opt-in replay of larger corpora with independent qualification.

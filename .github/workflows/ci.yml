@@ -261,6 +261,17 @@ jobs:
           node tests/native/check_symbolic.mjs build-frontend/skell
           node tests/native/bench_ranges.mjs build-frontend/skell
           if build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm; then exit 1; fi
+      - name: Verify adaptive symbolic research corpus
+        run: |
+          python tools/awaken_train.py --self-test
+          python tools/awaken_train.py --compiler build-frontend/skell --state build-frontend/awaken-corpus.json --budget 16
+          python tools/awaken_train.py --compiler build-frontend/skell --state build-frontend/awaken-corpus.json --budget 16
+      - name: Preserve public Awaken research evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: awaken-synthetic-research-corpus
+          path: build-frontend/awaken-corpus.json
+          if-no-files-found: error
       - name: Compile and execute JavaScript backend
         run: |
           python -m skelllang.codex examples/CodexGame.skell codex-game.mjs --target web
