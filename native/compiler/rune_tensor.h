@@ -1,7 +1,7 @@
 #pragma once
 #include "rune_ranges.h"
 #include "../runtime/tensor_graph.h"
-#include "../runtime/elementwise_program.h"
+#include "../runtime/adaptive_elementwise.h"
 
 namespace skell {
 // Lower an already typed straight-line recipe into reusable elementwise
@@ -85,6 +85,12 @@ public:
     }
     // Each packet encodes two independent 15-bit unsigned coordinates.
     // Prove every intermediate fits u32 before emitting any executable code.
+    // Explicit opt-in preparation for the whole typed elementwise recipe.
+    math::AdaptiveElementwiseProgram adaptive(
+        const std::vector<math::Numbers>& calibration,const std::vector<math::Numbers>& validation,
+        bool reverse=false,std::size_t budget=64u*1024u*1024u)const{
+        return math::AdaptiveElementwiseProgram(fused(),calibration,validation,reverse,budget);
+    }
     std::string packed_shader()const{
         if(arity_!=2)return {};
         std::array<std::uint64_t,72> bounds{32767,32767};

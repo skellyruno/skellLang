@@ -381,3 +381,38 @@ same 64-instruction budget, preserves checks on unused bindings and
 rejects mutable/control-flow constructs. This is bounded elementwise
 DAG fusion, not arbitrary tensor graph fusion. Parser integration
 requires exact-head CI. No automatic dispatch, GPU or production changes.
+
+## Phase XXV: adaptive preparation of typed elementwise programs
+
+Phase XXIV exact head f05632c passed all nine jobs in 49543054486.
+AdaptiveElementwiseProgram constructs scalar, available SSE2 and
+prepared materialized schedules for an entire bounded elementwise DAG.
+The prepared path owns reusable intermediate/gradient buffers, retains
+all numeric-domain checks, ordered alias updates and staged outputs.
+Qualification compares outputs and gradients bitwise against scalar on
+two supplied calibration input sets. Five rotated rounds, bounded to
+32 calls/strategy/set/round. A candidate must improve on both medians
+by over 5%; rank by worst relative time. If none qualifies, use scalar.
+Exclude candidates above estimated execution payload budget; release
+prepared storage if not selected. Plan is fixed-length, single-caller,
+explicitly prepared, never times on execute. Inputs, metadata, allocator
+overhead and temporary calibration peak are outside the payload estimate.
+No audio-thread safety claim: outputs allocate. CPU-only, no implicit GPU
+dispatch or arbitrary control-flow/tensor-product support. Existing
+packed_shader remains separate and unchanged. TensorRecipe::adaptive
+connects this opt-in path to typed immutable recipe bindings.
+
+Local GCC 14.2 strict O3 and Clang 17 O2 ASan/UBSan on AMD EPYC 9V74:
+24 plans (3 programs, 4 sizes, forward/reverse), 609516 independent
+held-out cells, bitwise output/gradient parity, memory exclusion,
+invalid shape/nonfinite input, failed calibration and recovery.
+Separate seed 123 timed in 5 paired rounds of 8 calls, allocation included.
+Final GCC run, 32769 cells, scalar/adaptive median microseconds:
+program 0 forward 304.464/162.153 (SIMD), reverse 1213.237/411.517
+(prepared); program 1 forward 218.733/102.492, reverse 1264.235/385.766
+(prepared); program 2 forward 183.317/93.501, reverse 1381.751/358.476
+(prepared). Setup 6.174–48.643 ms; amortization required. Earlier run
+selected prepared on all six, timings variable. Sanitizer runs selected
+SIMD; instrumentation not a production performance comparison.
+No superiority claim over existing eager tensor graph/optimized BLAS.
+New CTest and typed parser integration need exact-head qualification.

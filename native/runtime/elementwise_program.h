@@ -18,6 +18,7 @@ public:
     using Buffer=std::vector<double>;
     struct Result {Buffer values;std::vector<Buffer> gradients;};
 private:
+    friend class AdaptiveElementwiseProgram;
     static constexpr std::size_t limit=72,cell_cap=4194304,max_cells=1048576;
     std::size_t arity_,result_;
     std::vector<Step> steps_;

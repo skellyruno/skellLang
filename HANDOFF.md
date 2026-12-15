@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXV — adaptive computational preparation
+
+Base f05632c passed 9/9 CI (49543054486). Added opt-in TensorRecipe::adaptive and AdaptiveElementwiseProgram: scalar/SSE2/prepared materialized CPU schedules, two-set bitwise qualification, bounded rotated calibration, conservative selection and per-call payload budget. Local exact core GCC and Clang ASan/UBSan passed 24 plans / 609,516 held-out cells and failure recovery; final GCC held-out scalar vs selected 1.88–3.85x at 32,769 cells, setup 6.17–48.64 ms. Not an eager-graph comparison or universal speedup. Fixed shape, single caller, outputs allocate, GPU separate. New parser integration and CTest pending full CI. No production default changes. See docs/INTELLIGENCE.md.
+
+
 ## Phase XXIV — SIMD fusion and immutable local bindings
 
 Phase XXIII Windows CI passed 20/20 frontend tests and integrated 33,863 fused cases; scalar fusion slower than eager graph (42.1185 vs 31.4873 ms). Added explicit x64 SSE2 ordered forward/reverse, scalar fallback, immutable numeric local lowering, independent randomized CTest and paired eager/SIMD measurements. Local GCC and Clang sanitizer: 1,000 programs, 33,220 cells bitwise parity; GCC 1.33–1.41x vs scalar fusion on four sizes. No automatic dispatch; source integration and exact-head CI pending. See docs/INTELLIGENCE.md.

@@ -148,6 +148,10 @@ int main(int argc,char** argv){
         const auto unused=parse_body("skell let bad = x*x\nskell return y");
         try{(void)unused.fused().evaluate_simd({{std::ldexp(1.,300)},{0.}});return 20;}catch(const std::domain_error&){}
         try{(void)parse_body("skell var v = x\nskell return v");return 21;}catch(const std::invalid_argument&){}
+        auto adaptive=bound.adaptive({{1.,2.,3.},{2.,4.,6.}},{{-1.,0.,1.},{2.,-3.,4.}},true);
+        const auto chosen=adaptive.execute({{3.,4.,0.},{2.,7.,-1.}});
+        if(chosen.values!=lowered.values||chosen.gradients!=lowered.gradients)return 22;
+        std::puts("PASS: adaptive typed binding plan on independent inputs");
         std::puts("PASS: immutable numeric binding lowering, shared gradients and unused-domain rejection");
         std::printf("PASS: %zu fused typed recipe values and ordered gradients match eager graph\n",checked);
         std::printf("PASS: %zu synthesized values, symbolic and reverse-mode derivatives, %zu lowered instructions\n",count,poly.instructions());
