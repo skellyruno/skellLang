@@ -165,12 +165,6 @@ Experience experience(const State& state,const Genome& candidate){
     }
     return result;
 }
-double proposal_score(const State& state,const Genome& candidate){
-    const auto x=experience(state,candidate);
-    // Optimistic prior for unexplored candidates; repeat poor candidates
-    // less often, without permanently excluding them on one task.
-    return (x.reward+.25)/static_cast<double>(1+x.trials)+.25/std::sqrt(1.+x.trials);
-}
 skell::awaken::Features policy_features(const Genome& g){
     skell::awaken::Features x{};
     x[0]=static_cast<double>(g.width)/32.;x[1]=static_cast<double>(g.heads)/8.;
@@ -211,39 +205,80 @@ double observed_reward(const Record& record,const Evidence& item){
     return (static_cast<double>(item.score.correct)-static_cast<double>(base.correct))/32.+
         std::max(-1.,std::min(1.,(base.loss-item.score.loss)/(1.+base.loss)));
 }
-double replay_reward(const State& prefix,const Record& trial,double weight){
-    const auto predictor=history_policy(prefix);
-    std::size_t best=1;double rank=-std::numeric_limits<double>::infinity();
-    for(std::size_t i=1;i<trial.evidence.size();++i){
-        const auto& item=trial.evidence[i];
-        const double score=proposal_score(prefix,item.genome)+weight*predictor.score(policy_features(item.genome));
-        if(score>rank){rank=score;best=i;}
-    }
-    return observed_reward(trial,trial.evidence[best]);
+skell::awaken::Proposal proposal(const State& state,const Genome& candidate,const skell::awaken::Policy& policy){
+    const auto x=experience(state,candidate);
+    const auto count=1.+x.trials;
+    return {(x.reward+.25)/count,1./std::sqrt(count),x.failures/count,policy.score(policy_features(candidate))};
 }
-double meta_weight(const State& state){
-    if(state.history.size()<5)return .25;
-    constexpr std::array<double,4> options{0.,.25,.5,1.};
-    std::array<double,4> reward{};
+// Reconstruct the expression pool in its original tie order. Architecture,
+// rate and decay mutations are outside this ranker's control. Only score
+// expressions with archived outcomes and an identical training budget.
+std::optional<skell::awaken::ReplayScores> replay(const State& prefix,const Record& trial){
+    if(trial.evidence.empty()||trial.evidence.front().failed)return {};
+    std::vector<const Evidence*> pool;
+    for(const auto& code:skell::awaken::expression_mutations(trial.parent.expression,trial.generation)){
+        auto g=trial.parent;g.rule=0;g.expression=code;
+        const auto match=std::find_if(trial.evidence.begin()+1,trial.evidence.end(),
+            [&](const Evidence& e){return e.genome==g;});
+        if(match!=trial.evidence.end()){
+            if(!pool.empty()&&pool.front()->steps!=match->steps)return {};
+            pool.push_back(&*match);
+        }
+    }
+    if(pool.size()<2)return {};
+    const auto predictor=history_policy(prefix);
+    skell::awaken::ReplayScores scores{},best{};
+    best.fill(-std::numeric_limits<double>::infinity());
+    for(const auto* item:pool){
+        const auto features=proposal(prefix,item->genome,predictor);
+        for(std::size_t j=0;j<best.size();++j){
+            const auto rank=skell::awaken::strategies[j].rank(features);
+            if(rank>best[j]){best[j]=rank;scores[j]=observed_reward(trial,*item);}
+        }
+    }
+    return scores;
+}
+skell::awaken::Strategy meta_strategy(const State& state){
+    if(state.history.size()<5)return {};
+    std::vector<skell::awaken::ReplayScores> rows;
     State prefix;
-    unsigned trials=0;
-    for(std::size_t i=0;i+1<state.history.size();++i){
-        const auto& record=state.history[i];
-        if(prefix.history.size()>=3&&record.evidence.size()>1){
-            for(std::size_t j=0;j<options.size();++j)reward[j]+=replay_reward(prefix,record,options[j]);
-            ++trials;
+    for(const auto& record:state.history){
+        if(prefix.history.size()>=3){
+            const auto scores=replay(prefix,record);
+            if(!scores)return {}; // never silently drop an unsupported holdout
+            rows.push_back(*scores);
         }
         prefix.history.push_back(record);
     }
-    const auto& last=state.history.back();
-    if(!trials||last.evidence.size()<2)return .25;
-    std::size_t best=1;
-    for(std::size_t j=0;j<options.size();++j)if(reward[j]>reward[best])best=j;
-    const double learned=replay_reward(prefix,last,options[best]),baseline=replay_reward(prefix,last,.25);
-    const bool accepted=best!=1&&reward[best]>reward[1]+.001&&learned>baseline+.001;
-    std::printf("Meta-policy replay: %u prior trials, candidate %.2f, held-out reward %.9g vs %.9g, %s\n",
-        trials,options[best],learned,baseline,accepted?"accepted":"fallback");
-    return accepted?options[best]:.25;
+    const auto result=skell::awaken::select_strategy(rows);
+    std::printf("Meta-policy replay: %zu matched rounds, %zu strategies, candidate %zu, development gain %.9g, validation gain %.9g, %s\n",
+        rows.size(),skell::awaken::strategies.size(),result.candidate,result.development_gain,result.validation_gain,
+        result.accepted?"accepted":"fallback");
+    return result.strategy();
+}
+bool replay_test(){
+    using namespace skell::awaken;
+    std::vector<ReplayScores> rows(4);
+    for(auto& row:rows)row[1]=.1;
+    if(!select_strategy(rows).accepted)return false;
+    rows[2][1]=-.01;rows[3][2]=1.;
+    const auto rejected=select_strategy(rows);
+    if(rejected.accepted||rejected.candidate!=1||rejected.strategy().explore!=.25)return false;
+    rows[2][1]=std::numeric_limits<double>::infinity();
+    if(select_strategy(rows).accepted||select_strategy({}).accepted)return false;
+    Record trial;trial.generation=4;trial.evidence.resize(4);
+    const auto codes=expression_mutations("-",4);
+    if(codes.size()<2)return false;
+    trial.evidence[1].genome.width=12;trial.evidence[1].score.correct=32;
+    trial.evidence[2].genome.expression=codes[1];trial.evidence[2].failed=true;
+    trial.evidence[3].genome.expression=codes[0];trial.evidence[3].score.correct=8;
+    const auto original=replay({},trial);
+    if(!original||(*original)[0]!=.25)return false;
+    trial.evidence[3].failed=true;
+    const auto failed=replay({},trial);
+    if(!failed||(*failed)[0]!=-2.)return false;
+    trial.evidence[2].steps=42;
+    return !replay({},trial);
 }
 std::vector<Genome> mutations(Genome g,unsigned generation,const State& state){
     std::vector<Genome> out{g};
@@ -278,9 +313,9 @@ std::vector<Genome> mutations(Genome g,unsigned generation,const State& state){
         const auto policy=history_policy(state);
         std::printf("Proposal policy: neural %s, held-out MSE %.9g vs constant %.9g\n",
             policy.enabled?"enabled":"fallback",policy.learned_error,policy.baseline_error);
-        const double weight=meta_weight(state);
+        const auto strategy=meta_strategy(state);
         const auto priority=[&](const Genome& candidate){
-            return proposal_score(state,candidate)+weight*policy.score(policy_features(candidate));
+            return strategy.rank(proposal(state,candidate,policy));
         };
         std::stable_sort(proposals.begin(),proposals.end(),[&](const Genome& left,const Genome& right){
             return priority(left)>priority(right);
@@ -663,6 +698,7 @@ int main(int argc,char** argv){
         }
         const auto learned=skell::awaken::qualify_policy(policy_train,policy_test);
         if(!learned.enabled||skell::awaken::qualify_policy({},policy_test).enabled)return 15;
+        if(!replay_test())return 16;
         WorkerPool pool(4);
         state.history.push_back(evolve(state,pool));
         std::ostringstream out;write(out,state);

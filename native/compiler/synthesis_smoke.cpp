@@ -90,7 +90,169 @@ Summary audit(const Grammar& g,const std::vector<Oracle>& tasks,Policy policy,un
     }
     return s;
 }
-void run(){
+// Recover a typed postorder program from the canonical enumerator output.
+// Its independent evaluator uses signed arithmetic and normalized remainders.
+enum class Code { x,y,constant,plus,minus,times,maximum };
+struct Node { Code code; unsigned value=0; std::size_t left=0,right=0; };
+struct Program {
+    std::vector<Node> nodes;
+    std::size_t parse(const std::string& s,std::size_t& pos,unsigned depth){
+        if(depth>7||pos>=s.size())throw std::invalid_argument("term depth");
+        const char c=s[pos++];
+        if(c=='('){
+            const auto left=parse(s,pos,depth+1);
+            const auto symbol=s.at(pos++);
+            const auto right=parse(s,pos,depth+1);
+            if(s.at(pos++)!=')')throw std::invalid_argument("term delimiter");
+            Code code;
+            switch(symbol){
+            case '+':code=Code::plus;break;
+            case '-':code=Code::minus;break;
+            case '*':code=Code::times;break;
+            case 'm':code=Code::maximum;break;
+            default:throw std::invalid_argument("term operator");
+            }
+            nodes.push_back({code,0,left,right});
+        }else if(c=='x'||c=='y')nodes.push_back({c=='x'?Code::x:Code::y});
+        else if(c>='0'&&c<='2')nodes.push_back({Code::constant,static_cast<unsigned>(c-'0')});
+        else throw std::invalid_argument("term atom");
+        return nodes.size()-1;
+    }
+    explicit Program(const std::string& s){
+        std::size_t pos=0;
+        parse(s,pos,0);
+        if(pos!=s.size()||nodes.size()>7)throw std::invalid_argument("term shape");
+    }
+    unsigned evaluate(unsigned x,unsigned y) const{
+        std::array<int,7> stack{};
+        std::size_t count=0;
+        for(const auto& node:nodes){
+            const auto a=stack[node.left],b=stack[node.right];
+            int v=0;
+            switch(node.code){
+            case Code::x:v=static_cast<int>(x);break;
+            case Code::y:v=static_cast<int>(y);break;
+            case Code::constant:v=static_cast<int>(node.value);break;
+            case Code::plus:v=a+b;break;
+            case Code::minus:v=a-b;break;
+            case Code::times:v=a*b;break;
+            case Code::maximum:v=a<b?b:a;break;
+            }
+            stack[count++]=(v%5+5)%5;
+        }
+        return static_cast<unsigned>(stack[count-1]);
+    }
+    std::string rune() const{
+        std::vector<std::string> stack;
+        for(const auto& node:nodes){
+            if(node.code==Code::x)stack.emplace_back("x");
+            else if(node.code==Code::y)stack.emplace_back("y");
+            else if(node.code==Code::constant)stack.push_back(std::to_string(node.value));
+            else{
+                const std::string name=node.code==Code::plus?"ffplus":node.code==Code::minus?"ffminus":
+                    node.code==Code::times?"fftimes":"ffmax";
+                stack.push_back(name+"("+stack[node.left]+","+stack[node.right]+")");
+            }
+        }
+        return stack.back();
+    }
+};
+// A second search space: specialize an independently verified law's
+// first argument with another verified law, retaining y as a parameter.
+// Deduplicate the composed signatures before querying any target labels.
+struct Composition {std::size_t inner,outer; Signature values;};
+std::vector<Composition> compose(const std::vector<Program>& library){
+    std::unordered_set<Signature,Hash> seen;
+    std::vector<Composition> result;
+    for(std::size_t i=0;i<library.size();++i)for(std::size_t j=0;j<library.size();++j){
+        Signature values{};
+        for(unsigned x=0;x<modulus;++x)for(unsigned y=0;y<modulus;++y)
+            values[x*modulus+y]=static_cast<unsigned char>(library[j].evaluate(library[i].evaluate(x,y),y));
+        if(seen.insert(values).second)result.push_back({i,j,values});
+    }
+    return result;
+}
+struct Refinement {std::size_t index;unsigned rejected,probes;};
+Refinement refine(const std::vector<Composition>& candidates,const Oracle& oracle){
+    std::array<bool,domain> known{};
+    Signature answers{};
+    unsigned probes=0,rejected=0;
+    for(std::size_t i=0;i<candidates.size();++i){
+        const auto& values=candidates[i].values;
+        bool matches=true;
+        for(unsigned p=0;p<domain;++p)if(known[p]&&values[p]!=answers[p]){matches=false;break;}
+        if(!matches)continue;
+        for(unsigned p=0;p<domain;++p){
+            if(known[p])continue;
+            const auto answer=oracle(p/modulus,p%modulus);
+            if(answer>=modulus)throw std::invalid_argument("composition oracle range");
+            answers[p]=static_cast<unsigned char>(answer);known[p]=true;++probes;
+            if(answer!=values[p]){matches=false;++rejected;break;}
+        }
+        if(matches)return {i,rejected,probes};
+    }
+    return {candidates.size(),rejected,probes};
+}
+std::string qualify(const Grammar& grammar,const std::vector<Oracle>& laws,Policy policy,bool emit){
+    for(const auto& t:grammar.terms){
+        const Program checked(t.source);
+        for(unsigned p=0;p<domain;++p)if(checked.evaluate(p/modulus,p%modulus)!=t.values[p])
+            throw std::logic_error("term replay mismatch");
+    }
+    std::string source=R"SK(skelly rune 2
+skell recipe ffplus with a as number, b as number yields number
+skell let z = a+b
+skell return when z >= 5 then z-5 otherwise z
+skell end
+skell recipe ffminus with a as number, b as number yields number
+skell return when a < b then a+5-b otherwise a-b
+skell end
+skell recipe fftimes with a as number, b as number yields number
+skell let z = a*b
+skell let t = when z >= 10 then z-10 otherwise z
+skell return when t >= 5 then t-5 otherwise t
+skell end
+skell recipe ffmax with a as number, b as number yields number
+skell return when a > b then a otherwise b
+skell end
+)SK";
+    std::string exports;
+    const auto bind=[&](const std::string& name,const std::string& expr){
+        source+="skell recipe "+name+" with x as number, y as number yields number\n";
+        source+="skell let first as u32 = x\nskell let second as u32 = y\n";
+        source+="skell if first > 4 or second > 4\nskell exit -1\nskell endif\n";
+        source+="skell return "+expr+"\nskell end\n";
+        exports+="reveal "+name+"\n";
+    };
+    std::vector<Program> library;
+    for(const auto& law:laws){
+        const auto r=discover(grammar,law,policy,domain);
+        if(!falsify(grammar,r,law))throw std::logic_error("unqualified library law");
+        library.emplace_back(grammar.terms[r.index].source);
+        bind("law"+std::to_string(library.size()-1),library.back().rune());
+    }
+    const auto candidates=compose(library);
+    const Oracle goal=[](unsigned x,unsigned y){
+        const auto a=(x+2)*(y+1);
+        return (a*a+y*y)%5;
+    };
+    for(const auto& term:grammar.terms){
+        bool same=true;
+        for(unsigned p=0;p<domain;++p)if(term.values[p]!=goal(p/modulus,p%modulus)){same=false;break;}
+        if(same)throw std::logic_error("transfer already expressible");
+    }
+    const auto r=refine(candidates,goal);
+    if(r.index>=candidates.size()||!r.rejected||r.probes!=domain)throw std::logic_error("transfer refinement");
+    const auto& chosen=candidates[r.index];
+    const Oracle corrupt=[&](unsigned x,unsigned y){return (goal(x,y)+(x==4&&y==4?1u:0u))%5;};
+    if(refine(candidates,corrupt).index!=candidates.size())throw std::logic_error("corrupted target admitted");
+    const auto inner="law"+std::to_string(chosen.inner),outer="law"+std::to_string(chosen.outer);
+    bind("transfer",outer+"("+inner+"(x,y),y)");
+    if(!emit)std::printf("Typed replay %zu cases; transfer %s(%s(x,y),y), %zu distinct candidates, %u counterexamples, %u unique probes\n",
+        grammar.terms.size()*domain,outer.c_str(),inner.c_str(),candidates.size(),r.rejected,r.probes);
+    return source+exports+"awaken\n";
+}
+void run(bool emit){
     const Grammar g;
     if(g.truncated)throw std::logic_error("grammar enumeration exceeded declared budget");
     const std::vector<Oracle> training={
@@ -111,6 +273,8 @@ void run(){
     const auto fixed=audit(g,training,Policy::fixed,budget),adaptive=audit(g,training,Policy::disagreement,budget);
     const auto selected=(adaptive.solved>fixed.solved||(adaptive.solved==fixed.solved&&adaptive.queries<fixed.queries))?Policy::disagreement:Policy::fixed;
     const auto f=audit(g,heldout,Policy::fixed,budget),a=audit(g,heldout,Policy::disagreement,budget);
+    const auto source=qualify(g,heldout,selected,emit);
+    if(emit){std::fputs(source.c_str(),stdout);return;}
     std::printf("Grammar: %zu unique behaviors, %zu combinations, complete up to 7 nodes\n",g.terms.size(),g.attempts);
     std::printf("Training: fixed %u/6 %u queries, adaptive %u/6 %u queries; selected %s\n",fixed.solved,fixed.queries,adaptive.solved,adaptive.queries,selected==Policy::fixed?"fixed":"disagreement");
     std::printf("Heldout: fixed %u/6 %u queries %u false unique, adaptive %u/6 %u queries %u false unique\n",f.solved,f.queries,f.false_unique,a.solved,a.queries,a.false_unique);
@@ -128,4 +292,10 @@ void run(){
     std::puts("PASS: finite-domain synthesis, independent falsification, ambiguity and out-of-grammar protection");
 }
 }
-int main(){try{run();return 0;}catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}}
+int main(int argc,char** argv){
+    try{
+        const bool emit=argc==2&&std::string(argv[1])=="--emit-rune";
+        if(argc!=1&&!emit)return 2;
+        run(emit);return 0;
+    }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
+}

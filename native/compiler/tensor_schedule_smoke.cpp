@@ -1,145 +1,6 @@
-#include <algorithm>
-#include <array>
-#include <chrono>
-#include <cmath>
-#include <cstddef>
-#include <cstdio>
-#include <stdexcept>
-#include <vector>
-#include <utility>
-#if (defined(__GNUC__) || defined(__clang__)) && defined(__x86_64__) && !defined(_MSC_VER)
-#include <immintrin.h>
-#define SKELL_RESEARCH_AVX2 1
-#else
-#define SKELL_RESEARCH_AVX2 0
-#endif
+#include "../runtime/tensor_schedule.h"
 namespace {
-using Values=std::vector<double>;
-struct Shape {std::size_t rows,inner,cols;};
-using Kernel=void(*)(const double*,const double*,double*,Shape);
-void dot(const double* a,const double* b,double* c,Shape s){
-    for(std::size_t i=0;i<s.rows;++i)for(std::size_t j=0;j<s.cols;++j){
-        double sum=0.;for(std::size_t k=0;k<s.inner;++k)sum+=a[i*s.inner+k]*b[k*s.cols+j];
-        c[i*s.cols+j]=sum;
-    }
-}
-void row(const double* a,const double* b,double* c,Shape s){
-    std::fill(c,c+s.rows*s.cols,0.);
-    for(std::size_t i=0;i<s.rows;++i)for(std::size_t k=0;k<s.inner;++k)
-        for(std::size_t j=0;j<s.cols;++j)c[i*s.cols+j]+=a[i*s.inner+k]*b[k*s.cols+j];
-}
-#if SKELL_RESEARCH_AVX2
-__attribute__((target("avx2,no-fma")))
-void vector_row(const double* a,const double* b,double* c,Shape s){
-    for(std::size_t i=0;i<s.rows;++i){
-        std::size_t j=0;
-        for(;j+4<=s.cols;j+=4){
-            __m256d sum=_mm256_setzero_pd();
-            for(std::size_t k=0;k<s.inner;++k){
-                const auto x=_mm256_set1_pd(a[i*s.inner+k]);
-                const auto y=_mm256_loadu_pd(b+k*s.cols+j);
-                sum=_mm256_add_pd(sum,_mm256_mul_pd(x,y));
-            }
-            _mm256_storeu_pd(c+i*s.cols+j,sum);
-        }
-        for(;j<s.cols;++j){
-            double sum=0.;for(std::size_t k=0;k<s.inner;++k)sum+=a[i*s.inner+k]*b[k*s.cols+j];
-            c[i*s.cols+j]=sum;
-        }
-    }
-}
-#endif
-struct Choice {const char* name;Kernel run;};
-std::vector<Choice> choices(){
-    std::vector<Choice> out{{"dot",dot},{"row",row}};
-#if SKELL_RESEARCH_AVX2
-    __builtin_cpu_init();if(__builtin_cpu_supports("avx2"))out.push_back({"avx2",vector_row});
-#endif
-    return out;
-}
-// Bound arbitrary rectangular buffers at the research API boundary.
-void checked(Kernel kernel,const Values& a,const Values& b,Values& c,Shape s){
-    if(!s.rows||!s.inner||!s.cols||s.rows>128||s.inner>128||s.cols>128||
-       a.size()!=s.rows*s.inner||b.size()!=s.inner*s.cols||c.size()!=s.rows*s.cols||&c==&a||&c==&b)
-        throw std::invalid_argument("tensor shape/alias");
-    for(const auto* input:{&a,&b})for(double x:*input)if(!std::isfinite(x)||std::abs(x)>1e100)
-        throw std::domain_error("tensor domain");
-    kernel(a.data(),b.data(),c.data(),s);
-}
-Values data(std::size_t n,unsigned salt){
-    Values v(n);unsigned x=salt;
-    for(auto& value:v){x=x*1664525u+1013904223u;value=static_cast<double>(static_cast<int>((x>>24)%127)-63)/67.;}
-    return v;
-}
-struct Measurement {Shape shape;std::vector<double> time;};
-Measurement measure(const std::vector<Choice>& kernels,Shape s,unsigned salt){
-    const auto a=data(s.rows*s.inner,salt),b=data(s.inner*s.cols,salt+13);
-    Values reference(s.rows*s.cols),output(reference.size());checked(dot,a,b,reference,s);
-    Measurement m{s,{}};
-    const auto calls=std::max<std::size_t>(8,1000000/(s.rows*s.inner*s.cols));
-    for(const auto& choice:kernels){
-        checked(choice.run,a,b,output,s);
-        if(output!=reference)throw std::logic_error("strict tensor parity");
-    }
-    std::vector<std::array<double,5>> times(kernels.size());
-    for(std::size_t trial=0;trial<5;++trial)for(std::size_t offset=0;offset<kernels.size();++offset){
-        const auto k=(offset+trial)%kernels.size();
-        const auto start=std::chrono::steady_clock::now();
-        for(std::size_t i=0;i<calls;++i)kernels[k].run(a.data(),b.data(),output.data(),s);
-        times[k][trial]=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/static_cast<double>(calls);
-        if(output!=reference)throw std::logic_error("timed tensor parity");
-    }
-    for(auto& t:times){std::sort(t.begin(),t.end());m.time.push_back(t[2]);}
-    return m;
-}
-// Nearest calibration shape in log dimension space. Select on measured
-// relative time at calibration points, not on the held-out measurements.
-std::size_t predict(const std::vector<Measurement>& train,Shape s){
-    const Measurement* nearest=nullptr;double best=1e100;
-    for(const auto& item:train){
-        const auto distance=[](std::size_t a,std::size_t b){const double d=std::log(static_cast<double>(a)/static_cast<double>(b));return d*d;};
-        const double d=distance(item.shape.rows,s.rows)+distance(item.shape.inner,s.inner)+distance(item.shape.cols,s.cols);
-        if(d<best){best=d;nearest=&item;}
-    }
-    if(!nearest)throw std::logic_error("missing calibration");
-    const auto fastest=std::min_element(nearest->time.begin(),nearest->time.end());
-    return *fastest<nearest->time[0]*.95?static_cast<std::size_t>(fastest-nearest->time.begin()):0;
-}
-// Reusable host-side typed lowering for arbitrary rectangular buffers.
-// Not a source parser: references must target already validated nodes.
-enum class Op {input,product,add,relu};
-struct Node {Op op;std::size_t rows,cols,a=0,b=0;};
-class Plan {
-    std::vector<Node> nodes_;
-public:
-    std::size_t append(Node n){
-        if(!n.rows||!n.cols||n.rows>128||n.cols>128||nodes_.size()>=64)throw std::invalid_argument("graph shape budget");
-        if(n.op!=Op::input){
-            const auto& a=nodes_.at(n.a);
-            if(n.op==Op::product){const auto& b=nodes_.at(n.b);if(a.rows!=n.rows||b.cols!=n.cols||a.cols!=b.rows)throw std::invalid_argument("graph product");}
-            else if(n.op==Op::add){const auto& b=nodes_.at(n.b);if(a.rows!=n.rows||a.cols!=n.cols||b.rows!=n.rows||b.cols!=n.cols)throw std::invalid_argument("graph add");}
-            else if(n.op!=Op::relu||a.rows!=n.rows||a.cols!=n.cols)throw std::invalid_argument("graph activation");
-        }
-        nodes_.push_back(n);return nodes_.size()-1;
-    }
-    Values execute(const std::vector<Values>& inputs,Kernel kernel) const{
-        if(nodes_.empty())throw std::invalid_argument("empty graph");
-        std::vector<Values> values;values.reserve(nodes_.size());std::size_t input=0;
-        for(const auto& n:nodes_){
-            Values out(n.rows*n.cols);
-            switch(n.op){
-                case Op::input:out=inputs.at(input++);if(out.size()!=n.rows*n.cols)throw std::invalid_argument("graph input");break;
-                case Op::product:checked(kernel,values.at(n.a),values.at(n.b),out,{n.rows,nodes_[n.a].cols,n.cols});break;
-                case Op::add:for(std::size_t j=0;j<out.size();++j)out[j]=values[n.a][j]+values[n.b][j];break;
-                case Op::relu:for(std::size_t j=0;j<out.size();++j)out[j]=std::max(0.,values[n.a][j]);break;
-            }
-            for(double x:out)if(!std::isfinite(x)||std::abs(x)>1e100)throw std::domain_error("graph numeric domain");
-            values.push_back(std::move(out));
-        }
-        if(input!=inputs.size())throw std::invalid_argument("graph input count");
-        return std::move(values.back());
-    }
-};
+using namespace skell::schedule;
 void graph_test(const std::vector<Choice>& kernels){
     Plan p;const auto a=p.append({Op::input,3,5}),b=p.append({Op::input,5,7}),c=p.append({Op::input,3,7});
     const auto product=p.append({Op::product,3,7,a,b}),sum=p.append({Op::add,3,7,product,c});
@@ -154,9 +15,61 @@ void graph_test(const std::vector<Choice>& kernels){
     if(!rejected)throw std::logic_error("invalid graph accepted");
     std::puts("PASS: arbitrary-buffer rectangular graph lowering, residual, activation and shape rejection");
 }
+void qualification(const std::vector<Choice>& kernels,const std::vector<Measurement>& train){
+    const double eps=std::ldexp(1.,-27);
+    for(const auto& choice:kernels){
+        for(std::size_t width=1;width<=65;++width){
+            Values a{-1.,1.+eps},b(width*2,1.),out(width);
+            std::fill(b.begin()+width,b.end(),1.-eps);
+            checked(choice.run,a,b,out,{1,2,width});
+            for(double v:out)if(v!=0.)throw std::logic_error("contracted arithmetic");
+        }
+        std::printf("Executed %s with strict rounding, widths 1..65\n",choice.name);
+    }
+    Plan p;
+    p.append({Op::input,28,29});p.append({Op::input,29,35});p.append({Op::input,28,35});
+    p.append({Op::product,28,35,0,1});p.append({Op::add,28,35,3,2});
+    p.append({Op::relu,28,35,4});p.append({Op::add,28,35,5,3});
+    Prepared compiled(p,train);
+    if(compiled.workspace_bytes()!=2*28*35*sizeof(double))throw std::logic_error("fanout lifetime");
+    std::vector<Values> inputs{data(28*29,17),data(29*35,31),data(28*35,11)};
+    Values output(28*35,42.);
+    const auto original=output;
+    inputs[2][0]=std::nan("");
+    try{compiled.execute(inputs,output);throw std::logic_error("accepted NaN");}catch(const std::domain_error&){}
+    if(output!=original)throw std::logic_error("partial output");
+    inputs[2][0]=.25;
+    try{compiled.execute(inputs,inputs[2]);throw std::logic_error("accepted alias");}catch(const std::invalid_argument&){}
+    Prepared portable(p);
+    const auto picked=kernels.at(predict(train,{28,29,35}));
+    std::array<std::array<double,31>,4> times{};
+    const auto forward=[&](std::size_t mode){
+        if(mode==0)output=p.execute(inputs,dot);
+        else if(mode==1)output=p.execute(inputs,picked.run);
+        else if(mode==2)portable.execute(inputs,output);
+        else compiled.execute(inputs,output);
+    };
+    for(std::size_t mode=0;mode<times.size();++mode)forward(mode);
+    for(std::size_t t=0;t<31;++t){
+        inputs[0][0]=static_cast<double>(t)/31.;
+        const auto reference=p.execute(inputs,dot);
+        for(std::size_t pass=0;pass<times.size();++pass){
+            const auto mode=(pass+t)%times.size();
+            const auto start=std::chrono::steady_clock::now();
+            for(int repeat=0;repeat<16;++repeat)forward(mode);
+            times[mode][t]=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count()/16.;
+            if(output!=reference)throw std::logic_error("prepared DAG mismatch");
+        }
+    }
+    for(auto& samples:times)std::sort(samples.begin(),samples.end());
+    std::printf("DAG 28x29x35 validated forward us median/p95 dot %.3f/%.3f %s %.3f/%.3f prepared-dot %.3f/%.3f prepared-selected %.3f/%.3f workspace %zu bytes\n",
+        times[0][15],times[0][29],picked.name,times[1][15],times[1][29],
+        times[2][15],times[2][29],times[3][15],times[3][29],compiled.workspace_bytes());
+}
 void run(){
     const auto kernels=choices();graph_test(kernels);std::vector<Measurement> train;
     for(Shape s:std::array<Shape,6>{{{4,8,8},{8,16,16},{16,16,32},{24,32,16},{32,32,32},{8,64,64}}})train.push_back(measure(kernels,s,17));
+    qualification(kernels,train);
     double predicted=0.,baseline=0.,oracle=0.;unsigned hits=0;
     for(Shape s:std::array<Shape,6>{{{3,7,5},{6,12,13},{12,24,25},{21,31,17},{28,29,35},{9,57,61}}}){
         const auto selected=predict(train,s);const auto measured=measure(kernels,s,97);

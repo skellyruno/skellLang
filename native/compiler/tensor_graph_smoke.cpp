@@ -1,6 +1,7 @@
 #include "../runtime/transformer.h"
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 using Model=skell::math::TinyTransformer;
 using skell::math::TensorGraph;
 static double adam(double w,double m,double v,double p,double q,double lr){
@@ -10,8 +11,42 @@ static double maxdiff(const Model::Values& a,const Model::Values& b){
     if(a.size()!=b.size())throw std::logic_error("test size");
     double d=0.;for(std::size_t i=0;i<a.size();++i)d=std::max(d,std::abs(a[i]-b[i]));return d;
 }
+static bool same(const Model::Values& a,const Model::Values& b){
+    return a.size()==b.size()&&std::memcmp(a.data(),b.data(),a.size()*sizeof(double))==0;
+}
+static bool same(const Model::Checkpoint& a,const Model::Checkpoint& b){
+    return a.steps==b.steps&&a.beta1==b.beta1&&a.beta2==b.beta2&&
+        same(a.parameters,b.parameters)&&same(a.first,b.first)&&same(a.second,b.second);
+}
+static void check_parallel(){
+    skell::runtime::WorkerPool one(1),three(3),four(4);
+    Model serial(10,8,16,4,32,17,adam,true,2);
+    Model parallel(10,8,16,4,32,17,adam,true,2);
+    Model resumed(10,8,16,4,32,19,adam,true,2);
+    std::vector<Model::Example> data={{{1,3,8},{10,10,1}},{{3},{10}},
+        {{3,3,9},{3,3,3}},{{4,2},{10,2}},{{7,6,5,8},{7,10,5,10}}};
+    for(unsigned i=0;i<24;++i){
+        std::rotate(data.begin(),data.begin()+1,data.end());
+        const auto loss=serial.train(data,.003);
+        if(loss!=parallel.train_parallel(data,.003,i%2?one:three)||
+           !same(serial.gradient(),parallel.gradient())||!same(serial.checkpoint(),parallel.checkpoint()))
+            throw std::logic_error("parallel optimizer state differs");
+        if(i==11)resumed.restore(parallel.checkpoint());
+        if(i>=12&&(loss!=resumed.train_parallel(data,.003,four)||!same(serial.checkpoint(),resumed.checkpoint())))
+            throw std::logic_error("parallel checkpoint replay differs");
+    }
+    const auto stable=parallel.checkpoint();
+    const auto gradient=parallel.gradient();
+    data.back().target.back()=11;
+    bool rejected=false;
+    try{parallel.train_parallel(data,.003,three);}catch(const std::invalid_argument&){rejected=true;}
+    if(!rejected||!same(stable,parallel.checkpoint())||!same(gradient,parallel.gradient()))
+        throw std::logic_error("invalid batch changed parallel state");
+    std::puts("PASS: uneven masked data parallelism, exact 24-step replay across 1/3/4 workers");
+}
 int main(){
     try{
+        check_parallel();
         Model scalar(10,3,8,2,16,43,adam),tensor(10,3,8,2,16,43,adam,true);
         const std::vector<Model::Example> sample={{{1,3,8},{10,10,1}},{{2,5,9},{10,10,5}},{{3,3,9},{3,3,3}}};
         const auto scalar_loss=scalar.differentiate(sample),tensor_loss=tensor.differentiate(sample);
@@ -53,6 +88,25 @@ int main(){
             return total/static_cast<double>(data.size());
         };
         const double before=evaluate(train);std::uint64_t seed=17;
+        {
+            skell::runtime::WorkerPool pool(4);
+            const std::vector<Model::Example> batch(train.begin(),train.begin()+8);
+            auto baseline=large,alternate=large;
+            double samples[2][11]{};
+            for(unsigned i=0;i<11;++i){
+                double losses[2]{};
+                for(unsigned j=0;j<2;++j){
+                    const auto which=(i+j)%2;
+                    const auto start=std::chrono::steady_clock::now();
+                    losses[which]=which?alternate.train_parallel(batch,.003,pool):baseline.train(batch,.003);
+                    samples[which][i]=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+                }
+                if(losses[0]!=losses[1]||!same(baseline.checkpoint(),alternate.checkpoint()))return 10;
+            }
+            for(auto& times:samples)std::sort(times+2,times+11);
+            std::printf("Adam batch 8, 35210 parameters, serial median/max %.4f/%.4f ms, four workers %.4f/%.4f ms\n",
+                samples[0][6],samples[0][10],samples[1][6],samples[1][10]);
+        }
         const auto begin=std::chrono::steady_clock::now();
         for(unsigned i=0;i<240;++i){
             std::vector<Model::Example> batch;

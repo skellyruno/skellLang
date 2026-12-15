@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <vector>
 #include "tensor_graph.h"
+#include "worker_pool.h"
 namespace skell::math {
 class TransformerTape {
 public:
@@ -163,7 +164,7 @@ private:
     }
     using Graph=TensorGraph;
     using GraphParameters=std::vector<std::pair<Graph::Id,std::size_t>>;
-    Graph::Id graph_forward(Graph& g,const Tokens& input,GraphParameters& parameters){
+    Graph::Id graph_forward(Graph& g,const Tokens& input,GraphParameters& parameters) const{
         validate(input);
         const auto parameter=[&](std::size_t at,std::size_t rows,std::size_t cols){
             const auto id=g.input({rows,cols},Values(weights_.data()+at,weights_.data()+at+rows*cols));
@@ -294,6 +295,45 @@ public:
     }
     double loss(const std::vector<Example>& batch){return objective(batch,false);}
     double differentiate(const std::vector<Example>& batch){return objective(batch,true);}
+    // Synchronous data parallelism. Each example owns its graph and writes
+    // one unnormalized row. validate_batch caps this staging at 2^22 doubles.
+    // Summing by example index preserves serial rounding across pool sizes,
+    // including uneven masks and shards containing no target tokens.
+    double differentiate_parallel(const std::vector<Example>& batch,skell::runtime::WorkerPool& pool){
+        if(!tensor_backend_)throw std::invalid_argument("parallel training requires tensor backend");
+        const auto count=validate_batch(batch);
+        const auto n=weights_.size(),workers=std::min(pool.size(),batch.size());
+        Values rows(batch.size()*n),losses(batch.size());
+        std::size_t nodes=0,cells=0;
+        pool.dispatch(workers,[&](std::size_t worker){
+            for(std::size_t i=worker;i<batch.size();i+=workers){
+                Graph graph(linear_order_);GraphParameters parameters;
+                const auto output=graph_forward(graph,batch[i].input,parameters);
+                const auto loss_id=graph.loss(output,batch[i].target);
+                losses[i]=graph.value(loss_id)[0];
+                graph.backward(loss_id);
+                auto* row=rows.data()+i*n;
+                for(const auto& parameter:parameters){
+                    const auto& grad=graph.gradient(parameter.first);
+                    std::copy(grad.begin(),grad.end(),row+parameter.second);
+                }
+                if(i+1==batch.size()){
+                    nodes=graph.node_count();cells=graph.reserved_cells();
+                }
+            }
+        });
+        Values reduced(n);
+        double total=0.;
+        for(std::size_t i=0;i<batch.size();++i){
+            total+=losses[i];
+            for(std::size_t j=0;j<n;++j)reduced[j]+=rows[i*n+j];
+        }
+        for(auto& g:reduced)g/=static_cast<double>(count);
+        domain(reduced,1e12);
+        const auto result=finite(total/static_cast<double>(count));
+        gradient_.swap(reduced);graph_nodes_=nodes;graph_cells_=cells;
+        return result;
+    }
     Values logits(const Tokens& input,std::size_t position){
         if(position>=input.size())throw std::invalid_argument("transformer output position");
         if(tensor_backend_){Graph g(linear_order_);GraphParameters parameters;const auto output=graph_forward(g,input,parameters);const auto& values=g.value(output);return Values(values.data()+position*vocab_,values.data()+(position+1)*vocab_);}
@@ -309,12 +349,13 @@ public:
     // callable. Existing train() uses the exact historical constants.
     template<class Update>
     double train_with(const std::vector<Example>& batch,double rate,Update update,
-                      double b1,double a1,double b2,double a2){
+                      double b1,double a1,double b2,double a2,skell::runtime::WorkerPool* pool=nullptr){
         if(!std::isfinite(rate)||rate<=0.||rate>.1||steps_>=1000000||
            !(b1>=0.&&b1<1.&&a1>0.&&a1<=1.&&b2>=0.&&b2<1.&&a2>0.&&a2<=1.)||
            std::abs(b1+a1-1.)>1e-12||std::abs(b2+a2-1.)>1e-12)
             throw std::invalid_argument("transformer optimizer step");
-        const auto value=differentiate(batch);const auto p=beta1_*b1,q=beta2_*b2;
+        const auto value=pool?differentiate_parallel(batch,*pool):differentiate(batch);
+        const auto p=beta1_*b1,q=beta2_*b2;
         for(std::size_t i=0;i<weights_.size();++i){
             const auto g=gradient_[i];
             new_first_[i]=b1*first_[i]+a1*g;new_second_[i]=b2*second_[i]+a2*g*g;
@@ -326,6 +367,9 @@ public:
     }
     double train(const std::vector<Example>& batch,double rate){
         return train_with(batch,rate,adam_,.9,.1,.999,.001);
+    }
+    double train_parallel(const std::vector<Example>& batch,double rate,skell::runtime::WorkerPool& pool){
+        return train_with(batch,rate,adam_,.9,.1,.999,.001,&pool);
     }
 };
 }

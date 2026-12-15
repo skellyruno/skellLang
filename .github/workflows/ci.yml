@@ -73,6 +73,21 @@ jobs:
         run: ctest --test-dir build-frontend -C Release --output-on-failure --no-tests=error
       - name: Report scientific challenge measurements
         run: ctest --test-dir build-frontend -C Release -R 'NativeScientific' -V --no-tests=error
+      - name: Verify prepared tensor execution and qualified synthesis exports
+        if: runner.os == 'Linux'
+        run: |
+          lscpu | grep 'Model name'
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all native/compiler/tensor_schedule_smoke.cpp -o build-frontend/schedule-san
+          build-frontend/schedule-san
+          objdump -d build-frontend/SkellTensorScheduleSmoke > build-frontend/schedule.asm
+          if grep -Ei '\bv(fmadd|fnmadd|fmsub|fnmsub)' build-frontend/schedule.asm; then exit 1; fi
+          build-frontend/SkellSynthesisSmoke --emit-rune > build-frontend/qualified-laws.skell
+          build-frontend/skell compile build-frontend/qualified-laws.skell build-frontend/qualified-laws.wasm
+          node tests/native/check_discovered.mjs build-frontend/qualified-laws.wasm
+          build-frontend/skell compile build-frontend/qualified-laws.skell build-frontend/qualified-laws.ll
+          clang -O3 -ffp-contract=off -c build-frontend/qualified-laws.ll -o build-frontend/laws.o
+          clang++ -std=c++17 -Wall -Wextra -Werror -O3 tests/native/check_discovered.cpp build-frontend/laws.o -o build-frontend/check-laws
+          build-frontend/check-laws
       - name: Evolve and resume public synthetic architecture lineage
         if: runner.os == 'Linux'
         run: |
@@ -112,6 +127,9 @@ jobs:
             build-frontend/long-resumed.txt
             build-frontend/generated-graph.skell
             build-frontend/generated-graph.ll
+            build-frontend/qualified-laws.skell
+            build-frontend/qualified-laws.wasm
+            build-frontend/qualified-laws.ll
           if-no-files-found: error
       - name: Windows standalone compiler artifact
         if: runner.os == 'Windows'

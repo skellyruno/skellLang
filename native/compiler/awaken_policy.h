@@ -11,6 +11,58 @@ namespace skell::awaken {
 constexpr std::size_t policy_features=12;
 using Features=std::array<double,policy_features>;
 struct Observation {Features x;double reward;};
+// The same feature tuple and ordering are used for replay and live proposals.
+// Outcome labels stay outside this type so ranking cannot inspect them.
+struct Proposal {
+    double mean,novelty,risk,prediction;
+};
+struct Strategy {
+    double neural=.25,explore=.25,penalty=0.;
+    double rank(const Proposal& p) const{
+        return p.mean+explore*p.novelty-penalty*p.risk+neural*p.prediction;
+    }
+};
+constexpr std::array<Strategy,12> strategies=[](){
+    std::array<Strategy,12> result{};
+    std::size_t i=0;
+    for(double weight:{.25,0.,.5,1.}){
+        result[i++]={weight,.25,0.};
+        result[i++]={weight,.5,0.};
+        result[i++]={weight,.25,.5};
+    }
+    return result;
+}();
+using ReplayScores=std::array<double,strategies.size()>;
+struct Decision {
+    std::size_t candidate=0;
+    double development_gain=0.,validation_gain=0.;
+    bool accepted=false;
+    Strategy strategy() const{return strategies[accepted?candidate:0];}
+};
+// Select only on earlier generations. A later failure cannot cause a
+// runner-up to be substituted using information from the validation tail.
+inline Decision select_strategy(const std::vector<ReplayScores>& rows){
+    if(rows.size()<2||rows.size()>32)return {};
+    const auto split=rows.size()-(rows.size()>2?2:1);
+    ReplayScores train{};
+    for(std::size_t i=0;i<rows.size();++i)for(std::size_t j=0;j<train.size();++j){
+        const auto reward=rows[i][j];
+        if(!std::isfinite(reward)||std::abs(reward)>2.)return {};
+        if(i<split)train[j]+=reward;
+    }
+    Decision result;
+    result.candidate=static_cast<std::size_t>(std::max_element(train.begin(),train.end())-train.begin());
+    result.development_gain=(train[result.candidate]-train[0])/static_cast<double>(split);
+    bool safe=true;
+    for(auto i=split;i<rows.size();++i){
+        const auto gain=rows[i][result.candidate]-rows[i][0];
+        if(gain<0.)safe=false;
+        result.validation_gain+=gain;
+    }
+    result.validation_gain/=static_cast<double>(rows.size()-split);
+    result.accepted=safe&&result.development_gain>.001&&result.validation_gain>.001;
+    return result;
+}
 class RewardNetwork {
     static constexpr std::size_t hidden=6;
     std::array<Features,hidden> weights_{};
