@@ -17,7 +17,7 @@ inline void sized(Bytes& b,const Bytes& a){uleb(b,a.size());append(b,a);}
 inline void section(Bytes& b,unsigned id,const Bytes& a){byte(b,id);sized(b,a);}
 inline void get(Bytes& b,std::size_t i){byte(b,0x20);uleb(b,i);}
 inline void call(Bytes& b,std::size_t i){byte(b,0x10);uleb(b,i);}
-inline unsigned type(Kind k){return k==Kind::number?0x7c:0x7f;}
+inline unsigned type(Kind k){if(k==Kind::u128)throw std::runtime_error("u128 requires native LLVM; use u64 on WASM");return k==Kind::number?0x7c:k==Kind::u64?0x7e:0x7f;}
 inline void f64(Bytes& b,double x){
     static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559,"binary64 required");
     std::uint64_t bits=0;std::memcpy(&bits,&x,8);byte(b,0x44);
@@ -28,6 +28,8 @@ inline void f64(Bytes& b,double x){
 struct Constant {Kind kind=Kind::invalid;double number=0;bool truth=false;};
 inline Constant constant(const Expression& e,int i){
     const auto& n=e.nodes[static_cast<std::size_t>(i)];
+    if(exact_word(e.types.kinds[i]))return {};
+    for(int j=0;j<n.argc;++j)if(exact_word(e.types.kinds[n.args[j]]))return {};
     if(n.op==ExprOp::literal)return {Kind::number,decimal(token(e,n)),false};
     if(n.op==ExprOp::truth)return {Kind::truth,0,token(e,n)=="true"};
     if(n.op==ExprOp::foreign||n.op==ExprOp::word||n.op==ExprOp::dimension||n.op==ExprOp::name||n.op==ExprOp::call||n.op==ExprOp::lookup||n.op==ExprOp::checked_count||n.op==ExprOp::heap_alloc||n.op==ExprOp::heap_store||n.op==ExprOp::heap_length||n.op==ExprOp::heap_resize||n.op==ExprOp::heap_move||n.op==ExprOp::heap_release||n.op==ExprOp::heap_text_alloc||n.op==ExprOp::heap_text_move||n.op==ExprOp::heap_borrow||n.op==ExprOp::heap_text_borrow||n.op==ExprOp::heap_endborrow||n.op==ExprOp::heap_borrow_mut||n.op==ExprOp::heap_text_borrow_mut||n.op==ExprOp::fold||n.op==ExprOp::heap_scan)return {};
@@ -320,7 +322,27 @@ inline void emit_expr(Bytes& b,const RangeProof& proof,const WasmFrame& frame,co
     }
     case ExprOp::foreign:throw std::runtime_error("foreign recipes require native LLVM linking");
     case ExprOp::word:{
+        const auto key=token(e,n);
         const auto scratch=f.inputs.size()+f.locals.size();
+        if(key=="pack64"){
+            for(int j=0;j<2;++j){
+                arg(j);byte(b,0x21);uleb(b,scratch);wasm_natural(b,scratch);
+                get(b,scratch);append(b,Bytes{0xab,0xad}); // i32.trunc_f64_u, i64.extend_i32_u
+                if(!j)append(b,Bytes{0x42,32,0x86}); // i64.shl
+            }
+            byte(b,0x84);return; // i64.or
+        }
+        if(key=="lo32"||key=="hi32"){
+            arg(0);
+            if(key=="hi32")append(b,Bytes{0x42,32,0x88});
+            append(b,Bytes{0xa7,0xb8});return;
+        }
+        if(e.types.kinds[i]==Kind::u64){
+            arg(0);arg(1);
+            byte(b,key=="and64"?0x83:key=="or64"?0x84:key=="xor64"?0x85:
+                   key=="shl64"?0x86:key=="shr64"?0x88:key=="rotl64"?0x89:0x82);
+            return;
+        }
         for(int j=0;j<2;++j){
             arg(j);byte(b,0x21);uleb(b,scratch);wasm_natural(b,scratch);
             // trunc_u traps above UINT32_MAX, after integrality validation.
@@ -350,6 +372,20 @@ inline void emit_expr(Bytes& b,const RangeProof& proof,const WasmFrame& frame,co
         if(n.op==ExprOp::logical_or)arg(1);else {byte(b,0x41);byte(b,0);}
         byte(b,0x0b);return;
     default:break;
+    }
+    if(n.argc>0&&e.types.kinds[n.args[0]]==Kind::u64){
+        if(n.op==ExprOp::neg){append(b,Bytes{0x42,0});arg(0);byte(b,0x7d);return;}
+        arg(0);arg(1);
+        unsigned op=0;
+        switch(n.op){
+        case ExprOp::add:op=0x7c;break;case ExprOp::sub:op=0x7d;break;
+        case ExprOp::mul:op=0x7e;break;case ExprOp::div:op=0x80;break;
+        case ExprOp::eq:op=0x51;break;case ExprOp::ne:op=0x52;break;
+        case ExprOp::lt:op=0x54;break;case ExprOp::gt:op=0x56;break;
+        case ExprOp::le:op=0x58;break;case ExprOp::ge:op=0x5a;break;
+        default:throw std::logic_error("u64 WASM operation");
+        }
+        byte(b,op);return;
     }
     for(int j=0;j<n.argc;++j)arg(j);
     unsigned op=0;bool checked=false;
@@ -472,6 +508,8 @@ inline void emit_owned_pairs(Bytes& body,const Function& f){
 }
 inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& roots,bool optimize,bool debug=false,bool batch=false,bool owned_vector=false){
     const auto keep=reachable(m,roots,optimize);
+    for(std::size_t i=0;i<keep.size();++i)if(keep[i]&&has_exact_words(m.functions[i],Kind::u128))
+        throw std::runtime_error("u128 requires native LLVM; use u64 on WASM");
     std::vector<WasmFrame> frames(m.functions.size());
     std::size_t arena=0;
     if(uses_heap(m)){
@@ -550,6 +588,7 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
         // Only exported functions can receive unchecked values from the host.
         if(!optimize||std::find(roots.begin(),roots.end(),fi)!=roots.end()){
             for(std::size_t i=0;i<f.inputs.size();++i){
+                if(f.inputs[i].type==Kind::u64)continue; // every i64 bit pattern valid
                 get(body,i);
                 if(f.inputs[i].type==Kind::number){call(body,0);byte(body,0x1a);}
                 else append(body,Bytes{0x41,1,0x4b,0x04,0x40,0,0x0b});

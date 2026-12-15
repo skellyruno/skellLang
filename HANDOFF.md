@@ -1,5 +1,9 @@
 # SkellLang handoff — 2026-12-14 🩻
 
+## Phase VI • exact integers, finite fields and mandatory PQ tests
+
+Base `6b9eff2f3dda7e13af3e30fc3dc5882dd7142819` passed 7/7: https://github.com/skellyruno/skellLang/actions/runs/49439819513 (optional ML-KEM absent in standard CI). New milestone implements first-class u64 on LLVM/WASM, private native u128 with explicit pack/projection and no unstable u128 public ABI, mixed number/u64 static foreign functions, bounded public BigUInt modular arithmetic, exhaustive GF256 qualification and dedicated non-skipping PQ provider matrix. See docs/CHALLENGES.md and SECURITY_CHALLENGES.md. New exact-head CI pending; use `tests/native/check_exact.py`, `check_exact.mjs` and NativeScientificExactMath. No fast math, no constant-time claim, no new cipher or encrypted-file migration. u128 WASM, full arbitrary precision language type, recursion, recoverable errors, general FFI, self-hosting and general GPU computing remain open. Main unchanged.
+
 ## Phase V • seven-minute checkpoint
 
 Implementation `2e1036075a8a650052c8ca7b1feab10995172412` follows

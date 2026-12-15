@@ -57,3 +57,7 @@ accounting. No third-party benchmark source copied.
 
 - Native heap tensor: 1024×1024 mutable binary64 values with rank-aware access, shape-preserving moves/borrows and checked slice scan. Independent recurrence and invalid-axis tests.
 - SkellCipher defensive qualification: complete single-bit mutation/truncation campaign against a synthetic envelope, public AES-GCM known-answer check, oversized-body preflight before key resolution. See SECURITY_CHALLENGES.md.
+
+## Exact integer phase
+
+First-class u64 recipes, locals, comparisons, mutable state and modular arithmetic use LLVM i64 and WASM i64, not binary64. Explicit pack64(hi,lo) checks 32-bit numerical halves; lo32/hi32 return exact number halves. Native private u128 recipes use i128 with wrapping add/sub/mul and bitwise operations; pack128/hi64/lo64 provide exact 64-bit interop, u128 exports and WASM deliberately rejected. Unsigned division and remainder trap on zero; u128 division is not implemented. Scalar foreign functions now support number/u64 mixed ABI, trusted static linking only. No new floating-point optimizations applied to these functions. ExactMath adds bounded public BigUInt modular reduction/multiplication and uint32 exponentiation up to 4608 decimal digits, plus exhaustive GF(256) field tests. No side-channel guarantees or full symbolic algebra.

@@ -1,0 +1,24 @@
+skelly rune 2
+skell recipe product with a as u128, b as u128 yields u128
+skell return a*b
+skell end
+skell recipe multiplyhigh with a as u64, b as u64 yields u64
+skell let zero = pack64(0,0)
+skell return hi64(product(pack128(zero,a),pack128(zero,b)))
+skell end
+skell recipe multiplylow with a as u64, b as u64 yields u64
+skell let zero = pack64(0,0)
+skell return lo64(product(pack128(zero,a),pack128(zero,b)))
+skell end
+skell recipe carryhigh with a as u64, b as u64 yields u64
+skell let zero = pack64(0,0)
+skell return hi64(pack128(zero,a)+pack128(zero,b))
+skell end
+skell recipe widecompare with a as u64, b as u64 yields truth
+skell return pack128(a,b)>pack128(b,a)
+skell end
+reveal multiplyhigh
+reveal multiplylow
+reveal carryhigh
+reveal widecompare
+awaken

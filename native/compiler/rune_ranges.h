@@ -108,7 +108,7 @@ struct RangeProof {
         return safe(f.returns)&&benefit;
     }
     explicit RangeProof(const Function& f,bool enabled=true){
-        if(!enabled||(!structured(f)&&!uses_heap(f)))return;
+        if(!enabled||has_exact_words(f)||(!structured(f)&&!uses_heap(f)))return;
         const auto base=f.inputs.size();
         State state(base+f.locals.size());
         std::vector<State> saved;

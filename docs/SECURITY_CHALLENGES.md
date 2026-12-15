@@ -59,3 +59,7 @@ References:
 
 No post-quantum implementation or independent cryptographic audit is
 claimed by this milestone.
+
+## Exact arithmetic and mandatory PQ provider qualification
+
+ML-KEM-768 remains optional for user installs. Dedicated Windows/Linux CI installs pinned pqcrypto 1.0.0 wheel and requires provider availability, tests sizes, round trips, wrong-key mismatch, repeated implicit rejection and invalid lengths/types. This is provider integration testing, not independent FIPS validation or authenticated protocol qualification. Source/vault format unchanged. New exact unsigned integers and BigUInt modular functions are public-data mathematics, not constant-time cryptographic implementations. GF(256) uses polynomial 0x11b; tests compare all 65536 products to polynomial long reduction. References: https://csrc.nist.gov/pubs/fips/203/final and https://pypi.org/project/pqcrypto/1.0.0/.

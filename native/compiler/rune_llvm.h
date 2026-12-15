@@ -8,7 +8,7 @@
 #include <map>
 
 namespace skell {
-inline std::string llvm_type(Kind k){return k==Kind::number?"double":"i32";}
+inline std::string llvm_type(Kind k){return k==Kind::number?"double":k==Kind::u64?"i64":k==Kind::u128?"i128":"i32";}
 inline std::string llvm_number(double x){
     std::uint64_t bits=0;std::memcpy(&bits,&x,8);
     std::ostringstream out;out.imbue(std::locale::classic());
@@ -298,13 +298,52 @@ struct LLVMFunction {
         }
         if(n.op==ExprOp::foreign){
             std::string args;
-            for(const auto& input:locals){
+            for(std::size_t j=0;j<function.inputs.size();++j){
                 if(!args.empty())args+=", ";
-                args+="double "+input;
+                args+=llvm_type(function.inputs[j].type)+" "+locals[j];
             }
-            return finite(instruction("call double @sk_import_"+function.name+"("+args+")"));
+            const auto result=instruction("call "+llvm_type(function.result)+" @sk_import_"+function.name+"("+args+")");
+            return function.result==Kind::number?finite(result):result;
         }
         if(n.op==ExprOp::word){
+            const auto key=token(e,n);
+            if(key=="pack64"){
+                const auto hi=checked_integer(arg(0),llvm_number(4294967295.),true);
+                const auto lo=checked_integer(arg(1),llvm_number(4294967295.),true);
+                const auto shifted=instruction("shl i64 "+hi+", 32");
+                return instruction("or i64 "+shifted+", "+lo);
+            }
+            if(key=="pack128"){
+                const auto hi=instruction("zext i64 "+arg(0)+" to i128");
+                const auto lo=instruction("zext i64 "+arg(1)+" to i128");
+                const auto shifted=instruction("shl i128 "+hi+", 64");
+                return instruction("or i128 "+shifted+", "+lo);
+            }
+            if(key=="lo32"||key=="hi32"){
+                auto value=arg(0);
+                if(key=="hi32")value=instruction("lshr i64 "+value+", 32");
+                const auto part=instruction("trunc i64 "+value+" to i32");
+                return instruction("uitofp i32 "+part+" to double");
+            }
+            if(key=="lo64"||key=="hi64"){
+                auto value=arg(0);
+                if(key=="hi64")value=instruction("lshr i128 "+value+", 64");
+                return instruction("trunc i128 "+value+" to i64");
+            }
+            if(exact_word(e.types.kinds[i])){
+                const auto a=arg(0),b=arg(1);
+                if(key=="rem64"){
+                    require(instruction("icmp ne i64 "+b+", 0"));
+                    return instruction("urem i64 "+a+", "+b);
+                }
+                if(key=="rotl64")return instruction("call i64 @llvm.fshl.i64(i64 "+a+", i64 "+a+", i64 "+b+")");
+                if(key=="shl64"||key=="shr64"){
+                    const auto shift=instruction("and i64 "+b+", 63");
+                    return instruction(std::string(key=="shl64"?"shl":"lshr")+" i64 "+a+", "+shift);
+                }
+                const std::string op=key=="and64"||key=="and128"?"and":key=="or64"||key=="or128"?"or":"xor";
+                return instruction(op+" "+t+" "+a+", "+b);
+            }
             const auto operand=[&](int j){
                 const auto v=arg(j);
                 const auto integer=checked_integer(v,llvm_number(4294967295.),true);
@@ -352,6 +391,24 @@ struct LLVMFunction {
             return instruction("phi "+t+" [ "+a+", %"+a_block+" ], [ "+b+", %"+b_block+" ]");
         }
         auto a=arg(0);
+        if(n.argc>0&&exact_word(e.types.kinds[n.args[0]])){
+            const auto ty=llvm_type(e.types.kinds[n.args[0]]);
+            if(n.op==ExprOp::neg)return instruction("sub "+ty+" 0, "+a);
+            const auto b=arg(1);
+            switch(n.op){
+            case ExprOp::add:return instruction("add "+ty+" "+a+", "+b);
+            case ExprOp::sub:return instruction("sub "+ty+" "+a+", "+b);
+            case ExprOp::mul:return instruction("mul "+ty+" "+a+", "+b);
+            case ExprOp::div:
+                require(instruction("icmp ne "+ty+" "+b+", 0"));
+                return instruction("udiv "+ty+" "+a+", "+b);
+            default:break;
+            }
+            const std::string cmp=n.op==ExprOp::eq?"eq":n.op==ExprOp::ne?"ne":n.op==ExprOp::lt?"ult":
+                n.op==ExprOp::le?"ule":n.op==ExprOp::gt?"ugt":n.op==ExprOp::ge?"uge":"";
+            if(cmp.empty())throw std::logic_error("exact integer operation");
+            return boolean(instruction("icmp "+cmp+" "+ty+" "+a+", "+b));
+        }
         if(n.op==ExprOp::neg)return instruction("fneg double "+a);
         if(n.op==ExprOp::logical_not)return instruction("xor i32 "+a+", 1");
         auto b=arg(1);
@@ -421,7 +478,7 @@ struct LLVMFunction {
         }
         if(!guarded&&!proven&&(!optimize||exported))for(std::size_t i=0;i<function.inputs.size();++i){
             if(function.inputs[i].type==Kind::number)(void)finite(locals[i]);
-            else line("call void @skell_checked_truth(i32 "+locals[i]+")");
+            else if(function.inputs[i].type==Kind::truth)line("call void @skell_checked_truth(i32 "+locals[i]+")");
         }
         bool second=false;
         for(std::size_t pc=0;pc<function.locals.size();++pc){
@@ -767,6 +824,7 @@ inline std::string emit_llvm(const Module& m,bool optimize=true,unsigned jobs=0,
 declare double @llvm.fabs.f64(double)
 declare double @llvm.sqrt.f64(double)
 declare i32 @llvm.fshl.i32(i32, i32, i32)
+declare i64 @llvm.fshl.i64(i64, i64, i64)
 declare double @llvm.trunc.f64(double)
 declare void @llvm.trap()
 
@@ -831,8 +889,8 @@ entry:
     for(std::size_t i=0;i<m.functions.size();++i){
         const auto& f=m.functions[i];
         if(!keep[i]||f.returns.nodes.back().op!=ExprOp::foreign)continue;
-        result+="declare double @sk_import_"+f.name+"(";
-        for(std::size_t j=0;j<f.inputs.size();++j)result+=j?", double":"double";
+        result+="declare "+llvm_type(f.result)+" @sk_import_"+f.name+"(";
+        for(std::size_t j=0;j<f.inputs.size();++j){if(j)result+=", ";result+=llvm_type(f.inputs[j].type);}
         result+=")\n";
     }
     std::vector<std::string> emitted(m.functions.size()),keys(m.functions.size());

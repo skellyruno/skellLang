@@ -2,7 +2,8 @@
 #include "rune_expression.h"
 
 namespace skell {
-enum class Kind : int { invalid=0, number=1, truth=2 };
+enum class Kind : int { invalid=0, number=1, truth=2, u64=3, u128=4 };
+inline bool exact_word(Kind k) noexcept{return k==Kind::u64||k==Kind::u128;}
 #ifdef SKELL_BOOTSTRAP_SCANNER
 extern "C" double sk_optype(double,double,double,double,double);
 static_assert(static_cast<int>(ExprOp::positive)==19,"bootstrap operator ABI");
@@ -26,6 +27,32 @@ bool type_expression(const ArithmeticParser& p,TypedArena& ir,Resolver resolve) 
         }
         const auto number=Kind::number,truth=Kind::truth;
         Kind k=Kind::invalid;
+        // Exact unsigned types have wrapping arithmetic and unsigned
+        // comparisons. Keep the original bootstrap numeric ABI untouched.
+        if(n.op!=ExprOp::call&&n.op!=ExprOp::name&&
+           (exact_word(args[0])||exact_word(args[1])||exact_word(args[2]))){
+            const auto a=args[0],b=args[1];
+            switch(n.op){
+            case ExprOp::add:case ExprOp::sub:case ExprOp::mul:
+                if(n.argc==2&&exact_word(a)&&a==b)k=a;
+                break;
+            case ExprOp::div:
+                if(n.argc==2&&a==Kind::u64&&b==a)k=a;
+                break;
+            case ExprOp::positive:case ExprOp::neg:
+                if(n.argc==1&&exact_word(a))k=a;
+                break;
+            case ExprOp::eq:case ExprOp::ne:case ExprOp::lt:case ExprOp::le:case ExprOp::gt:case ExprOp::ge:
+                if(n.argc==2&&exact_word(a)&&a==b)k=truth;
+                break;
+            case ExprOp::choose:
+                if(n.argc==3&&a==truth&&exact_word(b)&&b==args[2])k=b;
+                break;
+            default:break;
+            }
+            if(k==Kind::invalid)return false;
+            ir.kinds[i]=k;continue;
+        }
 #ifdef SKELL_BOOTSTRAP_SCANNER
         if(n.op!=ExprOp::name&&n.op!=ExprOp::call){
             const auto kind=sk_optype(static_cast<int>(n.op),n.argc,static_cast<int>(args[0]),

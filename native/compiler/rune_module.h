@@ -17,7 +17,7 @@ inline View trim(View s){
     return s;
 }
 inline bool prefix(View s,View p){return s.size()>=p.size()&&s.substr(0,p.size())==p;}
-inline Kind kind(View s){return s=="number"?Kind::number:s=="truth"?Kind::truth:Kind::invalid;}
+inline Kind kind(View s){return s=="number"?Kind::number:s=="truth"?Kind::truth:s=="u64"?Kind::u64:s=="u128"?Kind::u128:Kind::invalid;}
 inline bool valid_name(View s){
     if(s.empty()||s.size()>32||s.front()<'a'||s.front()>'z'||s.find("__")!=View::npos)return false;
     for(char c:s)if(!alpha(c)&&!digit(c)&&c!='_')return false;
@@ -56,6 +56,37 @@ struct Module {
         return functions.size();
     }
 };
+inline bool has_exact_words(const Function& f,Kind only=Kind::invalid){
+    const auto matches=[&](Kind k){return only==Kind::invalid?exact_word(k):k==only;};
+    const auto expression=[&](const Expression& e){
+        for(std::size_t i=0;i<e.nodes.size();++i)if(matches(e.types.kinds[i]))return true;
+        return false;
+    };
+    if(matches(f.result))return true;
+    for(const auto& input:f.inputs)if(matches(input.type))return true;
+    for(const auto& l:f.locals)if(matches(l.symbol.type)||expression(l.expr))return true;
+    return expression(f.returns);
+}
+inline Kind word_builtin(View key,int argc,const Kind* args){
+    if(argc==1){
+        if((key=="lo32"||key=="hi32")&&args[0]==Kind::u64)return Kind::number;
+        if((key=="lo64"||key=="hi64")&&args[0]==Kind::u128)return Kind::u64;
+    }
+    if(argc!=2)return Kind::invalid;
+    if(args[0]==Kind::number&&args[1]==Kind::number){
+        if(key=="pack64")return Kind::u64;
+        if(key=="add32"||key=="sub32"||key=="mul32"||key=="xor32"||
+           key=="and32"||key=="or32"||key=="rotl32")return Kind::number;
+    }
+    if(args[0]==Kind::u64&&args[1]==Kind::u64){
+        if(key=="pack128")return Kind::u128;
+        if(key=="and64"||key=="or64"||key=="xor64"||key=="rotl64"||
+           key=="shl64"||key=="shr64"||key=="rem64")return Kind::u64;
+    }
+    if(args[0]==Kind::u128&&args[1]==Kind::u128&&
+       (key=="and128"||key=="or128"||key=="xor128"))return Kind::u128;
+    return Kind::invalid;
+}
 inline View token(const Expression& e,const ExprNode& n){return View(e.source).substr(n.token.start,n.token.size);}
 inline std::size_t local_index(const Function& f,View name){
     for(std::size_t i=0;i<f.inputs.size();++i)if(f.inputs[i].name==name)return i;
@@ -354,10 +385,6 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
     const int root=p.expr();
     if(root<0||p.pos!=count||root!=p.used-1)throw std::runtime_error("invalid expression syntax");
     Expression e;e.source=std::string(source);
-    const auto word_op=[](View key){
-        return key=="add32"||key=="sub32"||key=="mul32"||key=="xor32"||
-               key=="and32"||key=="or32"||key=="rotl32";
-    };
     const auto resolve=[&](const ExprNode& n,const Kind* args,bool call){
         const auto name=source.substr(n.token.start,n.token.size);
         if(!call){
@@ -371,10 +398,7 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
             return resolved;
         }
         const auto i=m.find(name);
-        if(i==m.functions.size()){
-            if(word_op(name)&&n.argc==2&&args[0]==Kind::number&&args[1]==Kind::number)return Kind::number;
-            return Kind::invalid;
-        }
+        if(i==m.functions.size())return word_builtin(name,n.argc,args);
         const auto& target=m.functions[i];
         if(target.inputs.size()!=static_cast<std::size_t>(n.argc))return Kind::invalid;
         for(int j=0;j<n.argc;++j)if(target.inputs[static_cast<std::size_t>(j)].type!=args[j])return Kind::invalid;
@@ -382,8 +406,11 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
     };
     if(!type_expression(p,e.types,resolve))throw std::runtime_error("expression type mismatch or unknown symbol");
     e.nodes.assign(p.nodes,p.nodes+p.used);
-    for(auto& node:e.nodes)if(node.op==ExprOp::call&&word_op(token(e,node))&&m.find(token(e,node))==m.functions.size())
-        node.op=ExprOp::word;
+    for(auto& node:e.nodes)if(node.op==ExprOp::call&&m.find(token(e,node))==m.functions.size()){
+        Kind args[8]{};
+        for(int j=0;j<node.argc;++j)args[j]=e.types.kinds[node.args[j]];
+        if(word_builtin(token(e,node),node.argc,args)!=Kind::invalid)node.op=ExprOp::word;
+    }
     std::uint64_t cost=0;
     for(const auto& n:e.nodes){
         // Unary plus is transparent to the reference node count.
@@ -1268,9 +1295,9 @@ inline Module parse_module(View source,Module m={}){
                     }
                 }
                 if(foreign){
-                    if(f.result!=Kind::number||!reading.params.empty())throw std::runtime_error("foreign requires scalar numbers");
-                    for(const auto& input:f.inputs)if(input.type!=Kind::number)throw std::runtime_error("foreign requires numeric parameters");
-                    f.returns=heap_statement(ExprOp::foreign,f.name);
+                    if((f.result!=Kind::number&&f.result!=Kind::u64)||!reading.params.empty())throw std::runtime_error("foreign requires number or u64");
+                    for(const auto& input:f.inputs)if(input.type!=Kind::number&&input.type!=Kind::u64)throw std::runtime_error("foreign requires number or u64 parameters");
+                    f.returns=heap_statement(ExprOp::foreign,f.name);f.returns.types.kinds[0]=f.result;
                     f.cost=1;m.functions.push_back(std::move(f));f=Function{};continue;
                 }
                 if(generic&&!typed)throw std::runtime_error("generic needs a T input");
@@ -1279,6 +1306,8 @@ inline Module parse_module(View source,Module m={}){
                 const auto i=m.find(s.substr(7));
                 if(i<imported||i==m.functions.size()||std::find(m.exports.begin(),m.exports.end(),i)!=m.exports.end())
                     throw std::runtime_error("unknown or duplicate export");
+                if(m.functions[i].result==Kind::u128)throw std::runtime_error("u128 exports require explicit u64 projections");
+                for(const auto& input:m.functions[i].inputs)if(input.type==Kind::u128)throw std::runtime_error("u128 export inputs require explicit u64 packing");
                 m.exports.push_back(i);
             }else if(s=="awaken")ended=true;
             else throw std::runtime_error("expected declaration, reveal or awaken");

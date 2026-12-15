@@ -1,0 +1,7 @@
+skelly rune 2
+skell foreign externalword with a as u64, b as number yields u64
+skell recipe foreignword with a as u64 yields u64
+skell return externalword(a,7)
+skell end
+reveal foreignword
+awaken

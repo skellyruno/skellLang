@@ -20,7 +20,7 @@ std::string read_source(const std::string& path,std::size_t limit){
     return source;
 }
 const char* type_name(skell::Kind k){
-    return k==skell::Kind::number?"number":"truth";
+    return k==skell::Kind::number?"number":k==skell::Kind::u64?"u64":k==skell::Kind::u128?"u128":"truth";
 }
 std::string signature(const skell::Function& f){
     std::string result=f.name;
