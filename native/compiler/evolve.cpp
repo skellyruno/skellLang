@@ -3,6 +3,7 @@
 // selects on validation, and re-trains for a fresh independent qualification.
 // Persist evidence and architecture (not weights) using exclusive output.
 #include "../runtime/transformer.h"
+#include "awaken_training.h"
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -17,11 +18,12 @@ using Order=skell::math::TensorGraph::LinearOrder;
 using skell::runtime::WorkerPool;
 struct Genome {
     std::size_t width=8,heads=2,hidden=16,blocks=1;
-    bool operator==(const Genome& b) const{return std::tie(width,heads,hidden,blocks)==std::tie(b.width,b.heads,b.hidden,b.blocks);}
+    unsigned rule=0,rate=0;
+    bool operator==(const Genome& b) const{return std::tie(width,heads,hidden,blocks,rule,rate)==std::tie(b.width,b.heads,b.hidden,b.blocks,b.rule,b.rate);}
 };
 bool valid(const Genome& g){
     return g.width>=4&&g.width<=32&&g.heads&&g.heads<=8&&g.width%g.heads==0&&
-        g.hidden>=8&&g.hidden<=64&&g.blocks>=1&&g.blocks<=3;
+        g.hidden>=8&&g.hidden<=64&&g.blocks>=1&&g.blocks<=3&&g.rule<4&&g.rate<3;
 }
 struct Score {
     std::size_t correct=0,total=0,parameters=0;
@@ -30,7 +32,8 @@ struct Score {
 struct Record {
     unsigned generation=0;
     Genome parent,champion;
-    Score reference,qualified;
+    Score reference,qualified,reference2,qualified2;
+    unsigned trials=1;
     unsigned explored=0;
     bool promoted=false;
 };
@@ -38,9 +41,9 @@ struct State {std::vector<Record> history;};
 std::size_t count_parameters(const Genome& g){
     return 10+23*g.width+g.blocks*(2*g.width+4*g.width*g.width+2*g.width*g.hidden);
 }
-double adam(double w,double m,double v,double p,double q,double lr){
-    return w-lr*(m/(1.-p))/(std::sqrt(v/(1.-q))+1e-8);
-}
+using skell::awaken::adam;
+using skell::awaken::kernel;
+using skell::awaken::learning_rate;
 struct Random {
     std::uint64_t seed;
     std::size_t below(std::size_t n){seed=seed*6364136223846793005ULL+1442695040888963407ULL;return static_cast<std::size_t>((seed>>32)%n);}
@@ -62,13 +65,13 @@ Split dataset(std::uint64_t seed){
     return result;
 }
 Score evaluate(const Genome& g,const Split& split,std::uint64_t seed,unsigned steps,Order order=Order::dot){
-    Model model(10,3,g.width,g.heads,g.hidden,seed,adam,true,g.blocks,order);
+    Model model(10,3,g.width,g.heads,g.hidden,seed,kernel(g.rule),true,g.blocks,order);
     Random rng{seed^0x91936e2a8f2b1771ULL};
     std::vector<Model::Example> batch;
     for(unsigned step=0;step<steps;++step){
         batch.clear();
         for(unsigned j=0;j<8;++j)batch.push_back(split.train[rng.below(split.train.size())]);
-        model.train(batch,.006);
+        model.train(batch,learning_rate(g.rate));
     }
     Score out;out.parameters=model.parameters().size();out.total=split.validation.size();
     for(const auto& ex:split.validation){
@@ -90,8 +93,11 @@ bool better(const Score& a,const Score& b){
     if(a.parameters!=b.parameters)return a.parameters<b.parameters;
     return a.loss<b.loss;
 }
+bool nonregression(const Score& a,const Score& b){
+    return a.total==b.total&&a.correct>=b.correct&&a.loss<=b.loss+0.01;
+}
 bool promote(const Score& a,const Score& b){
-    if(a.total!=b.total||a.correct<b.correct||a.loss>b.loss+0.01)return false;
+    if(!nonregression(a,b))return false;
     return a.correct>b.correct||a.loss+0.01<b.loss||a.parameters<b.parameters;
 }
 std::vector<Genome> mutations(Genome g,unsigned generation){
@@ -107,7 +113,13 @@ std::vector<Genome> mutations(Genome g,unsigned generation){
     candidate=g;candidate.hidden=std::min<std::size_t>(64,g.hidden+8);add(candidate);
     // Rotate remaining exploration using accumulated generation number.
     if(out.size()>3)std::rotate(out.begin()+1,out.begin()+1+(generation%(out.size()-1)),out.end());
-    if(out.size()>5)out.resize(5);
+    if(out.size()>4)out.resize(4);
+    // Reserve search budget for mathematical mutations, even if architecture grows.
+    candidate=g;candidate.rule=(g.rule+1+generation%3)%4;add(candidate);
+    candidate=g;candidate.rule=(g.rule+1+(generation+1)%3)%4;add(candidate);
+    candidate=g;candidate.rate=(g.rate+1+generation%2)%3;add(candidate);
+    // Joint mutation allows interaction between a new rule and topology.
+    if(out.size()>1){candidate=out[1];candidate.rule=(g.rule+1+generation%3)%4;add(candidate);}
     return out;
 }
 Record evolve(const State& state,WorkerPool& workers){
@@ -127,32 +139,46 @@ Record evolve(const State& state,WorkerPool& workers){
     // contender fails. Re-evaluate the incumbent on the SAME fresh task.
     const auto independent=dataset(800011u+generation*104729u);
     Score reference=evaluate(parent,independent,101+generation,500);
-    Score qualified=reference;bool accepted=false;
+    const auto independent2=dataset(1900013u+generation*15485863u);
+    Score reference2=evaluate(parent,independent2,307+generation,500);
+    Score qualified=reference,qualified2=reference2;bool accepted=false;
     if(best){
         const auto contender=evaluate(candidates[best],independent,101+generation,500);
-        accepted=promote(contender,reference);
-        if(accepted)qualified=contender;
+        const auto contender2=evaluate(candidates[best],independent2,307+generation,500);
+        // Require a material gain on at least one trial, without regression on either.
+        accepted=nonregression(contender,reference)&&nonregression(contender2,reference2)&&
+            (promote(contender,reference)||promote(contender2,reference2));
+        if(accepted){qualified=contender;qualified2=contender2;}
+        std::printf("Contender rule %u rate %u: trial one %zu/%zu %.9g, trial two %zu/%zu %.9g\n",
+            candidates[best].rule,candidates[best].rate,contender.correct,contender.total,contender.loss,
+            contender2.correct,contender2.total,contender2.loss);
     }
-    std::printf("Evolution generation %u: %zu candidates, parent %zu params, selected %zu params, qualification parent %zu/%zu %.9g nats, champion %zu/%zu %.9g nats, promoted %s\n",
-        generation,candidates.size(),scores[0].parameters,scores[best].parameters,
-        reference.correct,reference.total,reference.loss,qualified.correct,qualified.total,qualified.loss,accepted?"yes":"no");
-    return {generation,parent,accepted?candidates[best]:parent,reference,qualified,static_cast<unsigned>(candidates.size()),accepted};
+    std::printf("Evolution generation %u: %zu candidates, parent rule %u rate %u, champion rule %u rate %u, trial one %zu/%zu %.9g -> %zu/%zu %.9g, trial two %zu/%zu %.9g -> %zu/%zu %.9g, promoted %s\n",
+        generation,candidates.size(),parent.rule,parent.rate,accepted?candidates[best].rule:parent.rule,
+        accepted?candidates[best].rate:parent.rate,reference.correct,reference.total,reference.loss,
+        qualified.correct,qualified.total,qualified.loss,reference2.correct,reference2.total,reference2.loss,
+        qualified2.correct,qualified2.total,qualified2.loss,accepted?"yes":"no");
+    return {generation,parent,accepted?candidates[best]:parent,reference,qualified,reference2,qualified2,2,
+        static_cast<unsigned>(candidates.size()),accepted};
 }
-void write_genome(std::ostream& out,const Genome& g){out<<g.width<<' '<<g.heads<<' '<<g.hidden<<' '<<g.blocks<<' ';}
+void write_genome(std::ostream& out,const Genome& g){out<<g.width<<' '<<g.heads<<' '<<g.hidden<<' '<<g.blocks<<' '<<g.rule<<' '<<g.rate<<' ';}
 void write_score(std::ostream& out,const Score& s){out<<s.correct<<' '<<s.total<<' '<<s.parameters<<' '<<s.loss<<' ';}
 void write(std::ostream& out,const State& state){
-    out.imbue(std::locale::classic());out<<std::setprecision(17)<<"awaken-evolution-v1 "<<state.history.size()<<'\n';
+    out.imbue(std::locale::classic());out<<std::setprecision(17)<<"awaken-evolution-v2 "<<state.history.size()<<'\n';
     for(const auto& r:state.history){
         out<<r.generation<<' ';write_genome(out,r.parent);write_genome(out,r.champion);
-        write_score(out,r.reference);write_score(out,r.qualified);out<<r.explored<<' '<<r.promoted<<'\n';
+        write_score(out,r.reference);write_score(out,r.qualified);out<<r.trials<<' ';
+        if(r.trials==2){write_score(out,r.reference2);write_score(out,r.qualified2);}
+        out<<r.explored<<' '<<r.promoted<<'\n';
     }
     if(!out)throw std::runtime_error("evolution state write");
 }
 State read(std::istream& in){
     in.imbue(std::locale::classic());std::string version;std::size_t count=0;
-    if(!(in>>version>>count)||version!="awaken-evolution-v1"||count>32)throw std::invalid_argument("evolution state version");
+    if(!(in>>version>>count)||(version!="awaken-evolution-v1"&&version!="awaken-evolution-v2")||count>32)throw std::invalid_argument("evolution state version");
+    const bool legacy=version=="awaken-evolution-v1";
     State state;Genome expected;
-    const auto genome=[&](){Genome g;if(!(in>>g.width>>g.heads>>g.hidden>>g.blocks)||!valid(g))throw std::invalid_argument("evolution genome");return g;};
+    const auto genome=[&](){Genome g;if(!(in>>g.width>>g.heads>>g.hidden>>g.blocks)||(!legacy&&!(in>>g.rule>>g.rate))||!valid(g))throw std::invalid_argument("evolution genome");return g;};
     const auto score=[&](const Genome& g){
         Score s;if(!(in>>s.correct>>s.total>>s.parameters>>s.loss)||s.total!=32||s.correct>s.total||
             s.parameters!=count_parameters(g)||!std::isfinite(s.loss)||s.loss<0.||s.loss>1000.)throw std::invalid_argument("evolution score");
@@ -161,12 +187,19 @@ State read(std::istream& in){
     for(std::size_t i=0;i<count;++i){
         Record r;unsigned accepted=0;if(!(in>>r.generation)||r.generation!=i+1)throw std::invalid_argument("evolution generation");
         r.parent=genome();r.champion=genome();r.reference=score(r.parent);r.qualified=score(r.champion);
-        if(!(in>>r.explored>>accepted)||r.explored<2||r.explored>5||accepted>1||!(r.parent==expected))
+        if(!legacy){if(!(in>>r.trials)||r.trials<1||r.trials>2)throw std::invalid_argument("evolution trials");
+            if(r.trials==2){r.reference2=score(r.parent);r.qualified2=score(r.champion);}
+        }
+        if(!(in>>r.explored>>accepted)||r.explored<2||r.explored>(r.trials==1?5u:8u)||accepted>1||!(r.parent==expected)||
+           (r.trials==1&&(r.parent.rule||r.parent.rate||r.champion.rule||r.champion.rate)))
             throw std::invalid_argument("evolution lineage");
         r.promoted=accepted!=0;
         if(r.promoted){
-            if(r.champion==r.parent||!promote(r.qualified,r.reference))throw std::invalid_argument("evolution promotion");
-        }else if(!(r.champion==r.parent)||r.qualified.correct!=r.reference.correct||r.qualified.loss!=r.reference.loss)
+            if(r.champion==r.parent||!nonregression(r.qualified,r.reference)||
+               (r.trials==2&&!nonregression(r.qualified2,r.reference2))||
+               !(promote(r.qualified,r.reference)||(r.trials==2&&promote(r.qualified2,r.reference2))))throw std::invalid_argument("evolution promotion");
+        }else if(!(r.champion==r.parent)||r.qualified.correct!=r.reference.correct||r.qualified.loss!=r.reference.loss||
+                 (r.trials==2&&(r.qualified2.correct!=r.reference2.correct||r.qualified2.loss!=r.reference2.loss)))
             throw std::invalid_argument("evolution rejection");
         expected=r.champion;state.history.push_back(r);
     }
@@ -220,11 +253,11 @@ int main(int argc,char** argv){
         State state;
         if(argc==3){
             std::ifstream f(argv[1],std::ios::binary);if(!f)throw std::runtime_error("evolution input missing");
-            std::string bytes(16385,'\0');f.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
-            if(f.bad()||f.gcount()>16384)throw std::length_error("evolution file budget");
+            std::string bytes(32769,'\0');f.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+            if(f.bad()||f.gcount()>32768)throw std::length_error("evolution file budget");
             bytes.resize(static_cast<std::size_t>(f.gcount()));std::istringstream input(bytes);state=read(input);
         }
-        if(schedule_test())return 3;
+        if(schedule_test()||!skell::awaken::qualify_kernels())return 3;
         WorkerPool pool(4);
         state.history.push_back(evolve(state,pool));
         std::ostringstream out;write(out,state);
@@ -238,7 +271,12 @@ int main(int argc,char** argv){
         bool rejected=false;try{std::istringstream bad("awaken-evolution-v1 33");(void)read(bad);}
         catch(const std::invalid_argument&){rejected=true;}
         if(!rejected)return 6;
-        std::puts("PASS: stacked graph gradients, bitwise alternate schedule, bounded architecture evolution, independent promotion and persistent lineage");
+        // Historical v1 records retain Adam/default-rate identity on migration.
+        std::istringstream old("awaken-evolution-v1 1\n1 8 2 16 1 8 2 16 1 20 32 722 0.5 20 32 722 0.5 5 0\n");
+        const auto migrated=read(old);std::ostringstream migrated_bytes;write(migrated_bytes,migrated);
+        std::istringstream migrated_input(migrated_bytes.str());
+        if(read(migrated_input).history.front().champion.rule!=0)return 8;
+        std::puts("PASS: stacked graph gradients, bitwise alternate schedule, bounded architecture and update-rule evolution, two-trial independent promotion and persistent lineage");
         return 0;
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 7;}
 }

@@ -77,8 +77,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           build-frontend/SkellEvolve build-frontend/evolution-generation1.txt
-          build-frontend/SkellEvolve build-frontend/evolution-generation1.txt build-frontend/evolution-generation2.txt
-          python -c "from pathlib import Path; a=Path('build-frontend/evolution-generation1.txt').read_text().splitlines(); b=Path('build-frontend/evolution-generation2.txt').read_text().splitlines(); assert a[0]=='awaken-evolution-v1 1' and b[0]=='awaken-evolution-v1 2' and a[1:]==b[1:2]"
+          build-frontend/skell compile examples/collections/training_rules.skell training-rules.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off -pthread -DSKELL_COMPILED_RULES native/compiler/evolve.cpp training-rules.ll -o build-frontend/compiled-evolve
+          build-frontend/compiled-evolve build-frontend/evolution-generation1.txt build-frontend/evolution-generation2.txt
+          python -c "from pathlib import Path; a=Path('build-frontend/evolution-generation1.txt').read_text().splitlines(); b=Path('build-frontend/evolution-generation2.txt').read_text().splitlines(); assert a[0]=='awaken-evolution-v2 1' and b[0]=='awaken-evolution-v2 2' and a[1:]==b[1:2]"
       - name: Preserve public evolutionary lineage
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4

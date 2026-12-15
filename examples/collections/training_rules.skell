@@ -1,0 +1,19 @@
+skelly rune 2
+# Bounded Awaken training-rule candidates; supplied moments are bias-corrected.
+skell recipe adamweight with weight as number, m as number, v as number, p as number, q as number, rate as number yields number
+skell return weight-rate*(m/(1-p))/(root(v/(1-q))+0.00000001)
+skell end
+skell recipe momentumweight with weight as number, m as number, v as number, p as number, q as number, rate as number yields number
+skell return weight-rate*(m/(1-p))
+skell end
+skell recipe dampedweight with weight as number, m as number, v as number, p as number, q as number, rate as number yields number
+skell return weight-rate*(m/(1-p))/(root(v/(1-q))+0.1)
+skell end
+skell recipe blendweight with weight as number, m as number, v as number, p as number, q as number, rate as number yields number
+skell return weight-rate*(m/(1-p))/((root(v/(1-q))+1)*0.5)
+skell end
+reveal adamweight
+reveal momentumweight
+reveal dampedweight
+reveal blendweight
+awaken

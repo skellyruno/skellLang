@@ -90,3 +90,26 @@ can overlap prior generations, so this is not a generalization claim
 beyond this task family. Training time and structural size do not
 establish accelerator latency. CI runs two successive generations,
 preserves the first record, and publishes public synthetic evidence.
+
+## Phase XIII: mathematical training-rule evolution
+
+The genome includes the optimizer equation and a discrete learning rate in
+addition to architecture. Four equations share the existing Adam moment
+accumulator: original Adam, bias-corrected momentum, damped Adam and a
+blended variance denominator. This is bounded mathematical search, not
+unrestricted algorithm synthesis or evolution of moment recurrences. Each
+generation reserves candidates for rule/rate mutations and a joint topology
+mutation. The baseline equation and rate are unchanged. Two fresh splits
+and initializations must independently avoid regression; at least one must
+show a material gain. Qualification is synthetic and splits may overlap
+across trials/generations. Equal steps do not imply equal compute cost.
+V2 lineage records the rule, rate and both accepted/incumbent scores; V1
+architecture-only history migrates as original Adam/default rate with one
+trial. Weights are not persisted here. No production rule is automatically
+installed. Linux CI compiles the candidate recipes through Awaken and
+resumes a native-reference lineage using the compiled update callbacks;
+strict grid checks compare them to a long-double oracle and C++ equations.
+The floating-point Awaken path does not imply symbolic equivalence proofs
+for arbitrary real-valued optimizer equations. Independent workloads,
+learned rule construction, full optimizer state evolution, hardware
+qualification and compiler self-hosting remain open.
