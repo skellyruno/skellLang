@@ -7,15 +7,16 @@ No numerical fitting. Existing proof methods remain available.
 try:
     from .linear_orbit import parsed
     from .finite_difference import MASK
-    from .orbit_certificate import verify_periodic
+    from .orbit_certificate import verify_periodic,verify_weighted_periodic
 except ImportError:
     from linear_orbit import parsed
     from finite_difference import MASK
-    from orbit_certificate import verify_periodic
+    from orbit_certificate import verify_periodic,verify_weighted_periodic
 
 
 class PeriodicOrbit:
-    def __init__(self, expressions, meter=None):
+    def __init__(self, expressions, meter=None, weighted=False):
+        self.weighted=weighted
         self.p=parsed(expressions)
         self.expressions=tuple(expressions)
         self.plans=[]
@@ -23,17 +24,17 @@ class PeriodicOrbit:
         for i,basis in enumerate(self.p.basis):
             key=next(iter(basis));a=self.p.maps[i].get(key,0)
             h=self.p.add(self.p.maps[i],{key:a},-1)
-            if any(v*(a-1)&MASK for v in h.values()):raise ValueError('residual not fixed by scalar')
+            if not weighted and any(v*(a-1)&MASK for v in h.values()):raise ValueError('residual not fixed by scalar')
             seq=[h]
             for k in range(1,9):
                 self.substitutions+=1
                 if meter is not None:meter[0]+=1
                 nxt=self.p.substitute(seq[-1])
-                if k in (1,2,4,8) and nxt==h:break
+                if k in (1,2,4,8) and nxt==h and (not weighted or all(not (v*(pow(a,k,1<<32)-1)&MASK) for v in h.values())):break
                 seq.append(nxt)
             else:raise ValueError('no bounded residual period')
             self.plans.append((a,seq))
-        if not verify_periodic(self.expressions,self.certificate()):raise AssertionError('independent periodic proof rejected')
+        if not (verify_weighted_periodic if weighted else verify_periodic)(self.expressions,self.certificate()):raise AssertionError('independent periodic proof rejected')
 
     def certificate(self):return [[a,len(seq)] for a,seq in self.plans]
 
@@ -97,6 +98,34 @@ skell end''')
             params='count as number, '+', '.join(v+' as number' for v in self.p.names)
             lines=[f'skell recipe {name} with {params} yields number','skell let n = pack64(0,count)']+[f'skell let v{v} = pack64(0,{v})' for v in self.p.names]
             lines.append(f'skell var out = ({power(a)})*v{self.p.names[i]}')
+            if self.weighted and any(v*(a-1)&MASK for v in seq[0].values()):
+                # n=q*p+r. Block B=sum a^(p-1-j)h_j, and
+                # prefix C_r=sum a^(r-1-j)h_j. Each full block
+                # contributes a^r B because a^p h_j=h_j.
+                def weighted_sum(count):
+                    total={}
+                    for j,h in enumerate(seq[:count]):
+                        factor=pow(a,count-1-j,1<<32)
+                        total=self.p.add(total,{k:v*factor&MASK for k,v in h.items()})
+                    return total
+                block=weighted_sum(p)
+                if block:
+                    g=f'block{i}'
+                    funcs.append(f'skell recipe {g} with {args} yields u64\nskell return {poly(block)}\nskell end')
+                    lines.append(f'skell let full = (n/{lit(p)})*{g}({call})')
+                if p>1:lines.append(f'skell let rem = and64(n,{lit(p-1)})')
+                for r in range(p):
+                    prefix=weighted_sum(r)
+                    terms=[]
+                    if block:terms.append(f'{lit(pow(a,r,1<<32))}*full')
+                    if prefix:
+                        g=f'weighted{i}_{r}'
+                        funcs.append(f'skell recipe {g} with {args} yields u64\nskell return {poly(prefix)}\nskell end')
+                        terms.append(f'{g}({call})')
+                    if terms:
+                        lines += [f'skell if rem == {lit(r)}',f'    skell set out = out+('+ '+'.join(terms)+')','skell endif']
+                funcs.append('\n'.join(lines+['skell return lo32(out)','skell end']))
+                continue
             total={}
             for h in seq:total=self.p.add(total,h)
             if total:

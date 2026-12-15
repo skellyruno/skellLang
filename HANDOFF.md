@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXXV — weighted periodic discovery
+
+New exact rule admits periodic residual h where a^p h=h but a*h!=h. Seven maps rejected by old periodic method, two emitters each 38,080 exact comparisons and 210 invalid-input traps. Previous table regression 46,240 comparisons and five-method policy unchanged. Explicit weighted CLI and safe final fallback; v1/v2/v3 ledger formats retained. Repeated 1024-step benchmark prior generated right 41.609922 ns, weighted table 6.863327 ns, Skell loop 126.943093 ns, matched C++ 6.205739 ns; initial right 50.656615 vs6.873541 ns. Shared CPU timings variable. No production/default changes. See docs/PHASE_XXXV_QUALIFICATION.md. New CI pending.
+
+
 ## Phase XXXIV — certified periodic residual specialization
 
 Base aa8ae37 passed all 9 CI jobs (49672432140). New periodic residual proof and two exact native/Wasm emitters: 46,240 output checks plus 240 traps per variant, 10 map instances and corrupted certificates rejected. Prior linear and adic regressions 174,080 words pass again. Independent same-contract benchmark at 1024 steps: Skell loop 923.475 ns, prior right 31.630 ns, scalar periodic 12.699 ns, precomputed 6.484 ns, matched C++ precomputed 5.705 ns. 142.42x vs loop and 4.88x vs previous generator; not universal. Five-method learned split failed strict validation threshold (95 vs100), fixed selected; held-out 128 vs best fixed124, append209, 15/17 supported. Legacy policies unchanged. CLI explicit periodic/table and v3 profiles. Full new CI pending; no production changes. See docs/PHASE_XXXIV_QUALIFICATION.md.

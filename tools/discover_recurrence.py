@@ -36,7 +36,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description='Discover and certify exact modular recurrence algorithms')
     parser.add_argument('--compiler',required=True,type=Path)
     parser.add_argument('--output',required=True,type=Path)
-    parser.add_argument('--method',choices=('auto',)+GENESIS_METHODS,default='auto')
+    parser.add_argument('--method',choices=('auto',)+GENESIS_METHODS+('weighted',),default='auto')
     parser.add_argument('--right',action='store_true',help='right-to-left powering for linear recurrence backend')
     parser.add_argument('--table',action='store_true',help='precomputed factors for periodic backend')
     parser.add_argument('--evidence',type=Path,help='optional local training/validation search ledger')
@@ -48,7 +48,7 @@ def main(argv=None):
         compiler=str(args.compiler.resolve(strict=True))
         policy=load_policy(args.evidence) if args.evidence else None
         order=(args.method,) if args.method!='auto' else policy.route(features(args.expressions)) if policy else GENESIS_METHODS
-        if args.method=='auto':order=tuple(order)+tuple(m for m in GENESIS_METHODS if m not in order)
+        if args.method=='auto':order=tuple(order)+tuple(m for m in GENESIS_METHODS+('weighted',) if m not in order)
         ledger=[]
         for method in order:
             result=attempt(args.expressions,method,args.right,args.table)

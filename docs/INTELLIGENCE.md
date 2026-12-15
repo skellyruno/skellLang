@@ -617,3 +617,9 @@ legacy profile compatibility and explicit opt-in generation preserved.
 ## Phase XXXIV — periodic residual specialization
 
 [Qualification and reproduction](PHASE_XXXIV_QUALIFICATION.md): certified scalar exponential and periodic residual decomposition, compile-time factors, same-algorithm C++ baseline, rejected learned policy promotion and unchanged legacy regressions.
+
+## Phase XXXV — weighted periodic residual discovery
+
+See [qualification](PHASE_XXXV_QUALIFICATION.md). Extend certified periodic
+residuals with scalar action that closes over a full period; preserve all
+legacy profiles and strict language semantics. Native and Wasm replay.
