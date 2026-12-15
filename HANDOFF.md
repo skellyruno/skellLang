@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXXIII — nonunit congruence discovery
+
+Base 7e9d88a passed 9/9 CI (49644635293). New bounded minimum-valuation modular elimination recovers monic relations even when unit pivots fail. 8192 small-ring exhaustive comparisons, 2000 full-width systems, six previously rejected maps, 32640 exact native/Wasm words per backend and 180 traps per backend. Old 54400-check backends rerun. Four-method frozen policy validation 62 vs75, held-out 100 vs106 best fixed and184 append-fallback, 14/16 accepted. v1 compatible, v2 explicit. New nonlinear 1024-step benchmark 22.14–22.49x vs Skell loop; specialized C++ faster. No production change. See docs/PHASE_XXXIII_QUALIFICATION.md. Full CI pending.
+
+
 ## Phase XXXII — recursive discovery intelligence
 
 Base 9daf699 passed 9/9 CI (49640627109). Exact monic observable recurrence synthesis (unit pivots plus division-free invariant closure), independent polynomial certificate replay, two native/Wasm binary powering emitters. 12 maps, 54,400 checks each; previous 66,048-check backends rerun. Strong C++ significant-bit fast doubling baseline: 4096-step Skell right 19.53 ns vs optimized Skell loop 1135.66 ns, C++ doubling 24.95 ns; max-count left faster than right, no global default. Learned proof-method ordering on 18/9/12 maps: validation 44 vs58, held-out 86 vs110 substitutions, 10/12 admitted with same coverage; not wall-clock improvement. Checked CLI and local profile ledger, no automatic production use. See docs/PHASE_XXXII_QUALIFICATION.md. Full CI pending.

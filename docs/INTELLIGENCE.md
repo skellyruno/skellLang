@@ -606,3 +606,10 @@ See [Phase XXXI qualification](PHASE_XXXI_QUALIFICATION.md) for finite-differenc
 ## Phase XXXII — recursive discovery intelligence
 
 See [Phase XXXII qualification](PHASE_XXXII_QUALIFICATION.md) for exact modular observable recurrences, independently replayed certificates, two generated execution architectures, learned proof scheduling and strong baseline comparisons. No production compiler rewrite.
+
+## Phase XXXIII — nonunit congruence discovery
+
+See [Phase XXXIII qualification](PHASE_XXXIII_QUALIFICATION.md). Extend exact
+monic relation search with minimum-valuation modular elimination and a
+four-method learned portfolio. Independent proof, compiler validation,
+legacy profile compatibility and explicit opt-in generation preserved.

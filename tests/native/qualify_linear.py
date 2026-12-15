@@ -70,5 +70,5 @@ def main(compiler,right=False):
             try:LinearOrbit(expr)
             except ValueError:pass
             else:raise AssertionError('unsupported relation')
-    print('PASS',direct,'sequential',large,'full-range',compose,'composition',wasm,'Wasm output words, 12 independent certificates and mutations')
+    print('PASS',direct,'sequential',large,'full-range',compose,'composition',wasm,'Wasm output words,',len(CASES),'independent certificates and mutations')
 if __name__=='__main__':main(str(Path(sys.argv[1]).resolve()),'--right' in sys.argv[2:])

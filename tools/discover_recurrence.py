@@ -4,9 +4,9 @@ from pathlib import Path
 if __package__ in (None,''):
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 try:
-    from benchmarks.recursive_discovery import METHODS,DiscoveryPolicy,attempt,features
+    from benchmarks.recursive_discovery import METHODS,ALL_METHODS,DiscoveryPolicy,attempt,features
 except ModuleNotFoundError:
-    from recursive_discovery import METHODS,DiscoveryPolicy,attempt,features
+    from recursive_discovery import METHODS,ALL_METHODS,DiscoveryPolicy,attempt,features
 
 def load_policy(path):
     # Historical counts are untrusted scheduling hints. Bounded data only;
@@ -14,7 +14,8 @@ def load_policy(path):
     with path.open('rb') as f:data=f.read(1048577)
     if len(data)>1048576:raise ValueError('evidence size')
     p=json.loads(data)
-    if not isinstance(p,dict) or p.get('format')!='skell-discovery-v1':raise ValueError('evidence format')
+    if not isinstance(p,dict) or p.get('format') not in ('skell-discovery-v1','skell-discovery-v2'):raise ValueError('evidence format')
+    methods=ALL_METHODS if p['format']=='skell-discovery-v2' else METHODS
     sets=[];seen=set()
     for key in ('training','validation'):
         records=p[key]
@@ -24,18 +25,18 @@ def load_policy(path):
             if not isinstance(expr,list) or not 1<=len(expr)<=3 or any(not isinstance(x,str) or len(x)>512 for x in expr):raise ValueError('evidence expression')
             if tuple(expr) in seen:raise ValueError('evidence overlap')
             seen.add(tuple(expr))
-            if row['features']!=list(features(expr)) or set(row['attempts'])!=set(METHODS):raise ValueError('evidence features')
+            if row['features']!=list(features(expr)) or set(row['attempts'])!=set(methods):raise ValueError('evidence features')
             for ok,cost in row['attempts'].values():
                 if type(ok) is not bool or type(cost) is not int or not 0<=cost<=128:raise ValueError('evidence counts')
             rows.append(row)
         sets.append(rows)
-    return DiscoveryPolicy(*sets)
+    return DiscoveryPolicy(*sets,methods=methods)
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description='Discover and certify exact modular recurrence algorithms')
     parser.add_argument('--compiler',required=True,type=Path)
     parser.add_argument('--output',required=True,type=Path)
-    parser.add_argument('--method',choices=('auto',)+METHODS,default='auto')
+    parser.add_argument('--method',choices=('auto',)+ALL_METHODS,default='auto')
     parser.add_argument('--right',action='store_true',help='right-to-left powering for linear recurrence backend')
     parser.add_argument('--evidence',type=Path,help='optional local training/validation search ledger')
     parser.add_argument('expressions',nargs='+')
@@ -45,7 +46,8 @@ def main(argv=None):
         if args.evidence and args.method!='auto':raise ValueError('evidence requires auto method')
         compiler=str(args.compiler.resolve(strict=True))
         policy=load_policy(args.evidence) if args.evidence else None
-        order=(args.method,) if args.method!='auto' else policy.route(features(args.expressions)) if policy else METHODS
+        order=(args.method,) if args.method!='auto' else policy.route(features(args.expressions)) if policy else ALL_METHODS
+        if args.method=='auto' and 'adic' not in order:order=tuple(order)+('adic',)
         ledger=[]
         for method in order:
             result=attempt(args.expressions,method,args.right)
