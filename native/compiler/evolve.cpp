@@ -15,6 +15,7 @@ extern "C" double sk_discoverweight(double,double,double,double,double,double);
 #include <fstream>
 #include <iomanip>
 #include <locale>
+#include <limits>
 #include <sstream>
 #include <tuple>
 namespace {
@@ -29,7 +30,7 @@ struct Genome {
 };
 bool valid(const Genome& g){
     return g.width>=4&&g.width<=32&&g.heads&&g.heads<=8&&g.width%g.heads==0&&
-        g.hidden>=8&&g.hidden<=64&&g.blocks>=1&&g.blocks<=3&&g.rule<4&&g.rate<3&&g.decay<4&&
+        g.hidden>=8&&g.hidden<=64&&g.blocks>=1&&g.blocks<=3&&g.rule<4&&g.rate<3&&g.decay<8&&
         (g.expression=="-"||(g.rule==0&&g.expression.size()<=skell::awaken::Expression::limit));
 }
 struct Score {
@@ -77,22 +78,41 @@ Split dataset(std::uint64_t seed,unsigned task=0){
     }
     return result;
 }
+// A synthesized positive expression controls a globally shared, bounded
+// time-varying EMA. Product bias corrections in TinyTransformer remain valid.
+// Fixed historical recurrences retain their exact coefficients.
+using Expression=skell::awaken::Expression;
+std::array<double,4> decay_at(const Genome& g,const std::optional<Expression>& expr,std::uint64_t step){
+    constexpr std::array<std::array<double,4>,4> fixed{{{{.9,.1,.999,.001}},{{.8,.2,.99,.01}},{{.95,.05,.99,.01}},{{.9,.1,.95,.05}}}};
+    if(g.decay<4)return fixed.at(g.decay);
+    const double time=static_cast<double>(step)/(50.+static_cast<double>(step));
+    const double signal=expr?expr->value(time):time+.1;
+    const double gate=signal/(1.+signal);
+    const double a1=(g.decay&1u)?.025+.125*gate:.05+.2*gate;
+    const double a2=(g.decay&2u)?.001+.019*gate:.005+.045*gate;
+    return {1.-a1,a1,1.-a2,a2};
+}
+std::optional<Expression> optimizer_expression(const Genome& g){
+    if(g.expression=="-")return std::nullopt;
+    return std::optional<Expression>{std::in_place,g.expression};
+}
+void train_step(Model& model,const Genome& g,const std::optional<Expression>& expr,const std::vector<Model::Example>& batch){
+    if(!expr&&g.decay==0){model.train(batch,learning_rate(g.rate));return;}
+    const auto decay=decay_at(g,expr,model.steps());
+    const auto update=[&](double weight,double m,double v,double p,double q,double rate){
+        return expr?expr->update(weight,m,v,p,q,rate):kernel(g.rule)(weight,m,v,p,q,rate);
+    };
+    model.train_with(batch,learning_rate(g.rate),update,decay[0],decay[1],decay[2],decay[3]);
+}
 Score evaluate(const Genome& g,const Split& split,std::uint64_t seed,unsigned steps,Order order=Order::dot){
     Model model(10,3,g.width,g.heads,g.hidden,seed,kernel(g.rule),true,g.blocks,order);
-    const std::optional<skell::awaken::Expression> expression=g.expression=="-"?std::nullopt:
-        std::optional<skell::awaken::Expression>{std::in_place,g.expression};
-    constexpr std::array<std::array<double,4>,4> decays{{{{.9,.1,.999,.001}},{{.8,.2,.99,.01}},{{.95,.05,.99,.01}},{{.9,.1,.95,.05}}}};
-    const auto& decay=decays.at(g.decay);
-    const auto update=[&](double weight,double m,double v,double p,double q,double rate){
-        return expression?expression->update(weight,m,v,p,q,rate):kernel(g.rule)(weight,m,v,p,q,rate);
-    };
+    const auto expression=optimizer_expression(g);
     Random rng{seed^0x91936e2a8f2b1771ULL};
     std::vector<Model::Example> batch;
     for(unsigned step=0;step<steps;++step){
         batch.clear();
         for(unsigned j=0;j<8;++j)batch.push_back(split.train[rng.below(split.train.size())]);
-        if(!expression&&g.decay==0)model.train(batch,learning_rate(g.rate));
-        else model.train_with(batch,learning_rate(g.rate),update,decay[0],decay[1],decay[2],decay[3]);
+        train_step(model,g,expression,batch);
     }
     Score out;out.parameters=model.parameters().size();out.total=split.validation.size();
     for(const auto& ex:split.validation){
@@ -121,7 +141,35 @@ bool promote(const Score& a,const Score& b){
     if(!nonregression(a,b))return false;
     return a.correct>b.correct||a.loss+0.01<b.loss||a.parameters<b.parameters;
 }
-std::vector<Genome> mutations(Genome g,unsigned generation){
+// History informs proposal order only; never substitutes for fresh evaluation.
+struct Experience {unsigned trials=0,failures=0;double reward=0.;};
+Experience experience(const State& state,const Genome& candidate){
+    Experience result;
+    for(const auto& record:state.history){
+        if(record.evidence.empty()||record.evidence.front().failed)continue;
+        const auto& baseline=record.evidence.front().score;
+        for(const auto& item:record.evidence){
+            if(item.genome.expression!=candidate.expression||item.genome.rule!=candidate.rule||
+               item.genome.decay!=candidate.decay||item.genome.rate!=candidate.rate||item.genome==record.parent)continue;
+            ++result.trials;
+            if(item.failed){++result.failures;result.reward-=2.;continue;}
+            const double accuracy=(static_cast<double>(item.score.correct)-static_cast<double>(baseline.correct))/32.;
+            const double loss=std::max(-1.,std::min(1.,(baseline.loss-item.score.loss)/(1.+baseline.loss)));
+            result.reward+=accuracy+loss;
+            if(record.selected&&item.genome==record.evidence[record.selected].genome&&!record.promoted){
+                ++result.failures;result.reward-=.5;
+            }
+        }
+    }
+    return result;
+}
+double proposal_score(const State& state,const Genome& candidate){
+    const auto x=experience(state,candidate);
+    // Optimistic prior for unexplored candidates; repeat poor candidates
+    // less often, without permanently excluding them on one task.
+    return (x.reward+.25)/static_cast<double>(1+x.trials)+.25/std::sqrt(1.+x.trials);
+}
+std::vector<Genome> mutations(Genome g,unsigned generation,const State& state){
     std::vector<Genome> out{g};
     const auto add=[&](Genome candidate){
         if(valid(candidate)&&std::find(out.begin(),out.end(),candidate)==out.end())out.push_back(candidate);
@@ -139,15 +187,24 @@ std::vector<Genome> mutations(Genome g,unsigned generation){
     candidate=g;candidate.expression="-";candidate.rule=(g.rule+1+generation%3)%4;add(candidate);
     candidate=g;candidate.rate=(g.rate+1+generation%2)%3;add(candidate);
     // Joint mutation allows interaction between a new rule and topology.
-    candidate=g;candidate.decay=(g.decay+1+generation%3)%4;add(candidate);
+    candidate=g;candidate.decay=(g.decay+1+generation%7)%8;add(candidate);
     const auto expressions=skell::awaken::expression_mutations(g.expression,generation);
-    for(std::size_t i=0;i<expressions.size()&&i<3;++i){
-        candidate=g;candidate.rule=0;candidate.expression=expressions[i];
-        if(i==2)candidate.decay=(g.decay+1)%4;
-        add(candidate);
+    std::vector<Genome> proposals;
+    for(const auto& expression:expressions){
+        candidate=g;candidate.rule=0;candidate.expression=expression;
+        proposals.push_back(candidate);
     }
-    if(out.size()>1&&!expressions.empty()){
-        candidate=out[1];candidate.rule=0;candidate.expression=expressions.front();add(candidate);
+    // Keep one deterministic exploration slot; rank the remaining candidates
+    // using archived outcome evidence rather than repeatedly retrying failures.
+    if(!proposals.empty()){
+        const auto exploration=proposals[generation%proposals.size()];
+        add(exploration);
+        std::stable_sort(proposals.begin(),proposals.end(),[&](const Genome& left,const Genome& right){
+            return proposal_score(state,left)>proposal_score(state,right);
+        });
+        for(const auto& proposal:proposals){if(out.size()>=8)break;add(proposal);}
+        candidate=proposals.front();candidate.decay=4+generation%4;add(candidate);
+        if(out.size()>1){candidate=out[1];candidate.rule=0;candidate.expression=proposals.front().expression;add(candidate);}
     }
     return out;
 }
@@ -155,7 +212,7 @@ Record evolve(const State& state,WorkerPool& workers){
     if(state.history.size()>=32)throw std::length_error("evolution history budget");
     const unsigned generation=static_cast<unsigned>(state.history.size()+1);
     const Genome parent=state.history.empty()?Genome{}:state.history.back().champion;
-    const auto candidates=mutations(parent,generation);
+    const auto candidates=mutations(parent,generation,state);
     const auto selection=dataset(1009u+generation*7919u);
     // Equalize approximate parameter-update work, capped at twice the
     // incumbent step budget. Not FLOP parity or measured hardware cost.
@@ -204,7 +261,7 @@ Record evolve(const State& state,WorkerPool& workers){
 void write_genome(std::ostream& out,const Genome& g){out<<g.width<<' '<<g.heads<<' '<<g.hidden<<' '<<g.blocks<<' '<<g.rule<<' '<<g.rate<<' '<<g.decay<<' '<<g.expression<<' ';}
 void write_score(std::ostream& out,const Score& s){out<<s.correct<<' '<<s.total<<' '<<s.parameters<<' '<<s.loss<<' ';}
 void write(std::ostream& out,const State& state){
-    out.imbue(std::locale::classic());out<<std::setprecision(17)<<"awaken-evolution-v3 "<<state.history.size()<<'\n';
+    out.imbue(std::locale::classic());out<<std::setprecision(17)<<"awaken-evolution-v4 "<<state.history.size()<<'\n';
     for(const auto& r:state.history){
         out<<r.generation<<' ';write_genome(out,r.parent);write_genome(out,r.champion);
         write_score(out,r.reference);write_score(out,r.qualified);out<<r.trials<<' ';
@@ -222,15 +279,15 @@ void write(std::ostream& out,const State& state){
 }
 State read(std::istream& in){
     in.imbue(std::locale::classic());std::string version;std::size_t count=0;
-    if(!(in>>version>>count)||(version!="awaken-evolution-v1"&&version!="awaken-evolution-v2"&&version!="awaken-evolution-v3")||count>32)throw std::invalid_argument("evolution state version");
-    const bool legacy=version=="awaken-evolution-v1",extended=version=="awaken-evolution-v3";
+    if(!(in>>version>>count)||(version!="awaken-evolution-v1"&&version!="awaken-evolution-v2"&&version!="awaken-evolution-v3"&&version!="awaken-evolution-v4")||count>32)throw std::invalid_argument("evolution state version");
+    const bool legacy=version=="awaken-evolution-v1",extended=version=="awaken-evolution-v3"||version=="awaken-evolution-v4";
     State state;Genome expected;
     const auto genome=[&](){Genome g;if(!(in>>g.width>>g.heads>>g.hidden>>g.blocks)||(!legacy&&!(in>>g.rule>>g.rate))||(extended&&!(in>>g.decay>>g.expression))||!valid(g))throw std::invalid_argument("evolution genome");
         if(g.expression!="-"&&!skell::awaken::qualify_expression(skell::awaken::Expression(g.expression)))throw std::invalid_argument("evolution expression");
         return g;};
     const auto score=[&](const Genome& g){
         Score s;if(!(in>>s.correct>>s.total>>s.parameters>>s.loss)||s.total!=32||s.correct>s.total||
-            s.parameters!=count_parameters(g)||!std::isfinite(s.loss)||s.loss<0.||s.loss>1000.)throw std::invalid_argument("evolution score");
+            s.parameters!=count_parameters(g)||!std::isfinite(s.loss)||s.loss<0.)throw std::invalid_argument("evolution score");
         return s;
     };
     for(std::size_t i=0;i<count;++i){
@@ -262,7 +319,7 @@ State read(std::istream& in){
                 // The qualification scores are deferred until the selected
                 // candidate genome is read; parse raw values first.
                 const auto raw=[&](){Score s;if(!(in>>s.correct>>s.total>>s.parameters>>s.loss)||s.total!=32||
-                    s.correct>s.total||!std::isfinite(s.loss)||s.loss<0.||s.loss>1000.)throw std::invalid_argument("qualification score");
+                    s.correct>s.total||!std::isfinite(s.loss)||s.loss<0.)throw std::invalid_argument("qualification score");
                     return s;};
                 if(r.selected&&!r.qualification_failed){r.attempted=raw();r.attempted2=raw();}
                 for(std::size_t j=0;j<count_evidence;++j){
@@ -279,14 +336,14 @@ State read(std::istream& in){
                 std::size_t best=0;
                 for(std::size_t j=1;j<count_evidence;++j)if(!r.evidence[j].failed&&better(r.evidence[j].score,r.evidence[best].score))best=j;
                 if(best!=r.selected)throw std::invalid_argument("evolution evidence ranking");
-                bool accepted=false;
+                bool evidence_accepted=false;
                 if(r.selected&&!r.qualification_failed){
                     const auto params=count_parameters(r.evidence[r.selected].genome);
                     if(r.attempted.parameters!=params||r.attempted2.parameters!=params)throw std::invalid_argument("qualification parameter count");
-                    accepted=nonregression(r.attempted,r.reference)&&nonregression(r.attempted2,r.reference2)&&
+                    evidence_accepted=nonregression(r.attempted,r.reference)&&nonregression(r.attempted2,r.reference2)&&
                         (promote(r.attempted,r.reference)||promote(r.attempted2,r.reference2));
                 }
-                if(accepted!=r.promoted||(accepted&&(!(r.champion==r.evidence[r.selected].genome)||
+                if(evidence_accepted!=r.promoted||(evidence_accepted&&(!(r.champion==r.evidence[r.selected].genome)||
                    r.qualified.correct!=r.attempted.correct||r.qualified.loss!=r.attempted.loss||
                    r.qualified2.correct!=r.attempted2.correct||r.qualified2.loss!=r.attempted2.loss)))
                     throw std::invalid_argument("evolution evidence decision");
@@ -320,6 +377,51 @@ skell::awaken::Expression exported_expression(const State& state){
         if(item.genome.expression!="-"&&!item.failed)return skell::awaken::Expression(item.genome.expression);
     throw std::invalid_argument("no generated expression evidence");
 }
+std::string genome_identity(const Genome& g){std::ostringstream out;out.imbue(std::locale::classic());write_genome(out,g);return out.str();}
+void champion_checkpoint(const State& state,const char* input,const char* output,unsigned additional){
+    if(state.history.empty()||!additional||additional>1000)throw std::invalid_argument("checkpoint training budget");
+    const auto& g=state.history.back().champion;
+    const auto expr=optimizer_expression(g);
+    Model model(10,3,g.width,g.heads,g.hidden,43,kernel(g.rule),true,g.blocks);
+    const auto split=dataset(671293u);
+    Random random{43^0x91936e2a8f2b1771ULL};
+    if(input){
+        std::ifstream file(input,std::ios::binary);
+        if(!file)throw std::runtime_error("checkpoint input missing");
+        std::string bytes(4194305,'\0');file.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+        if(file.bad()||file.gcount()>4194304)throw std::length_error("checkpoint file budget");
+        bytes.resize(static_cast<std::size_t>(file.gcount()));std::istringstream in(bytes);in.imbue(std::locale::classic());
+        std::string version,identity;std::size_t generation=0,n=0;
+        if(!(in>>version>>generation>>n)||version!="awaken-champion-v1"||generation!=state.history.size()||n!=count_parameters(g))
+            throw std::invalid_argument("checkpoint identity");
+        in.ignore(std::numeric_limits<std::streamsize>::max(),'\n');std::getline(in,identity);
+        if(identity!=genome_identity(g))throw std::invalid_argument("checkpoint optimizer identity");
+        auto cp=model.checkpoint();
+        if(!(in>>cp.steps>>cp.beta1>>cp.beta2)||cp.steps>10000)throw std::invalid_argument("checkpoint steps");
+        for(auto* array:{&cp.parameters,&cp.first,&cp.second})for(double& value:*array)
+            if(!(in>>value))throw std::invalid_argument("checkpoint values");
+        std::string extra;if(in>>extra)throw std::invalid_argument("checkpoint trailing data");
+        model.restore(cp);
+        // Reconstruct the deterministic minibatch stream from the step count.
+        for(std::uint64_t j=0;j<cp.steps*8;++j)(void)random.below(split.train.size());
+    }
+    if(model.steps()+additional>10000)throw std::length_error("checkpoint lifetime");
+    std::vector<Model::Example> batch;
+    for(unsigned step=0;step<additional;++step){
+        batch.clear();for(unsigned j=0;j<8;++j)batch.push_back(split.train[random.below(split.train.size())]);
+        train_step(model,g,expr,batch);
+    }
+    const auto cp=model.checkpoint();std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(17);
+    out<<"awaken-champion-v1 "<<state.history.size()<<' '<<cp.parameters.size()<<'\n'<<genome_identity(g)<<'\n';
+    out<<cp.steps<<' '<<cp.beta1<<' '<<cp.beta2<<'\n';
+    for(const auto* array:{&cp.parameters,&cp.first,&cp.second})for(double value:*array)out<<value<<'\n';
+    save_bytes(output,out.str());
+    std::printf("Champion checkpoint: %zu parameters, %llu steps\n",cp.parameters.size(),static_cast<unsigned long long>(cp.steps));
+}
+unsigned parse_steps(const std::string& s){
+    if(s.empty()||s.size()>4||s.find_first_not_of("0123456789")!=std::string::npos)throw std::invalid_argument("step count");
+    return static_cast<unsigned>(std::stoul(s));
+}
 int schedule_test(){
     // Compare alternative tensor execution orders on the exact same
     // parameters. No floating-point reassociation, no hidden auto switch.
@@ -352,6 +454,12 @@ int schedule_test(){
 }
 int main(int argc,char** argv){
     try{
+        if(argc==5&&std::string(argv[1])=="--checkpoint"){
+            champion_checkpoint(load(argv[2]),nullptr,argv[3],parse_steps(argv[4]));return 0;
+        }
+        if(argc==6&&std::string(argv[1])=="--resume-checkpoint"){
+            champion_checkpoint(load(argv[2]),argv[3],argv[4],parse_steps(argv[5]));return 0;
+        }
         if(argc==4&&std::string(argv[1])=="--emit-expression"){
             save_bytes(argv[3],exported_expression(load(argv[2])).source());return 0;
         }
@@ -384,6 +492,18 @@ int main(int argc,char** argv){
                 if(!skell::awaken::qualify_expression(skell::awaken::Expression(code)))return 11;
         bool invalid=false;try{(void)skell::awaken::Expression("s++");}catch(const std::invalid_argument&){invalid=true;}
         if(!invalid)return 12;
+        // Regression: high finite loss is evidence, not a malformed record.
+        State high;Record historical;historical.generation=1;historical.reference={7,32,722,1607.48046};
+        historical.qualified=historical.reference;historical.explored=5;high.history.push_back(historical);
+        std::ostringstream high_bytes;write(high_bytes,high);std::istringstream high_input(high_bytes.str());
+        if(read(high_input).history.front().qualified.loss!=historical.qualified.loss)return 13;
+        // Check generated recurrences are convex for varied time and expression.
+        Genome scheduled;scheduled.expression="sbr+i";
+        const auto generated=optimizer_expression(scheduled);
+        for(unsigned decay=4;decay<8;++decay){scheduled.decay=decay;for(std::uint64_t step:{0u,1u,50u,10000u}){
+            const auto a=decay_at(scheduled,generated,step);
+            if(!(a[0]>0.&&a[0]<1.&&a[2]>0.&&a[2]<1.&&a[0]+a[1]==1.&&a[2]+a[3]==1.))return 14;
+        }}
         WorkerPool pool(4);
         state.history.push_back(evolve(state,pool));
         std::ostringstream out;write(out,state);

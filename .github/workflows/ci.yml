@@ -84,7 +84,11 @@ jobs:
           clang++ -std=c++17 -O3 -ffp-contract=off -pthread -DSKELL_COMPILED_RULES -DSKELL_COMPILED_EXPRESSION native/compiler/evolve.cpp training-rules.ll discovered.ll -o build-frontend/compiled-discovery
           build-frontend/compiled-discovery --verify-expression build-frontend/evolution-generation1.txt
           build-frontend/compiled-evolve build-frontend/evolution-generation1.txt build-frontend/evolution-generation2.txt
-          python -c "from pathlib import Path; a=Path('build-frontend/evolution-generation1.txt').read_text().splitlines(); b=Path('build-frontend/evolution-generation2.txt').read_text().splitlines(); assert a[0]=='awaken-evolution-v3 1' and b[0]=='awaken-evolution-v3 2' and a[1:]==b[1:2]"
+          build-frontend/SkellEvolve --checkpoint build-frontend/evolution-generation1.txt build-frontend/champion-half.txt 60
+          build-frontend/SkellEvolve --resume-checkpoint build-frontend/evolution-generation1.txt build-frontend/champion-half.txt build-frontend/champion-resumed.txt 60
+          build-frontend/SkellEvolve --checkpoint build-frontend/evolution-generation1.txt build-frontend/champion-full.txt 120
+          cmp build-frontend/champion-resumed.txt build-frontend/champion-full.txt
+          python -c "from pathlib import Path; a=Path('build-frontend/evolution-generation1.txt').read_text().splitlines(); b=Path('build-frontend/evolution-generation2.txt').read_text().splitlines(); assert a[0]=='awaken-evolution-v4 1' and b[0]=='awaken-evolution-v4 2' and a[1:]==b[1:2]"
       - name: Preserve public evolutionary lineage
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
@@ -93,6 +97,7 @@ jobs:
           path: |
             build-frontend/evolution-generation*.txt
             build-frontend/discovered.skell
+            build-frontend/champion-resumed.txt
           if-no-files-found: error
       - name: Windows standalone compiler artifact
         if: runner.os == 'Windows'

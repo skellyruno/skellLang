@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <utility>
 namespace skell::awaken {
 class Expression {
     std::string code_;
@@ -14,6 +15,7 @@ class Expression {
         switch(c){case 'a':return .01;case 'b':return .1;case 'c':return .5;case 'd':return 1.;default:throw std::invalid_argument("expression token");}
     }
     static bool binary(char c){return c=='+'||c=='*';}
+    static bool unary(char c){return c=='r'||c=='i';}
 public:
     struct Dual {double value,derivative;};
     static constexpr std::size_t limit=15;
@@ -22,6 +24,7 @@ public:
         std::size_t depth=0;bool sigma=false;
         for(char c:code_){
             if(binary(c)){if(depth<2)throw std::invalid_argument("expression stack");--depth;}
+            else if(unary(c)){if(!depth)throw std::invalid_argument("expression stack");}
             else {if(c=='s')sigma=true;else (void)constant(c);++depth;}
         }
         if(depth!=1||!sigma)throw std::invalid_argument("expression shape");
@@ -31,6 +34,7 @@ public:
         std::array<double,limit> stack{};std::size_t n=0;
         for(char c:code_){
             if(binary(c)){const auto b=stack[--n];auto& a=stack[n-1];a=c=='+'?a+b:a*b;}
+            else if(unary(c)){auto& x=stack[n-1];x=c=='r'?std::sqrt(1.+x):1./(1.+x);}
             else stack[n++]=c=='s'?sigma:constant(c);
         }
         return stack[0]+1e-8;
@@ -42,6 +46,10 @@ public:
                 const auto b=stack[--n];auto& a=stack[n-1];
                 a=c=='+'?Dual{a.value+b.value,a.derivative+b.derivative}:
                     Dual{a.value*b.value,a.derivative*b.value+a.value*b.derivative};
+            }else if(unary(c)){
+                auto& x=stack[n-1];
+                if(c=='r'){const auto y=std::sqrt(1.+x.value);x={y,x.derivative/(2.*y)};}
+                else {const auto y=1./(1.+x.value);x={y,-x.derivative*y*y};}
             }else stack[n++]=c=='s'?Dual{sigma,1.}:Dual{constant(c),0.};
         }
         stack[0].value+=1e-8;return stack[0];
@@ -55,6 +63,8 @@ public:
             if(binary(c)){
                 auto b=std::move(stack.back());stack.pop_back();
                 stack.back()="("+stack.back()+c+b+")";
+            }else if(unary(c)){
+                stack.back()=c=='r'?"root(1+"+stack.back()+")":"(1/(1+"+stack.back()+"))";
             }else if(c=='s')stack.emplace_back("root(v/(1-q))");
             else stack.emplace_back(c=='a'?"0.01":c=='b'?"0.1":c=='c'?"0.5":"1");
         }
@@ -87,9 +97,10 @@ inline std::vector<std::string> expression_mutations(const std::string& parent,u
     const char term="sabcd"[generation%5],op=generation%2?'+':'*';
     add(base+term+op);
     add(base+term+(op=='+'?'*':'+'));
+    add(base+'r');add(base+'i');
     for(std::size_t i=0;i<base.size();++i){
         auto code=base;
-        code[i]=base[i]=='+'?'*':base[i]=='*'?'+':term;
+        code[i]=base[i]=='+'?'*':base[i]=='*'?'+':base[i]=='r'?'i':base[i]=='i'?'r':term;
         add(std::move(code));
     }
     // A bounded fresh branch permits escape from the incumbent expression.

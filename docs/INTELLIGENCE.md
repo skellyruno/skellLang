@@ -139,3 +139,27 @@ Awaken and checks native callback parity on a numerical grid and 20 model
 updates. Candidate search itself uses the validated fixed-stack evaluator.
 No production promotion, hardware learning, distributed runtime or
 persistent model weights are introduced here.
+
+## Phase XV: evidence-directed discovery and checkpoint continuation
+
+Phase XIV failed Linux archive round-trip when a legitimate candidate loss
+exceeded an arbitrary 1000 limit, and Windows rejected a shadowed variable.
+V4 removes that inconsistent bound while still rejecting negative/nonfinite
+scores and fixes the warning at its source. V1-V3 history is readable.
+New expression operators are sqrt(1+x) and 1/(1+x); positive-domain forward
+AD and source export support both. Four additional time-varying convex EMA
+recurrences derive their coefficients from the generated expression and
+step; existing fixed recurrences remain unchanged. This is a bounded family
+of synthesized schedules, not unrestricted recurrence programs.
+Candidate proposal order incorporates historical relative loss/accuracy,
+domain failures and rejected qualification, plus deterministic exploration.
+Fresh evaluation and qualification remain mandatory. This is an evidence-
+weighted heuristic, not a trained meta-optimizer or proof of generalization.
+Champion checkpoint commands train the archived champion on a separate
+fixed synthetic retrieval stream; serialize weights, moments, products and
+step with exact genome and generation identity. Resume reconstructs the
+minibatch stream from step count. CI compares 60+60 versus uninterrupted 120
+steps byte-for-byte. Checkpoints are bounded, exclusively created and not
+authenticated. This is a separate training stream, not a saved qualification
+winner. Hardware cost learning, real datasets, arbitrary tensor lowering,
+distributed and quantum execution remain outstanding.
