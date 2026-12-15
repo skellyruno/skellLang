@@ -21,6 +21,7 @@ struct SymbolicPlan {
     Kind kind=Kind::invalid;
     std::vector<SymbolicNode> nodes;
     std::size_t original=0, candidates=0;
+    bool learned=false;
     explicit operator bool() const noexcept{return !nodes.empty();}
 };
 struct PolynomialRing {
@@ -122,7 +123,7 @@ inline std::size_t symbolic_node(SymbolicPlan& plan,SymbolicNode n){
 // Deterministic multivariate Horner factorization. Pick the variable
 // occurring in the most terms, then factor one power. The cap bounds both
 // search and resulting code. No promise of globally minimal arithmetic.
-inline std::size_t factor(PolynomialRing& ring,const Polynomial& p,SymbolicPlan& plan,unsigned strategy=0){
+inline std::size_t factor(PolynomialRing& ring,const Polynomial& p,SymbolicPlan& plan,unsigned strategy=0,const Monomial* order=nullptr){
     ring.tick();
     if(p.empty())return symbolic_node(plan,{SymbolicOp::literal,0,0,"0"});
     std::map<std::size_t,std::size_t> counts;
@@ -141,6 +142,7 @@ inline std::size_t factor(PolynomialRing& ring,const Polynomial& p,SymbolicPlan&
         best=0;
         for(const auto& x:powers)if(x.second>best){variable=x.first;best=x.second;}
     }
+    if(order)for(auto slot:*order)if(counts.count(slot)){variable=slot;break;}
     Polynomial with,without;
     for(const auto& t:p){
         auto key=t.first;
@@ -151,11 +153,11 @@ inline std::size_t factor(PolynomialRing& ring,const Polynomial& p,SymbolicPlan&
     const auto slot=symbolic_node(plan,{SymbolicOp::slot,variable,0,{}});
     std::size_t value=slot;
     if(!(with.size()==1&&with.begin()->first.empty()&&with.begin()->second==Coefficient("1"))){
-        const auto rhs=factor(ring,with,plan,strategy);
+        const auto rhs=factor(ring,with,plan,strategy,order);
         value=symbolic_node(plan,{SymbolicOp::mul,slot,rhs,{}});
     }
     if(!without.empty()){
-        const auto rhs=factor(ring,without,plan,strategy);
+        const auto rhs=factor(ring,without,plan,strategy,order);
         value=symbolic_node(plan,{SymbolicOp::add,value,rhs,{}});
     }
     return value;
@@ -177,13 +179,52 @@ inline bool verify_symbolic(const SymbolicPlan& plan,const Polynomial& expected)
     }
     return !values.empty()&&values.back()==expected;
 }
-inline SymbolicPlan search_symbolic(Kind kind,const Polynomial& p,std::size_t original){
+inline std::pair<std::size_t,std::size_t> symbolic_cost(const SymbolicPlan& plan){
+    std::size_t mul=0;
+    for(const auto& n:plan.nodes)if(n.op==SymbolicOp::mul)++mul;
+    return {plan.nodes.size(),mul};
+}
+inline std::vector<Monomial> factor_orders(const Polynomial& p){
+    Monomial variables;
+    for(const auto& t:p)for(auto v:t.first)variables.push_back(v);
+    std::sort(variables.begin(),variables.end());
+    variables.erase(std::unique(variables.begin(),variables.end()),variables.end());
+    if(variables.size()<2||variables.size()>4)return {};
+    std::vector<Monomial> orders;
+    do{orders.push_back(variables);}while(std::next_permutation(variables.begin(),variables.end()));
+    return orders;
+}
+inline std::array<double,AwakenProfile::features> order_features(const Polynomial& p,const Monomial& order){
+    std::array<double,AwakenProfile::features> x{};x[0]=1.;
+    const double denom=static_cast<double>(std::max<std::size_t>(p.size(),1));
+    for(std::size_t i=0;i<order.size();++i){
+        double present=0.,powers=0.,pure=0.,previous=0.,following=0.,square=0.;
+        for(const auto& t:p){
+            const auto count=std::count(t.first.begin(),t.first.end(),order[i]);
+            if(!count)continue;
+            present+=1.;powers+=static_cast<double>(count);
+            if(static_cast<std::size_t>(count)==t.first.size())pure+=1.;
+            if(count>1)square+=1.;
+            for(std::size_t j=0;j<order.size();++j)if(j!=i&&std::binary_search(t.first.begin(),t.first.end(),order[j])){
+                if(j<i)previous+=1.;else following+=1.;
+            }
+        }
+        const auto k=1+6*i;
+        x[k]=present/denom;x[k+1]=powers/(16.*denom);x[k+2]=pure/denom;
+        x[k+3]=previous/(3.*denom);x[k+4]=following/(3.*denom);x[k+5]=square/denom;
+    }
+    return x;
+}
+inline SymbolicPlan ordered_candidate(Kind kind,const Polynomial& p,std::size_t original,const Monomial& order){
+    try{
+        PolynomialRing ring(kind);SymbolicPlan plan;plan.kind=kind;plan.original=original;
+        (void)factor(ring,p,plan,0,&order);
+        if(verify_symbolic(plan,p))return plan;
+    }catch(const SymbolicBudget&){}
+    return {};
+}
+inline SymbolicPlan search_symbolic(Kind kind,const Polynomial& p,std::size_t original,const AwakenProfile* profile=nullptr){
     SymbolicPlan best;std::size_t examined=0;
-    const auto cost=[](const SymbolicPlan& plan){
-        std::size_t mul=0;
-        for(const auto& n:plan.nodes)if(n.op==SymbolicOp::mul)++mul;
-        return std::make_pair(plan.nodes.size(),mul);
-    };
     const unsigned strategies=p.size()>1?4u:1u;
     for(unsigned i=0;i<strategies;++i){
         try{
@@ -192,8 +233,20 @@ inline SymbolicPlan search_symbolic(Kind kind,const Polynomial& p,std::size_t or
             (void)factor(ring,p,candidate,i);
             if(!verify_symbolic(candidate,p))continue;
             ++examined;
-            if(!best||cost(candidate)<cost(best))best=std::move(candidate);
+            if(!best||symbolic_cost(candidate)<symbolic_cost(best))best=std::move(candidate);
         }catch(const SymbolicBudget&){}
+    }
+    if(profile){
+        auto orders=factor_orders(p);
+        std::vector<std::pair<double,Monomial>> ranked;
+        for(const auto& order:orders)ranked.emplace_back(profile->score(order_features(p,order)),order);
+        std::stable_sort(ranked.begin(),ranked.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+        for(std::size_t i=0;i<std::min<std::size_t>(2,ranked.size());++i){
+            auto candidate=ordered_candidate(kind,p,original,ranked[i].second);
+            if(!candidate)continue;
+            ++examined;
+            if(!best||symbolic_cost(candidate)<symbolic_cost(best)){candidate.learned=true;best=std::move(candidate);}
+        }
     }
     best.candidates=examined;return best;
 }
@@ -203,7 +256,7 @@ inline SymbolicPlan symbolic_plan(const Function& f,const Expression& e,int root
     try{
         PolynomialRing ring(kind);SymbolicPlan plan;plan.kind=kind;
         const auto p=polynomial(ring,f,e,root,kind,plan.original);
-        auto best=search_symbolic(kind,p,plan.original);
+        auto best=search_symbolic(kind,p,plan.original,f.awaken_profile.get());
         if(!best||best.nodes.size()>=best.original)return {};
         return best;
     }catch(const SymbolicBudget&){return {};}
@@ -238,10 +291,10 @@ inline SymbolicLoop symbolic_loop(const Function& f,std::size_t pc){
         // Small nonadditive loops can be faster as ordinary iteration.
         if(!loop.additive&&f.locals[pc].operand<32)return {};
         const auto original=loop.delta.original;
-        loop.delta=search_symbolic(kind,b,original);
+        loop.delta=search_symbolic(kind,b,original,f.awaken_profile.get());
         if(!loop.delta)return {};
         if(!loop.additive){
-            loop.multiplier=search_symbolic(kind,a,original);
+            loop.multiplier=search_symbolic(kind,a,original,f.awaken_profile.get());
             if(!loop.multiplier)return {};
         }
         return loop;
@@ -288,7 +341,7 @@ inline PolynomialSum polynomial_sum(const Function& f,std::size_t pc){
             for(const auto& t:increment)degree=std::max(degree,static_cast<std::size_t>(std::count(t.first.begin(),t.first.end(),counter.operand)));
             if(degree>3)continue;
             PolynomialSum plan;plan.index=counter.operand;plan.accumulator=accum.operand;
-            plan.stride=search_symbolic(kind,stride,original);
+            plan.stride=search_symbolic(kind,stride,original,f.awaken_profile.get());
             if(!plan.stride)continue;
             // If the index update occurs first, the summand uses i+d.
             const auto at=[&](std::size_t k){
@@ -310,7 +363,7 @@ inline PolynomialSum polynomial_sum(const Function& f,std::size_t pc){
             std::vector<Polynomial> row;
             for(std::size_t k=0;k<=degree+1;++k)row.push_back(at(k+(order?0:1)));
             for(std::size_t k=0;k<=degree;++k){
-                auto candidate=search_symbolic(kind,row[0],original);
+                auto candidate=search_symbolic(kind,row[0],original,f.awaken_profile.get());
                 if(!candidate)return {};
                 plan.differences.push_back(std::move(candidate));
                 for(std::size_t j=0;j+1<row.size();++j)row[j]=ring.sum(row[j+1],row[j],true);
@@ -322,12 +375,12 @@ inline PolynomialSum polynomial_sum(const Function& f,std::size_t pc){
     }catch(const SymbolicBudget&){}
     return {};
 }
-struct SymbolicReport {std::size_t expressions=0,nodes_removed=0,loops=0,affine=0,candidates=0,sums=0;};
+struct SymbolicReport {std::size_t expressions=0,nodes_removed=0,loops=0,affine=0,candidates=0,sums=0,learned=0;};
 inline SymbolicReport symbolic_report(const Function& f){
     SymbolicReport report;
     const auto visit=[&](const auto& self,const Expression& e,int root)->void{
         const auto plan=symbolic_plan(f,e,root);
-        if(plan){++report.expressions;report.nodes_removed+=plan.original-plan.nodes.size();report.candidates+=plan.candidates;return;}
+        if(plan){++report.expressions;report.nodes_removed+=plan.original-plan.nodes.size();report.candidates+=plan.candidates;if(plan.learned)++report.learned;return;}
         const auto& n=e.nodes[root];
         for(int j=0;j<n.argc;++j)self(self,e,n.args[j]);
     };

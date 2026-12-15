@@ -129,6 +129,7 @@ void inspect(const skell::Module& m){
                  <<",\"symbolic_affine_loops\":"<<symbolic.affine
                  <<",\"symbolic_polynomial_sums\":"<<symbolic.sums
                  <<",\"symbolic_verified_candidates\":"<<symbolic.candidates
+                 <<",\"symbolic_learned_expression_wins\":"<<symbolic.learned
                  <<",\"bounds_proven\":"<<proof.bounds.size()
                  <<",\"bounds_retained\":"<<(proof.guards-proof.bounds.size())
                  <<",\"finite_proven\":"<<proof.finite.size()
@@ -151,6 +152,17 @@ int main(int argc,char** argv){
         const int end=argc;
         while(argc>=5&&(std::string(argv[argc-2])=="--module"||std::string(argv[argc-2])=="--package"))argc-=2;
         const int extra=end-argc;
+        const int dependency_start=argc;
+        std::shared_ptr<const skell::AwakenProfile> profile;
+        if(argc>=5&&std::string(argv[argc-2])=="--awaken-profile"){
+            if(action!="compile"&&action!="inspect")throw std::runtime_error("Awaken profile requires compile or inspect");
+            std::ifstream model(argv[argc-1],std::ios::binary);
+            if(!model)throw std::runtime_error("cannot open Awaken profile");
+            std::string data(8193,'\0');model.read(data.data(),static_cast<std::streamsize>(data.size()));
+            if(model.bad()||model.gcount()>8192)throw std::runtime_error("Awaken profile byte budget");
+            data.resize(static_cast<std::size_t>(model.gcount()));std::istringstream input(data);
+            profile=std::make_shared<const skell::AwakenProfile>(skell::AwakenProfile::read(input));argc-=2;
+        }
         if(extra>16)throw std::runtime_error("at most eight dependency modules");
         const bool check=(action=="check"||action=="inspect")&&argc==3;
         const bool debug=action=="compile"&&argc==5&&std::string(argv[4])=="--debug";
@@ -165,12 +177,13 @@ int main(int argc,char** argv){
         if(web){
             if(argc==4)skell::web::build(source,argv[3]);
             else{
-                const auto module=link_sources(read_source(argv[5],32768),extra,argv+argc);
+                const auto module=link_sources(read_source(argv[5],32768),extra,argv+dependency_start);
                 skell::web::build(source,argv[3],&module);
             }
             return 0;
         }
-        auto m=link_sources(source,extra,argv+argc);
+        auto m=link_sources(source,extra,argv+dependency_start);
+        if(profile)for(auto& f:m.functions)f.awaken_profile=profile;
         if(action=="inspect"){inspect(m);return 0;}
         if(check){std::cout<<"Valid Rune 2 module\n";return 0;}
         const std::string dest=argv[3];
@@ -179,7 +192,8 @@ int main(int argc,char** argv){
         const bool llvm=dest.size()>=3&&dest.substr(dest.size()-3)==".ll";
         const bool batch=dest.size()>=4&&dest.substr(dest.size()-4)==".mjs";
         if(!bindings&&!wasm&&!llvm&&!batch)throw std::runtime_error("output must be .wasm, .ll or .mjs");
-        if(batch&&argc!=4)throw std::runtime_error("batch module does not accept lowering flags");
+        if(batch&&(argc!=4||profile))throw std::runtime_error("batch module does not accept lowering flags or learned profile");
+        if(profile&&(debug||variants||argc!=4))throw std::runtime_error("learned profile requires ordinary optimized compile");
         if(debug&&!wasm)throw std::runtime_error("debug names require WASM output");
         if(variants&&!llvm)throw std::runtime_error("x86 variants require LLVM output");
         skell::Bytes bytes;

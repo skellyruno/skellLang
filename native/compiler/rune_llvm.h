@@ -898,6 +898,7 @@ inline std::vector<bool> proven_functions(const Module& m,const std::vector<bool
     return eligible;
 }
 inline std::string emit_llvm(const Module& m,bool optimize=true,unsigned jobs=0,LLVMCache* cache=nullptr,bool x86_variants=false){
+    for(const auto& f:m.functions)if(f.awaken_profile){cache=nullptr;break;}
     std::string result=R"IR(; SkellLang checked native binary64 IR
 declare double @llvm.fabs.f64(double)
 declare double @llvm.sqrt.f64(double)

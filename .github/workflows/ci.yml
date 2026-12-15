@@ -273,6 +273,16 @@ jobs:
           python tools/awaken_train.py --self-test
           python tools/awaken_train.py --compiler build-frontend/skell --state build-frontend/awaken-corpus.json --budget 16
           python tools/awaken_train.py --compiler build-frontend/skell --state build-frontend/awaken-corpus.json --budget 16
+      - name: Train and qualify learned compiler cost profile
+        run: |
+          build-frontend/SkellAwakenLearn build-frontend/awaken-cost.profile
+          node tests/native/check_learned.mjs build-frontend/skell build-frontend/awaken-cost.profile
+      - name: Preserve learned profile
+        uses: actions/upload-artifact@v4
+        with:
+          name: awaken-learned-cost-profile
+          path: build-frontend/awaken-cost.profile
+          if-no-files-found: error
       - name: Preserve public Awaken research evidence
         uses: actions/upload-artifact@v4
         with:

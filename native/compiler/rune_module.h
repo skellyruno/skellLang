@@ -1,6 +1,8 @@
 #pragma once
 // Canonical ASCII Rune 2 source module. No Python or external libraries.
 #include "rune_semantics.h"
+#include "awaken_profile.h"
+#include <memory>
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
@@ -47,6 +49,7 @@ struct Function {
     std::vector<Local> locals;
     Expression returns;
     std::uint32_t cost=0;
+    std::shared_ptr<const AwakenProfile> awaken_profile;
 };
 struct Module {
     std::vector<Function> functions;
