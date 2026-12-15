@@ -61,7 +61,29 @@ inline Constant constant(const Expression& e,int i){
 }
 // For a known lazy condition the result is one existing child. A short
 // circuit returns the condition itself. Unknown/trapping conditions stay live.
+#ifdef SKELL_BOOTSTRAP_SCANNER
+extern "C" double sk_identity(double,double,double);
+#endif
+inline int identity_child(const Expression& e,const ExprNode& n){
+    if(n.op!=ExprOp::mul&&n.op!=ExprOp::div&&n.op!=ExprOp::sub)return -1;
+    const auto classify=[&](int i){
+        const auto& child=e.nodes[n.args[i]];
+        if(child.op!=ExprOp::literal)return 2;
+        const auto value=decimal(token(e,child));
+        return value==1?1:value==0&&!std::signbit(value)?0:2;
+    };
+    const auto left=classify(0),right=classify(1);
+#ifdef SKELL_BOOTSTRAP_SCANNER
+    return static_cast<int>(sk_identity(static_cast<int>(n.op),left,right));
+#else
+    if(n.op==ExprOp::sub)return right==0?0:-1;
+    if(right==1)return 0;
+    return n.op==ExprOp::mul&&left==1?1:-1;
+#endif
+}
 inline int selected_child(const Expression& e,const ExprNode& n){
+    const int identity=identity_child(e,n);
+    if(identity>=0)return identity;
     if(n.op!=ExprOp::choose&&n.op!=ExprOp::logical_and&&n.op!=ExprOp::logical_or)return -1;
     const auto test=constant(e,n.args[0]);
     if(test.kind!=Kind::truth)return -1;
@@ -537,6 +559,14 @@ inline Bytes emit_wasm_exports(const Module& m,const std::vector<std::size_t>& r
                 get(body,slot);f64(body,0.);byte(body,0x66);
                 get(body,slot);f64(body,static_cast<double>(l.operand));byte(body,0x65);byte(body,0x71);
                 get(body,slot);get(body,slot);append(body,Bytes{0x9d,0x61,0x71,0x04,0x40,0x05,0,0x0b});
+                const auto closed=proof.collapsed.find(i);
+                if(closed!=proof.collapsed.end()){
+                    const auto target=f.locals[i+1].operand;
+                    get(body,slot);f64(body,0.);append(body,Bytes{0x62,0x04,0x40});
+                    get(body,target);get(body,slot);f64(body,closed->second);
+                    append(body,Bytes{0xa2,0xa0,0x21});uleb(body,target);byte(body,0x0b);
+                    i+=2;continue;
+                }
                 append(body,Bytes{0x02,0x40,0x03,0x40});
                 get(body,slot);f64(body,0.);append(body,Bytes{0x61,0x0d,1});
                 get(body,slot);f64(body,1.);append(body,Bytes{0xa1,0x21});uleb(body,slot);

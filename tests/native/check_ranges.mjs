@@ -73,6 +73,11 @@ function oracle(n,q){
 }
 try{
   const borrowed=read("borrowed").replaceAll("\r","");
+  const kernels=read("kernels").replaceAll("\r","");
+  const info=inspect(kernels);
+  assert.equal(info.find(x=>x.signature.startsWith("stride ")).proof.closed_form_loops,1);
+  assert.equal(inspect(solvers)[0].proof.paired_native_sweeps,1);
+  assert.equal(inspect(kernels.replace("position+13","position+0.25")).at(-1).proof.closed_form_loops,0);
   assert.equal(inspect(solvers)[0].proof.native_bounded_variant,true);
   const kernel=compile(solvers,true,"ll");
   assert.match(kernel,/@skell_bounded_screened/);
@@ -80,6 +85,12 @@ try{
   assert.doesNotMatch(compile(solvers,false,"ll"),/@skell_bounded_screened/);
   assert.doesNotMatch(compile(solvers.replace("(load+left+right)*0.25","load+left+right"),true,"ll"),/@skell_bounded_screened/);
   for(const bad of [
+    kernels.replace("combine(result,data,data","combine(data,data,data"),
+    kernels.replace("product(c,a,b,n)","product(a,a,b,n)"),
+    kernels.replace("output as borrowmut tensor","output as borrowed tensor"),
+    kernels.replace("skell return n","skell resize dst to 7\nskell return n"),
+    kernels.replace("skell let count = combine","skell let alias as numbers = borrow result\nskell let count = combine"),
+    kernels.replace("skell let count = combine(result,data,data","skell let alias as numbers = borrowmut result\nskell let count = combine(alias,alias,data"),
     borrowed.replace("skell let count = length values","skell put values at 0 = 5"),
     borrowed.replace("skell return acc","skell return values"),
     borrowed.replace("skell let first = total(data)","skell release data\nskell let first = total(data)"),
@@ -104,6 +115,17 @@ try{
   assert.match(raw,/@skell_heap_allocate/);
   assert.equal(raw.split("@llvm.trunc.f64").length-fast.split("@llvm.trunc.f64").length,16);
   for(const opt of [true,false]){
+    const {stride,entry,shared}=compile(kernels,opt);
+    for(const n of [0,1,51,4096])assert.equal(stride(n),17+n*13);
+    for(const n of [4097,-1,.5,NaN])assert.throws(()=>stride(n),WebAssembly.RuntimeError);
+    for(const n of [1,2,5,8])assert.equal(entry(n,-3,7),-21);
+    assert.throws(()=>entry(9,2,3),WebAssembly.RuntimeError);
+    assert.equal(shared(1024,-3),-9);
+    const viaAlias=kernels.replace("skell let count = combine(result","skell let alias as numbers = borrowmut result\nskell let count = combine(alias")
+      .replace("skell return lookup result","skell endborrow alias\nskell return lookup result");
+    assert.equal(compile(viaAlias,opt).shared(8,5),15);
+    const expr=compile("skelly rune 2\nskell recipe signed with x as number yields number\nskell return 1*x/1-0\nskell end\nreveal signed\nawaken\n",opt);
+    assert(Object.is(expr.signed(-0),-0));
     const {ramp,matrix}=compile(borrowed,opt);
     for(const axes of [["n","3","n"],["2","n","4","n"]]){
       const indices=axes.map(a=>a==="n"?"n-1":String(Number(a)-1)).join(",");

@@ -69,6 +69,24 @@ skell let choice = when op == 18 and count == 3 and a == 2 and b == c then b oth
 skell let more = when count == 2 and a == b then pair otherwise choice
 skell return when literal > 0 then literal otherwise when count == 1 then unary otherwise more
 skell end
+# Pratt infix lowering. Return the IR opcode, or -1 for a chained comparison.
+skell recipe infix with power as number, first as number, size as number, compared as number yields number
+skell let logic = when power == 10 then 11 otherwise 10
+skell let lt = when size == 2 then 15 otherwise 14
+skell let gt = when size == 2 then 17 otherwise 16
+skell let relation = when first == 61 then 12 otherwise when first == 33 then 13 otherwise when first == 60 then lt otherwise gt
+skell let comparison = when compared == 1 then -1 otherwise relation
+skell let math = when first == 43 then 2 otherwise when first == 45 then 3 otherwise when first == 42 then 4 otherwise 5
+skell return when power < 30 then logic otherwise when power == 30 then comparison otherwise math
+skell end
+# Select a surviving child without erasing a trap or changing signed zero.
+# Literal classes are 0 (positive zero), 1 (one), and 2 (other).
+skell recipe identity with op as number, left as number, right as number yields number
+skell let keep = (op == 4 or op == 5) and right == 1 or op == 3 and right == 0
+skell return when keep then 0 otherwise when op == 4 and left == 1 then 1 otherwise -1
+skell end
+reveal infix
+reveal identity
 reveal optype
 reveal bindingpower
 reveal scan

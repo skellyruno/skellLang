@@ -12,6 +12,7 @@ struct ExprNode {
     int argc;
 };
 #ifdef SKELL_BOOTSTRAP_SCANNER
+extern "C" double sk_infix(double,double,double,double);
 extern "C" double sk_bindingpower(double,double,double,double,double);
 #endif
 struct ArithmeticParser {
@@ -123,11 +124,19 @@ struct ArithmeticParser {
         for(int p=precedence();p>=minprec;p=precedence()){
             Token op=tokens[pos++];
             char ch=source[op.start];
+#ifdef SKELL_BOOTSTRAP_SCANNER
+            const int decoded=static_cast<int>(sk_infix(p,static_cast<unsigned char>(ch),static_cast<double>(op.size),compared?1:0));
+            if(decoded<0)return -1;
+#else
             if(p==30&&compared)return -1;
+#endif
             if(p==30)compared=true;
             int rhs=expr(p+1,depth+1);
             if(rhs<0)return -1;
             int args[]={lhs,rhs};
+#ifdef SKELL_BOOTSTRAP_SCANNER
+            const auto kind=static_cast<ExprOp>(decoded);
+#else
             ExprOp kind=ExprOp::div;
             if(p==10)kind=ExprOp::logical_or;
             else if(p==20)kind=ExprOp::logical_and;
@@ -138,6 +147,7 @@ struct ArithmeticParser {
                 else kind=op.size==2?ExprOp::ge:ExprOp::gt;
             }else kind=ch=='+'?ExprOp::add:ch=='-'?ExprOp::sub:
                          ch=='*'?ExprOp::mul:ExprOp::div;
+#endif
             lhs=add(kind,op,args,2);
             if(lhs<0)return -1;
         }

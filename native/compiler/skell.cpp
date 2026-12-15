@@ -120,6 +120,8 @@ void inspect(const skell::Module& m){
                op==skell::ExprOp::heap_scan)supported=false;
         }
         std::cout<<"],\"proof\":{\"induction_variables\":"<<proof.inductions
+                 <<",\"closed_form_loops\":"<<proof.collapsed.size()
+                 <<",\"paired_native_sweeps\":"<<proof.paired.size()
                  <<",\"bounds_proven\":"<<proof.bounds.size()
                  <<",\"bounds_retained\":"<<(proof.guards-proof.bounds.size())
                  <<",\"finite_proven\":"<<proof.finite.size()

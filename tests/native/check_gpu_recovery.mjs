@@ -9,10 +9,10 @@ function device() {
   const lost=new Promise(resolve=>{lose=resolve;});
   let bound;
   return {lost,
-    createShaderModule(){return {};},
-    async createComputePipelineAsync(){
+    createShaderModule({code}){return {matrix:code.includes("tileA")};},
+    async createComputePipelineAsync({compute}){
       if(failPipeline){failPipeline=false;throw Error("pipeline failed");}
-      return {getBindGroupLayout(){return {};}};
+      return {matrix:compute.module.matrix,getBindGroupLayout(){return {};}};
     },
     createBuffer({size}){++allocations;return {data:new Uint32Array(size/4),async mapAsync(){
       if(failReadback){failReadback=false;lose({reason:"unknown"});throw Error("lost");}
@@ -20,8 +20,17 @@ function device() {
     queue:{writeBuffer(buffer,offset,data){buffer.data.set(data,offset/4);},submit(){}},
     createBindGroup({entries}){return entries[0].resource.buffer;},
     createCommandEncoder(){return {
-      beginComputePass(){return {setPipeline(){},setBindGroup(_,buffer){bound=buffer;},
-        dispatchWorkgroups(){++dispatches;for(let i=0;i<bound.data.length;++i)bound.data[i]**=2;
+      beginComputePass(){let matrix;return {setPipeline(p){matrix=p.matrix;},setBindGroup(_,buffer){bound=buffer;},
+        dispatchWorkgroups(groups){++dispatches;
+          if(matrix){
+            const data=bound.data,[m,k,n]=data,base=3+m*k;
+            assert.equal(groups,Math.ceil(m/8)*Math.ceil(n/8));
+            for(let i=0;i<m;++i)for(let j=0;j<n;++j)for(let p=0;p<k;++p)
+              data[base+k*n+i*n+j]+=data[3+i*k+p]*data[base+p*n+j];
+            if(corrupt)data[base+k*n]=0;
+            return;
+          }
+          for(let i=0;i<bound.data.length;++i)bound.data[i]**=2;
           if(corrupt)bound.data[0]=0;},end(){}};},
       copyBufferToBuffer(src,so,dst,doff,size){dst.data.set(src.data.subarray(so/4,(so+size)/4),doff/4);},
       finish(){return {};}
@@ -32,7 +41,7 @@ Object.defineProperty(globalThis,"navigator",{configurable:true,value:{gpu:{asyn
   ++requests;return {async requestDevice(){return device();}};
 }}}});
 try {
-  const {mapNumbers}=await import(pathToFileURL(process.argv[2]).href+"?device-test");
+  const {mapNumbers,multiplyTensors}=await import(pathToFileURL(process.argv[2]).href+"?device-test");
   const values=new Float64Array([2,3,65535]);
   const expected=new Float64Array([4,9,65535**2]);
   const first=await mapNumbers("square",values,"gpu");
@@ -77,6 +86,19 @@ try {
     const disabled=dispatches;
     for(let i=0;i<34;++i)assert.equal(await sample(1),"wasm");
     assert.equal(dispatches,disabled);
+    const matrix=new Float64Array(41*41).fill(2);
+    times=[100000,100001,100011];
+    const rejected=await multiplyTensors(matrix,matrix,41,41,41);
+    assert.equal(rejected.backend,"cpu");
+    assert.equal(rejected.values[0],164);
+    corrupt=false;
+    const left=new Float64Array(65*41).fill(3);
+    times=[100000,100001,100011];
+    const operation=multiplyTensors(left,matrix,65,41,41);
+    left.fill(-1);
+    const product=await operation;
+    assert.equal(product.backend,"webgpu");
+    assert(product.values.every(x=>x===246));
   }finally{Object.defineProperty(globalThis,"performance",descriptor);}
   console.log("PASS: simulated WebGPU loss, stale-plan invalidation and pipeline retry");
 }finally{

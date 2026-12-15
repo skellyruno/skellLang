@@ -108,7 +108,7 @@ function getPlan(name) {
   }
   return plans.get(name);
 }
-async function dispatch(plan, input) {
+async function dispatch(plan, input, groups=Math.ceil(input.length/64), offset=0) {
   const {device,pipeline} = plan;
   const size=input.byteLength;
   let buffer,readback,complete=false;
@@ -129,12 +129,12 @@ async function dispatch(plan, input) {
     const pass=encoder.beginComputePass();
     pass.setPipeline(pipeline);
     pass.setBindGroup(0,group);
-    pass.dispatchWorkgroups(Math.ceil(input.length/64));
+    pass.dispatchWorkgroups(groups);
     pass.end();
     encoder.copyBufferToBuffer(buffer,0,readback,0,size);
     device.queue.submit([encoder.finish()]);
     await readback.mapAsync(GPUMapMode.READ);
-    const result=new Float64Array(new Uint32Array(readback.getMappedRange()));
+    const result=new Float64Array(new Uint32Array(readback.getMappedRange(),offset*4));
     readback.unmap();
     complete=true;
     return result;
@@ -143,6 +143,101 @@ async function dispatch(plan, input) {
       idleBuffers.push({size,pending:plan.pending,buffer,readback});
     else {readback?.destroy();buffer?.destroy();}
   }
+}
+
+// A single packed buffer contains [m,k,n], A, B and a disjoint output.
+// Every invocation reaches both barriers even in a partial edge tile.
+const matrixShader = `@group(0) @binding(0) var<storage,read_write> data: array<u32>;
+var<workgroup> tileA: array<u32,64>;
+var<workgroup> tileB: array<u32,64>;
+@compute @workgroup_size(8,8)
+fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>){
+  let m=data[0]; let k=data[1]; let n=data[2];
+  let stride=(n+7u)/8u;
+  let row=(group.x/stride)*8u+lid.y;
+  let col=(group.x%stride)*8u+lid.x;
+  let i=lid.y*8u+lid.x;
+  let b=3u+m*k;
+  var total=0u;
+  for(var t=0u;t<k;t+=8u){
+    tileA[i]=0u; tileB[i]=0u;
+    if(row<m && t+lid.x<k){tileA[i]=data[3u+row*k+t+lid.x];}
+    if(col<n && t+lid.y<k){tileB[i]=data[b+(t+lid.y)*n+col];}
+    workgroupBarrier();
+    for(var q=0u;q<8u;q++){total+=tileA[lid.y*8u+q]*tileB[q*8u+lid.x];}
+    workgroupBarrier();
+  }
+  if(row<m && col<n){data[b+k*n+row*n+col]=total;}
+}`;
+const matrixKey="$matrix";
+shaders.set(matrixKey,matrixShader);
+
+// Row-major rank-two tensors. Checked CPU accumulation preserves source
+// order. The GPU path requires a proof for every product and partial sum.
+export async function multiplyTensors(left,right,m,k,n,mode="auto"){
+  if(!(left instanceof Float64Array)||!(right instanceof Float64Array)||
+     ![m,k,n].every(x=>Number.isSafeInteger(x)&&x>0&&x<=1048576)||
+     !["cpu","gpu","auto"].includes(mode)||m*k!==typedLength.call(left)||k*n!==typedLength.call(right)||
+     m*k+k*n+m*n>1048576||m*k*n>67108864)throw new RangeError("tensor shape or work budget");
+  const begin=performance.now();
+  const a=new Float64Array(left),b=new Float64Array(right);
+  function maximum(x){
+    let max=0;
+    for(const v of x){
+      if(!Number.isFinite(v))throw new RangeError("nonfinite tensor");
+      if(!Number.isInteger(v)||v<0||v>65535||Object.is(v,-0))max=Infinity;
+      else if(v>max)max=v;
+    }
+    return max;
+  }
+  const ma=maximum(a),mb=maximum(b);
+  const groups=Math.ceil(m/8)*Math.ceil(n/8);
+  const exact=Number.isFinite(ma)&&Number.isFinite(mb)&&ma*mb*k<=4294967295;
+  const cpu=()=>{
+    const values=new Float64Array(m*n);
+    for(let i=0;i<m;i++)for(let p=0;p<k;p++){
+      const x=a[i*k+p];
+      const dst=i*n,src=p*n;
+      for(let j=0;j<n;j++)values[dst+j]+=x*b[src+j];
+    }
+    // A nonfinite product or partial sum stays nonfinite through every
+    // remaining addition. No result escapes before this final validation.
+    if(!exact)for(const value of values)if(!Number.isFinite(value))throw new RangeError("tensor overflow");
+    return {backend:"cpu",values,shape:[m,n]};
+  };
+  if(mode==="cpu")return cpu();
+  const auto=mode==="auto",key=matrixKey+":"+[m,k,n].map(x=>Math.floor(Math.log2(x))).join(":");
+  const choice=choices.get(key);
+  const sample=auto&&(!choice||(!choice.disabled&&++choice.calls>=32));
+  if(!exact||groups>65535||activeGpu>=2){
+    if(auto)return cpu();
+    throw new RangeError("GPU tensor domain or capacity");
+  }
+  if(auto&&(m*k*n<65536||!globalThis.navigator?.gpu||begin<retryAfter||(!sample&&!choice?.gpu)))return cpu();
+  const offset=3+a.length+b.length;
+  const packed=new Uint32Array(offset+m*n);
+  packed.set([m,k,n]);packed.set(a,3);packed.set(b,3+a.length);
+  const generation=epoch;
+  ++activeGpu;
+  let values;
+  try{
+    const plan=await getPlan(matrixKey);
+    values=await dispatch(plan,packed,groups,offset);
+    if(plan.pending!==devicePromise)throw new Error("WebGPU device lost");
+  }catch(error){
+    if(!auto)throw error;
+    if(epoch===generation)choices.set(key,{gpu:false,calls:0});
+    return cpu();
+  }finally{--activeGpu;}
+  if(sample&&choices.get(key)===choice){
+    const mid=performance.now(),reference=cpu(),end=performance.now();
+    const matches=reference.values.every((x,i)=>x===values[i]);
+    const gpu=matches&&(mid-begin)<(end-mid)*(choice?.gpu?1.1:0.9);
+    choices.set(key,{gpu,calls:0,disabled:!matches});
+    if(!gpu)return reference;
+  }
+  if(auto&&!choices.get(key)?.gpu)return cpu();
+  return {backend:"webgpu",values,shape:[m,n]};
 }
 
 // Own the snapshot before awaiting device initialization. Caller mutations

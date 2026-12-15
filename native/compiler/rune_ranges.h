@@ -34,6 +34,8 @@ struct RangeProof {
     std::set<const ExprNode*> bounds,finite;
     std::map<const ExprNode*,std::size_t> stack_cells;
     std::size_t guards=0,inductions=0;
+    std::map<std::size_t,double> collapsed;
+    std::set<std::size_t> paired;
     using State=std::vector<IndexRange>;
 
     // Exactly one unconditional update, no nested writes. The counter
@@ -181,6 +183,33 @@ struct RangeProof {
             }else if(l.flow==Flow::variable||l.flow==Flow::value)state[base+i]=value;
         }
         analyze(f.returns);
+        // A single exact integer recurrence with a literal step has a
+        // closed form. The original count and its trap remain observable.
+        for(std::size_t i=0;i+2<f.locals.size();++i){
+            if(f.locals[i].flow!=Flow::repeat)continue;
+            const auto& change=f.locals[i+1];
+            if(change.flow!=Flow::assign||f.locals[i+2].flow!=Flow::finish)continue;
+            const auto& e=change.expr;
+            const auto& n=e.nodes.back();
+            if(!finite.count(&n)||(n.op!=ExprOp::add&&n.op!=ExprOp::sub))continue;
+            const auto& a=e.nodes[n.args[0]];
+            const auto& b=e.nodes[n.args[1]];
+            if(a.op!=ExprOp::name||local_index(f,token(e,a))!=change.operand||b.op!=ExprOp::literal)continue;
+            const auto step=decimal(token(e,b));
+            if(step>0&&step<=1000000000.&&step==std::trunc(step))
+                collapsed.emplace(i,n.op==ExprOp::sub?-step:step);
+        }
+        // Pair only outermost sweeps, bounding code growth to one copy.
+        if(bounded_kernel(f)){
+            std::size_t depth=0,start=0;
+            for(std::size_t i=0;i<f.locals.size();++i){
+                if(f.locals[i].flow==Flow::repeat){
+                    if(!depth)start=i;
+                    else if(f.locals[start].operand>=2)paired.insert(start);
+                    ++depth;
+                }else if(f.locals[i].flow==Flow::finish)--depth;
+            }
+        }
     }
 };
 }

@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import {pathToFileURL} from "node:url";
-const {mapNumbers}=await import(pathToFileURL(process.argv[2]));
+const {mapNumbers,multiplyTensors}=await import(pathToFileURL(process.argv[2]));
+const a=new Float64Array([1,2,3,4,5,6]),b=new Float64Array([7,8,9,10,11,12]);
+const product=await multiplyTensors(a,b,2,3,2);
+assert.deepEqual(product.shape,[2,2]);
+assert.deepEqual([...product.values],[58,64,139,154]);
+await assert.rejects(multiplyTensors(a,b,2,3,3),RangeError);
+const wide=new Float64Array([65535,65535]);
+await assert.rejects(multiplyTensors(wide,wide,1,2,1,"gpu"),RangeError);
+assert.equal((await multiplyTensors(wide,wide,1,2,1)).values[0],2*65535**2);
+const huge=new Float64Array([1e300]);
+await assert.rejects(multiplyTensors(huge,huge,1,1,1),RangeError);
+const negative=new Float64Array([-1.25]);
+assert.equal((await multiplyTensors(negative,negative,1,1,1)).values[0],1.5625);
 for (const n of [0,1,63,64,65,65535,65536,131073,1048576]) {
   const input=Float64Array.from({length:n},(_,i)=>i%65536);
   const operation=mapNumbers("square",input);

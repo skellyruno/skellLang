@@ -8,6 +8,8 @@ extern "C" double sk_scan(double,double,double);
 extern "C" double sk_mix(double);
 extern "C" double sk_bindingpower(double,double,double,double,double);
 extern "C" double sk_optype(double,double,double,double,double);
+extern "C" double sk_infix(double,double,double,double);
+extern "C" double sk_identity(double,double,double);
 
 static bool compare(const std::string& source){
     using namespace skell;
@@ -40,6 +42,24 @@ static bool compare(const std::string& source){
 
 int main(){
     using namespace skell;
+    for(const std::string op:{"or","and","<","<=",">",">=","==","!=","+","-","*","/"}){
+        const std::string input="a "+op+" b";
+        Token tokens[3]={{0,1},{2,op.size()},{input.size()-1,1}};
+        ArithmeticParser parser{input.data(),tokens,3};
+        parser.full=true;parser.pos=1;
+        const auto power=parser.precedence();
+        parser.pos=0;
+        const auto root=parser.expr();
+        if(root<0)return 8;
+        for(int prior:{0,1}){
+            const int expected=prior&&power==30?-1:static_cast<int>(parser.nodes[root].op);
+            if(sk_infix(power,op.front(),op.size(),prior)!=expected)return 9;
+        }
+    }
+    for(int op:{3,4,5})for(int a:{0,1,2})for(int b:{0,1,2}){
+        const int expect=op==3?(b==0?0:-1):b==1?0:op==4&&a==1?1:-1;
+        if(sk_identity(op,a,b)!=expect)return 10;
+    }
     for(int op=0;op<=static_cast<int>(ExprOp::positive);++op){
         if(op==static_cast<int>(ExprOp::name)||op==static_cast<int>(ExprOp::call))continue;
         for(int count=0;count<=3;++count)for(int mask=0;mask<(1<<count);++mask){

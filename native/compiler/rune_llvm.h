@@ -124,6 +124,10 @@ struct LLVMFunction {
         }
         const auto& n=e.nodes[static_cast<std::size_t>(i)];
         const auto arg=[&](int j){return expr(e,n.args[j]);};
+        if(optimize){
+            const int identity=identity_child(e,n);
+            if(identity>=0)return arg(identity);
+        }
         const auto t=llvm_type(e.types.kinds[i]);
         if(n.op==ExprOp::literal)return llvm_number(decimal(token(e,n)));
         if(n.op==ExprOp::truth)return token(e,n)=="true"?"1":"0";
@@ -393,7 +397,9 @@ struct LLVMFunction {
             if(function.inputs[i].type==Kind::number)(void)finite(locals[i]);
             else line("call void @skell_checked_truth(i32 "+locals[i]+")");
         }
-        for(const auto& l:function.locals){
+        bool second=false;
+        for(std::size_t pc=0;pc<function.locals.size();++pc){
+            const auto& l=function.locals[pc];
             if(is_move_op(l.expr.nodes.back().op)||is_borrow_op(l.expr.nodes.back().op))active_owner=l.symbol.name.substr(0,l.symbol.name.size()-8);
             const auto slot="%slot"+std::to_string(locals.size());
             const auto type=llvm_type(l.symbol.type);
@@ -420,6 +426,22 @@ struct LLVMFunction {
             case Flow::repeat:{
                 const auto count=evaluate();
                 const auto trips=checked_integer(count,llvm_number(static_cast<double>(l.operand)),true);
+                const auto closed=ranges.collapsed.find(pc);
+                if(closed!=ranges.collapsed.end()){
+                    const auto target=function.locals[pc+1].operand;
+                    const auto id=std::to_string(target);
+                    const auto before=instruction("load double, ptr %slot"+id);
+                    const auto delta=instruction("fmul double "+count+", "+llvm_number(closed->second));
+                    const auto after=instruction("fadd double "+before+", "+delta);
+                    const auto empty=instruction("icmp eq i64 "+trips+", 0");
+                    const auto final_value=instruction("select i1 "+empty+", double "+before+", double "+after);
+                    line("store double "+final_value+", ptr %slot"+id);
+                    if(counters.count(target)){
+                        const auto exact=instruction("fptosi double "+final_value+" to i64");
+                        line("store i64 "+exact+", ptr %idx"+id);
+                    }
+                    locals.resize(locals.size()+3);pc+=2;continue;
+                }
                 line("store i64 "+trips+", ptr "+slot);
                 Frame loop{label(),label()};
                 line("br label %"+loop.head);enter(loop.head);
@@ -432,6 +454,23 @@ struct LLVMFunction {
             }
             case Flow::finish:{
                 const auto loop=frames.back();frames.pop_back();
+                if(guarded&&ranges.paired.count(l.operand)){
+                    if(!second){
+                        // Test the same remaining count before the second
+                        // sweep. Odd counts leave via the original exit.
+                        const auto slot_id=std::to_string(function.inputs.size()+l.operand);
+                        const auto left=instruction("load i64, ptr %slot"+slot_id);
+                        const auto done=instruction("icmp eq i64 "+left+", 0");
+                        const auto body=label();
+                        line("br i1 "+done+", label %"+loop.exit+", label %"+body);enter(body);
+                        const auto remaining=instruction("sub nuw i64 "+left+", 1");
+                        line("store i64 "+remaining+", ptr %slot"+slot_id);
+                        frames.push_back(loop);second=true;pc=l.operand;
+                        locals.resize(function.inputs.size()+pc+1);
+                        continue;
+                    }
+                    second=false;
+                }
                 // Avoid premature full unrolling before the vectorizer
                 // can consider dependence checks and contiguous accesses.
                 bool vector_candidate=guarded&&function.locals[l.operand].operand>=8;
@@ -857,9 +896,10 @@ entry:
     for(const auto& code:emitted)result+=code;
     for(const auto& code:specialized)result+=code;
     if(result.find("!llvm.loop !0")!=std::string::npos)result+=R"IR(
-!0 = distinct !{!0, !1, !2}
+!0 = distinct !{!0, !1, !2, !3}
 !1 = !{!"llvm.loop.unroll.disable"}
 !2 = !{!"llvm.loop.vectorize.enable", i1 true}
+!3 = !{!"llvm.loop.interleave.count", i32 2}
 )IR";
     if(cache){
         cache->module_key.clear();

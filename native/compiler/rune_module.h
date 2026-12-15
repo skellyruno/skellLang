@@ -175,7 +175,7 @@ inline std::vector<std::size_t> tensor_shape(const Function& f,View name){
     }
     return shape;
 }
-inline std::vector<View> split_indices(View source){
+inline std::vector<View> split_indices(View source,std::size_t maximum=4){
     std::vector<View> parts;
     std::size_t start=0;int depth=0;
     for(std::size_t i=0;i<=source.size();++i){
@@ -186,7 +186,7 @@ inline std::vector<View> split_indices(View source){
             if(source[i]!=','||depth)continue;
         }
         auto part=trim(source.substr(start,i-start));
-        if(depth||part.empty()||parts.size()>=4)throw std::runtime_error("invalid tensor indices");
+        if(depth||part.empty()||parts.size()>=maximum)throw std::runtime_error("invalid tensor indices");
         parts.push_back(part);start=i+1;
     }
     return parts;
@@ -962,47 +962,82 @@ inline std::uint32_t work_budget(const Function& f){
     }
     return static_cast<std::uint32_t>(total);
 }
-// Private read-only recipes are verified once with symbolic shape slots.
-// Inline typed nodes at the call site. No pointer, writable alias or
-// collection-valued result crosses the scalar host ABI.
-struct ReadRecipe {
-    std::string owner;
-    std::size_t rank=0;
+// Borrowed recipes are hygienically inlined, so exclusive access finishes
+// at the end of the call. The host ABI cannot observe a borrowed address.
+struct BorrowParam {std::string name;std::size_t rank;bool writable;};
+struct BorrowRecipe {
+    std::vector<BorrowParam> params;
+    std::size_t slots=0;
     Function body;
+    bool contains(View name)const{
+        for(const auto& param:params)if(param.name==name)return true;
+        return false;
+    }
 };
-inline Expression read_call(View source,const Module& m,Function& f,
-                            const std::vector<ReadRecipe>& readers,bool binding){
+inline View allocation_root(const Function& f,View owner){
+    for(std::size_t depth=0;depth<f.locals.size();++depth){
+        const auto& e=f.locals.at(length_slot(f,owner)-f.inputs.size()).expr;
+        const auto& n=e.nodes.back();
+        if(is_alloc_op(n.op))return owner;
+        if(!is_move_op(n.op)&&!is_borrow_op(n.op))break;
+        owner=token(e,n);
+    }
+    throw std::runtime_error("invalid ownership chain");
+}
+inline Expression borrow_call(View source,const Module& m,Function& f,
+                            const std::vector<BorrowRecipe>& readers,bool binding){
     const auto open=source.find('(');
     if(open==View::npos||source.back()!=')')return parse_expression(source,m,f);
     for(const auto& reader:readers){
         const auto& body=reader.body;
         if(trim(source.substr(0,open))!=body.name)continue;
-        const auto actual=split_indices(source.substr(open+1,source.size()-open-2));
-        if(actual.size()!=body.inputs.size()+1)throw std::runtime_error("borrowed argument count");
-        const auto owner=actual[0];
-        if(!valid_name(owner)||!has_heap(f,owner)||!heap_readable(f,owner)||heap_text(f,owner)||
-           tensor_shape(f,owner).size()!=reader.rank)
-            throw std::runtime_error("expected live readable numeric owner with matching rank");
+        const auto actual=split_indices(source.substr(open+1,source.size()-open-2),8);
+        const auto borrowed=reader.params.size();
+        if(actual.size()!=body.inputs.size()+borrowed)throw std::runtime_error("borrowed argument count");
+        for(std::size_t i=0;i<borrowed;++i){
+            const auto owner=actual[i];
+            const auto& param=reader.params[i];
+            if(!valid_name(owner)||!has_heap(f,owner)||!heap_readable(f,owner)||heap_text(f,owner)||
+               tensor_shape(f,owner).size()!=param.rank||(param.writable&&!heap_can_store(f,owner)))
+                throw std::runtime_error("borrowed shape or access mismatch");
+            for(std::size_t j=0;j<i;++j){
+                if((param.writable||reader.params[j].writable)&&allocation_root(f,owner)==allocation_root(f,actual[j]))
+                    throw std::runtime_error("overlapping mutable arguments");
+            }
+        }
         for(std::size_t i=0;i<body.inputs.size();++i){
-            if(!valid_name(actual[i+1])||local_kind(f,actual[i+1])!=body.inputs[i].type)
+            if(!valid_name(actual[i+borrowed])||local_kind(f,actual[i+borrowed])!=body.inputs[i].type)
                 throw std::runtime_error("expected named scalar argument of matching type");
         }
-        const auto skip=1+reader.rank,base=f.locals.size();
-        if(base+body.locals.size()-skip+(binding?1:0)>32)throw std::runtime_error("borrowed call slot budget");
+        const auto skip=reader.slots,base=f.locals.size();
+        // Charge the caller for new bindings and live loop counters.
+        // Assignments reuse existing storage. Both recipe bodies are
+        // independently capped and work_budget charges every expansion.
+        std::size_t slots=base+(binding?1:0);
+        for(std::size_t i=skip;i<body.locals.size();++i){
+            const auto flow=body.locals[i].flow;
+            if(flow==Flow::variable||flow==Flow::value||flow==Flow::repeat)++slots;
+        }
+        if(slots>32)throw std::runtime_error("borrowed call slot budget");
         const auto key=[&](std::size_t i){return std::string("#read")+std::to_string(base+i-skip);};
         const auto bind=[&](Expression e){
             for(auto& n:e.nodes){
                 std::string target;
-                if(n.op==ExprOp::lookup||n.op==ExprOp::heap_length){
-                    if(token(e,n)!=reader.owner)throw std::runtime_error("invalid borrowed access");
-                    target=std::string(owner);
+                if(n.op==ExprOp::lookup||n.op==ExprOp::heap_length||n.op==ExprOp::heap_store){
+                    for(std::size_t i=0;i<borrowed;++i)if(token(e,n)==reader.params[i].name)target=std::string(actual[i]);
+                    if(target.empty())throw std::runtime_error("invalid borrowed access");
                 }else if(n.op==ExprOp::name){
                     const auto slot=local_index(body,token(e,n));
-                    if(slot<body.inputs.size())target=std::string(actual[slot+1]);
+                    if(slot<body.inputs.size())target=std::string(actual[slot+borrowed]);
                     else{
                         const auto index=slot-body.inputs.size();
-                        if(!index||index>=body.locals.size())throw std::runtime_error("invalid borrowed slot");
-                        target=index<skip?shape_key(owner,index-1):key(index);
+                        if(index>=body.locals.size())throw std::runtime_error("invalid borrowed slot");
+                        if(index>=skip)target=key(index);
+                        else{
+                            for(std::size_t i=0;i<borrowed;++i)for(std::size_t axis=0;axis<reader.params[i].rank;++axis)
+                                if(token(e,n)==shape_key(reader.params[i].name,axis))target=shape_key(actual[i],axis);
+                            if(target.empty())throw std::runtime_error("borrowed pointer escape");
+                        }
                     }
                 }else continue;
                 if(e.source.size()+1+target.size()>512)throw std::runtime_error("borrowed expression budget");
@@ -1037,8 +1072,8 @@ inline Module parse_module(View source,Module m={}){
         return text=="T"?specialization:kind(text);
     };
     Blocks blocks;
-    std::vector<ReadRecipe> readers;
-    ReadRecipe reading;
+    std::vector<BorrowRecipe> readers;
+    BorrowRecipe reading;
     Function f;bool active=false,header=false,ended=false;
     std::size_t rows=0,line=0;
     while(!source.empty()){
@@ -1052,10 +1087,10 @@ inline Module parse_module(View source,Module m={}){
             if(!header){if(s!="skelly rune 2")throw std::runtime_error("expected skelly rune 2");header=true;continue;}
             if(ended)throw std::runtime_error("nothing follows awaken");
             if(active){
-                if(!reading.owner.empty()&&
-                   (prefix(s,"skell exit ")||prefix(s,"skell put ")||prefix(s,"skell scan ")||
+                if(!reading.params.empty()&&
+                   (prefix(s,"skell exit ")||prefix(s,"skell scan ")||
                     prefix(s,"skell release ")||prefix(s,"skell resize ")||prefix(s,"skell endborrow ")))
-                    throw std::runtime_error("borrowed recipe requires read-only access and one final return");
+                    throw std::runtime_error("borrowed recipe cannot change lifetimes or exit early");
                 if(f.returns.nodes.empty()&&blocks.statement(f,m,s))continue;
                 if(!blocks.stack.empty()&&!prefix(s,"skell put "))
                     throw std::runtime_error("block requires set, put, exit, repeat, if or matching terminator");
@@ -1073,9 +1108,9 @@ inline Module parse_module(View source,Module m={}){
                         verify(f.returns);
                     }
                     f.cost=work_budget(f);
-                    if(reading.owner.empty())m.functions.push_back(std::move(f));
+                    if(reading.params.empty())m.functions.push_back(std::move(f));
                     else{
-                        reading.body=std::move(f);readers.push_back(std::move(reading));reading=ReadRecipe{};
+                        reading.body=std::move(f);readers.push_back(std::move(reading));reading=BorrowRecipe{};
                     }
                     f=Function{};active=false;
                     if(specialization==Kind::number){
@@ -1091,7 +1126,7 @@ inline Module parse_module(View source,Module m={}){
                     if(!valid_name(name)||collection_name(f,name)||f.locals.size()>=32||local_kind(f,name)!=Kind::invalid||m.find(name)!=m.functions.size())
                         throw std::runtime_error("invalid or duplicate local");
                     const auto annotation=as==View::npos?View{}:declaration.substr(as+4);
-                    if(!reading.owner.empty()&&(name==reading.owner||annotation=="numbers"||annotation=="tensor"||
+                    if(!reading.params.empty()&&(reading.contains(name)||annotation=="numbers"||annotation=="tensor"||
                        annotation=="text"||annotation=="record"))throw std::runtime_error("borrowed recipe requires scalar locals");
                     if(annotation=="tensor"){
                         const auto value=s.substr(sep+3);
@@ -1120,7 +1155,7 @@ inline Module parse_module(View source,Module m={}){
                         else collection(f,m,name,value,annotation=="record");
                         continue;
                     }
-                    auto e=reading.owner.empty()?read_call(s.substr(sep+3),m,f,readers,true):parse_expression(s.substr(sep+3),m,f);
+                    auto e=reading.params.empty()?borrow_call(s.substr(sep+3),m,f,readers,true):parse_expression(s.substr(sep+3),m,f);
                     const Kind t=e.types.kinds[e.nodes.size()-1];
                     if(annotation=="u32"&&t==Kind::number){
                         // A checked refinement, not wrapping arithmetic.
@@ -1143,7 +1178,7 @@ inline Module parse_module(View source,Module m={}){
                 }else if(prefix(s,"skell release ")){
                     release_collection(f,s.substr(14));
                 }else if(prefix(s,"skell return ")){
-                    auto e=reading.owner.empty()?read_call(s.substr(13),m,f,readers,false):parse_expression(s.substr(13),m,f);
+                    auto e=reading.params.empty()?borrow_call(s.substr(13),m,f,readers,false):parse_expression(s.substr(13),m,f);
                     if(e.types.kinds[e.nodes.size()-1]!=f.result)throw std::runtime_error("return type mismatch");
                     f.returns=std::move(e);
                 }else throw std::runtime_error("invalid function body");
@@ -1192,21 +1227,26 @@ inline Module parse_module(View source,Module m={}){
                     for(;;){
                         const auto comma=s.find(',');const auto param=trim(s.substr(0,comma));
                         const auto as=param.find(" as ");
-                        if(as==View::npos||f.inputs.size()>=8)throw std::runtime_error("invalid parameter");
+                        if(as==View::npos||f.inputs.size()+reading.params.size()>=8)throw std::runtime_error("invalid parameter");
                         const auto key=param.substr(0,as);const auto t=declared_kind(param.substr(as+4));
                         const auto annotation=param.substr(as+4);
-                        if(annotation=="borrowed numbers"||annotation=="borrowed tensor"){
-                            if(generic||!valid_name(key)||!f.inputs.empty()||!reading.owner.empty()||m.find(key)!=m.functions.size())
-                                throw std::runtime_error("first parameter must be the sole borrow");
-                            reading.owner=std::string(key);reading.rank=annotation=="borrowed tensor"?2:0;
-                            f.locals.push_back({{length_key(key),Kind::number},heap_statement(ExprOp::heap_borrow,key)});
-                            for(std::size_t i=0;i<reading.rank;++i)
+                        const bool writable=prefix(annotation,"borrowmut ");
+                        if(annotation=="borrowed numbers"||annotation=="borrowed tensor"||
+                           annotation=="borrowmut numbers"||annotation=="borrowmut tensor"){
+                            if(generic||!valid_name(key)||!f.inputs.empty()||reading.contains(key)||m.find(key)!=m.functions.size())
+                                throw std::runtime_error("distinct borrows must precede scalar parameters");
+                            const std::size_t rank=annotation.find("tensor")!=View::npos?2:0;
+                            reading.params.push_back({std::string(key),rank,writable});
+                            reading.slots+=1+rank;
+                            // Symbolic owners exist only during verification. They
+                            // are replaced by caller storage before either backend.
+                            f.locals.push_back({{length_key(key),Kind::number},heap_statement(writable?ExprOp::heap_alloc:ExprOp::heap_borrow,key)});
+                            for(std::size_t i=0;i<rank;++i)
                                 f.locals.push_back({{shape_key(key,i),Kind::number},slot_expression(shape_key(key,i))});
                             if(comma==View::npos)break;
                             s.remove_prefix(comma+1);continue;
                         }
-                        if(!reading.owner.empty()&&f.inputs.size()>=3)throw std::runtime_error("borrowed scalar parameter budget");
-                        if(key==reading.owner||!valid_name(key)||t==Kind::invalid||local_kind(f,key)!=Kind::invalid||m.find(key)!=m.functions.size())
+                        if(reading.contains(key)||!valid_name(key)||t==Kind::invalid||local_kind(f,key)!=Kind::invalid||m.find(key)!=m.functions.size())
                             throw std::runtime_error("invalid or duplicate parameter");
                         typed=typed||param.substr(as+4)=="T";
                         f.inputs.push_back(Symbol{std::string(key),t});

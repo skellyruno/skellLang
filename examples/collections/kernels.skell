@@ -1,0 +1,73 @@
+skelly rune 2
+# Exclusive destination and shared sources. The sources may coincide.
+skell recipe combine with dst as borrowmut numbers, a as borrowed numbers, b as borrowed numbers, scale as number yields number
+skell let n = length dst
+skell var i = 0
+skell var left = 0
+skell var right = 0
+skell repeat n limit 1024
+    skell set left = lookup a at i
+    skell set right = lookup b at i
+    skell put dst at i = left+scale*right
+    skell set i = i+1
+skell endrepeat
+skell return n
+skell end
+
+skell recipe shared with n as number, x as number yields number
+skell let data as numbers = allocate n
+skell let result as numbers = allocate n
+skell put data at n-1 = x
+skell let scale = 2
+skell let count = combine(result,data,data,scale)
+skell return lookup result at count-1
+skell end
+
+# Dense square product with independent, dynamically checked axes.
+skell recipe product with output as borrowmut tensor, a as borrowed tensor, b as borrowed tensor, n as number yields number
+skell var i = 0
+skell var j = 0
+skell var p = 0
+skell var x = 0
+skell var y = 0
+skell var acc = 0
+skell repeat n limit 8
+    skell set j = 0
+    skell repeat n limit 8
+        skell set p = 0
+        skell set acc = 0
+        skell repeat n limit 8
+            skell set x = cell a at i,p
+            skell set y = cell b at p,j
+            skell set acc = acc+x*y
+            skell set p = p+1
+        skell endrepeat
+        skell put output at i,j = acc
+        skell set j = j+1
+    skell endrepeat
+    skell set i = i+1
+skell endrepeat
+skell return acc
+skell end
+
+skell recipe entry with n as number, x as number, y as number yields number
+skell let a as tensor = allocate n,n
+skell let b as tensor = allocate n,n
+skell let c as tensor = allocate n,n
+skell put a at 0,n-1 = x
+skell put b at n-1,0 = y
+skell let last = product(c,a,b,n)
+skell return cell c at 0,0
+skell end
+
+skell recipe stride with count as number yields number
+skell var position = 17
+skell repeat count limit 4096
+    skell set position = position+13
+skell endrepeat
+skell return position
+skell end
+reveal shared
+reveal entry
+reveal stride
+awaken

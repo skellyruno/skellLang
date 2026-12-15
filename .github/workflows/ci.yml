@@ -125,12 +125,13 @@ jobs:
           build-frontend/raw-flow
           build-frontend/skell compile examples/collections/solvers.skell solvers.ll
           build-frontend/skell compile examples/collections/borrowed.skell borrowed.ll
+          build-frontend/skell compile examples/collections/kernels.skell kernels.ll
           rustc --edition 2021 -O --crate-type staticlib tests/native/ranges.rs -o build-frontend/libranges.a
-          clang++ -std=c++17 -O3 -ffp-contract=off tests/native/ranges.cpp solvers.ll borrowed.ll build-frontend/libranges.a -ldl -pthread -o build-frontend/ranges
+          clang++ -std=c++17 -O3 -ffp-contract=off tests/native/ranges.cpp solvers.ll borrowed.ll kernels.ll build-frontend/libranges.a -ldl -pthread -o build-frontend/ranges
           build-frontend/ranges
           python - <<'PY'
           import signal, subprocess
-          for case in ["overflow","axis","dimensions","fraction","probe"]:
+          for case in ["overflow","axis","dimensions","fraction","probe","stride","kernel"]:
               run=subprocess.run(["build-frontend/ranges",case],timeout=10)
               assert run.returncode == -signal.SIGILL, (case,run.returncode)
           PY
@@ -146,6 +147,8 @@ jobs:
           cmp scanner.ll stage2.ll
           build-frontend/stage2 compile examples/collections/borrowed.skell stage2-borrowed.ll
           cmp borrowed.ll stage2-borrowed.ll
+          build-frontend/stage2 compile examples/collections/kernels.skell stage2-kernels.ll
+          cmp kernels.ll stage2-kernels.ll
           build-frontend/stage2 compile examples/collections/main.skell stage2-mix.ll --module examples/collections/math.skell
           cmp mix.ll stage2-mix.ll
           build-frontend/stage2 check examples/package/main.skell --package examples/package/package.skell
@@ -210,6 +213,9 @@ jobs:
           node tests/native/check_batch_module.mjs skell-batch.mjs
           node tests/native/check_gpu_recovery.mjs skell-batch.mjs
           node benchmarks/owned_batch.mjs skell-batch.mjs
+          node benchmarks/tensor.mjs skell-batch.mjs
+          node benchmarks/closed_form.mjs build-frontend/skell
+          if command -v julia >/dev/null; then julia --startup-file=no benchmarks/tensor.jl; fi
           build-frontend/skell compile examples/RuneTransform.skell transform.mjs
           node benchmarks/fused_owned.mjs transform.mjs
           python tests/native/browser_service.py skell-service skell-batch.mjs
@@ -220,7 +226,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y mesa-vulkan-drivers
           fi
-          python -m pip install wgpu==0.31.1
+          python -m pip install wgpu==0.31.1 numpy
           export XDG_RUNTIME_DIR="$RUNNER_TEMP"
           python tests/native/check_shader.py skell-batch.mjs
       - name: Standalone compiler execution parity
