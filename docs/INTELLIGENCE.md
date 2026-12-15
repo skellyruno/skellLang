@@ -602,3 +602,7 @@ algorithm is explicit opt-in research; production defaults unchanged.
 ## Phase XXXI — exact structural orbit discovery
 
 See [Phase XXXI qualification](PHASE_XXXI_QUALIFICATION.md) for finite-difference closure, exact modular binomial evaluation, two generated backends, independent native/Wasm qualification and stronger C++ and LLVM baseline measurements. Research path remains explicit opt-in. Preserve negative neural budget-allocation and simple-loop optimization results.
+
+## Phase XXXII — recursive discovery intelligence
+
+See [Phase XXXII qualification](PHASE_XXXII_QUALIFICATION.md) for exact modular observable recurrences, independently replayed certificates, two generated execution architectures, learned proof scheduling and strong baseline comparisons. No production compiler rewrite.

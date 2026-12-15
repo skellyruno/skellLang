@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXXII — recursive discovery intelligence
+
+Base 9daf699 passed 9/9 CI (49640627109). Exact monic observable recurrence synthesis (unit pivots plus division-free invariant closure), independent polynomial certificate replay, two native/Wasm binary powering emitters. 12 maps, 54,400 checks each; previous 66,048-check backends rerun. Strong C++ significant-bit fast doubling baseline: 4096-step Skell right 19.53 ns vs optimized Skell loop 1135.66 ns, C++ doubling 24.95 ns; max-count left faster than right, no global default. Learned proof-method ordering on 18/9/12 maps: validation 44 vs58, held-out 86 vs110 substitutions, 10/12 admitted with same coverage; not wall-clock improvement. Checked CLI and local profile ledger, no automatic production use. See docs/PHASE_XXXII_QUALIFICATION.md. Full CI pending.
+
+
 ## Phase XXXI — NEM VA RU: exact nonlinear orbit discovery
 
 Base 5a328b0 passed 9/9 CI (49637421354). Bounded symbolic finite-difference closure generates exact modular Rune 2 candidates, number/word and typed-u64 modes. Six maps incl three-state nonlinear, order-six and modular-only closure. Each passes 66,048 native/Wasm output checks, now 190 traps and 6 rejection fixtures. Typed coupled map 1.54–1.56x vs optimized Skell loop, 1.61x vs first generated code; checked C++ closed form still faster. Simple loop already optimized by LLVM; no promotion. 80 new neural trajectories replay 37.5% lower update budget, same 2597/2700 accuracy but Iris loss worsens; retain full search. Second validation-derived guard tested on 80 further new trajectories: 2599/2700 both, 18/20 winner match, replay 15.94% fewer updates, Iris loss still regresses; no promotion. Checked CLI with exclusive output creation added. Prior affine/cipher local regression passes. See docs/PHASE_XXXI_QUALIFICATION.md. Full CI pending; no production change.
