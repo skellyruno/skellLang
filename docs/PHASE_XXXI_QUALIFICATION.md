@@ -38,7 +38,10 @@ pass 12,288 sequential reference output words, 24,576 full-u32 count
 output words (independently evaluated direct-state finite differences
 and Python arbitrary-precision binomial coefficients), 24,576
 composition output words, 4,608 Wasm output words: 66,048 per emitter.
-Each rejects 90 invalid Wasm input cases, six unsupported maps.
+Initial test rejected 90 invalid Wasm input cases per backend; final
+regression checks every export (190 invalid inputs per backend) and
+verifies native output domain before integer conversion. Six unsupported
+maps rejected. Both complete 66,048-check reruns passed locally.
 Counts 0..2^32-1, random full-width state. Totals include multiple
 checks of the same generated families, not independent datasets.
 Previous affine test rerun: 45,000 native comparisons, 2,440 Wasm,
@@ -95,3 +98,30 @@ machine-code generation, GPU partitioning, self-hosting, new discovery
 policies and strong cross-domain neural transfer remain open.
 Rust/Zig/Julia/C#/GPU comparison not rerun in this pass. Quick4 not
 recovered; used exact CI artifact, no production modifications.
+
+## Second learning iteration and usable generator
+
+Use the first 20 splits as development validation trajectories only.
+Nine margins (0,.05,.1,.2,.3,.5,1,2,infinity) around the best early
+validation loss, always retain at least two candidates. Select the
+minimum total survivor count among policies retaining every eventual
+validation winner on development; margin 2 chosen (68/80 survivors,
+20/20 winner retention). Freeze before new seeds 271,277,281,283,293.
+Second independent 80 training trajectories on the same four datasets,
+same 600 steps/candidate. Guarded policy vs full search: 2599/2700 both,
+18/20 exact winner match; budget replay 40350 vs48000 updates
+(15.9375% fewer). Breast cancer 554/570, digits 1726/1800,
+iris148/150,wine171/180 both. Iris mean test loss .097378 vs .047380;
+other three identical. No promotion. This is new seed generalization
+within the same datasets, not transfer to unseen domains. Actual
+experiment still computed complete trajectories; no deployed wall-time
+speedup claim. Preserve all development and independent records.
+
+tools/discover_orbit.py exposes checked explicit synthesis:
+python tools/discover_orbit.py --compiler build-frontend/skell --output
+new.skell 'x+3' 'y+2*x' 'z+y*y' (run as one command).
+Uses actual compiler check in temporary directory before exclusive
+creation. Local typed and number output generation passed; existing
+destination and nonclosing map rejected without replacing any source.
+No arbitrary evaluation of input. CI exercises both generator modes
+and CLI refusal. Keep strict compiler behavior unchanged.

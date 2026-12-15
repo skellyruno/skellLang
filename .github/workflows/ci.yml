@@ -103,6 +103,11 @@ jobs:
         run: |
           python tests/native/qualify_orbits.py build-frontend/skell
           python tests/native/qualify_orbits.py build-frontend/skell --number
+          python tools/discover_orbit.py --compiler build-frontend/skell --output build-frontend/generated-orbit.skell 'x+3' 'y+2*x' 'z+y*y'
+          if python tools/discover_orbit.py --compiler build-frontend/skell --output build-frontend/generated-orbit.skell 'x+1'; then exit 1; fi
+          if python tools/discover_orbit.py --compiler build-frontend/skell --output build-frontend/rejected-orbit.skell 'x*x'; then exit 1; fi
+          test ! -e build-frontend/rejected-orbit.skell
+          python tools/discover_orbit.py --compiler build-frontend/skell --output build-frontend/generated-orbit-number.skell --number 'x+2' 'y+x*x*x*x*x'
       - name: Evolve and resume public synthetic architecture lineage
         if: runner.os == 'Linux'
         run: |

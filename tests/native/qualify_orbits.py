@@ -12,7 +12,7 @@ FAMILIES=(('x+1','y+x*x'),('x+3','y+2*x','z+y*y'),('x+1','y+x*x*x'),('x+y','y+3'
 # Independently written simultaneous-update references, deliberately do not
 # call the symbolic parser or substitution implementation.
 STEPS=(lambda x,y:((x+1)&MASK,(y+x*x)&MASK),lambda x,y,z:((x+3)&MASK,(y+2*x)&MASK,(z+y*y)&MASK),lambda x,y:((x+1)&MASK,(y+x*x*x)&MASK),lambda x,y:((x+y)&MASK,(y+3)&MASK),lambda x,y:((x+2)&MASK,(y+x**5)&MASK),lambda x:((x+2147483648*x)&MASK,))
-NODE=r'''const fs=require('node:fs'),a=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));const f=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;let n=0;for(const [count,state,expected] of a){for(let j=0;j<state.length;j++){if(f['jump'+j](count,...state)!==expected[j])throw Error('Wasm mismatch');n++;}}let traps=0;const dim=a[0][1].length;for(let i=0;i<=dim;i++)for(const bad of [-1,.5,4294967296,Infinity,NaN]){let args=Array(dim+1).fill(0);args[i]=bad;let rejected=false;try{f.jump0(...args);}catch(e){rejected=true;}if(!rejected)throw Error('invalid word accepted');traps++;}console.log('Wasm:',n,'exact output words;',traps,'invalid-input traps');'''
+NODE=r'''const fs=require('node:fs'),a=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));const f=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;let n=0;for(const [count,state,expected] of a){for(let j=0;j<state.length;j++){if(f['jump'+j](count,...state)!==expected[j])throw Error('Wasm mismatch');n++;}}let traps=0;const dim=a[0][1].length;for(let j=0;j<dim;j++)for(let i=0;i<=dim;i++)for(const bad of [-1,.5,4294967296,Infinity,NaN]){let args=Array(dim+1).fill(0);args[i]=bad;let rejected=false;try{f['jump'+j](...args);}catch(e){rejected=true;}if(!rejected)throw Error('invalid word accepted');traps++;}console.log('Wasm:',n,'exact output words;',traps,'invalid-input traps');'''
 def numerical_jump(step,state,count):
     # Independent integer-valued interpolation from actual sequential states.
     # No symbolic coefficients or extracted monomials are used.
@@ -38,7 +38,11 @@ def main(compiler,typed=True):
             lib=ctypes.CDLL(str(so));functions=[]
             for j in range(len(expressions)):
                 f=getattr(lib,'sk_jump'+str(j));f.argtypes=[ctypes.c_double]*(len(expressions)+1);f.restype=ctypes.c_double;functions.append(f)
-            def run(n,s):return tuple(int(f(n,*s)) for f in functions)
+            def run(n,s):
+                values=tuple(f(n,*s) for f in functions)
+                if any(not math.isfinite(v) or not 0<=v<=MASK or v!=int(v) for v in values):
+                    raise AssertionError('native result outside exact word domain')
+                return tuple(int(v) for v in values)
             cases=[];width=len(expressions)
             for trial in range(1024):
                 n=trial if trial<128 else rng.randrange(4097);s=tuple(rng.getrandbits(32) for _ in expressions);expected=s
