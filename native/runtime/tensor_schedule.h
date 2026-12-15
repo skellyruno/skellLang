@@ -8,6 +8,12 @@
 #include <stdexcept>
 #include <vector>
 #include <utility>
+#if defined(_M_X64) || defined(__x86_64__)
+#include <emmintrin.h>
+#endif
+#if defined(SKELL_MS_SIMD) && defined(_M_X64)
+#include <intrin.h>
+#endif
 #if (defined(__GNUC__) || defined(__clang__)) && defined(__x86_64__) && !defined(_MSC_VER)
 #include <immintrin.h>
 #define SKELL_RESEARCH_AVX2 1
@@ -29,8 +35,13 @@ inline void row(const double* a,const double* b,double* c,Shape s){
     for(std::size_t i=0;i<s.rows;++i)for(std::size_t k=0;k<s.inner;++k)
         for(std::size_t j=0;j<s.cols;++j)c[i*s.cols+j]+=a[i*s.inner+k]*b[k*s.cols+j];
 }
+#if SKELL_RESEARCH_AVX2 || defined(SKELL_AVX_UNIT)
 #if SKELL_RESEARCH_AVX2
-__attribute__((target("avx2")))
+#define SKELL_AVX_FN __attribute__((target("avx2")))
+#else
+#define SKELL_AVX_FN
+#endif
+SKELL_AVX_FN
 inline void vector_row(const double* a,const double* b,double* c,Shape s){
     for(std::size_t i=0;i<s.rows;++i){
         std::size_t j=0;
@@ -49,11 +60,9 @@ inline void vector_row(const double* a,const double* b,double* c,Shape s){
         }
     }
 }
-#endif
-#if SKELL_RESEARCH_AVX2
 // Four independent sums share each broadcast. No horizontal
 // reductions or contraction: each output sees increasing k.
-__attribute__((target("avx2")))
+SKELL_AVX_FN
 inline void tiled(const double* a,const double* b,double* c,Shape s){
     for(std::size_t i=0;i<s.rows;++i){
         std::size_t j=0;
@@ -78,12 +87,27 @@ inline void tiled(const double* a,const double* b,double* c,Shape s){
         }
     }
 }
+#undef SKELL_AVX_FN
+#endif
+#if defined(SKELL_MS_SIMD) && defined(_M_X64)
+void windows_tile(const double*,const double*,double*,Shape);
+inline bool windows_avx2(){
+    int r[4]{};
+    __cpuid(r,0);
+    if(r[0]<7)return false;
+    __cpuidex(r,1,0);
+    if((r[2]&0x18000000)!=0x18000000||(_xgetbv(0)&6)!=6)return false;
+    __cpuidex(r,7,0);
+    return (r[1]&32)!=0;
+}
 #endif
 struct Choice {const char* name;Kernel run;};
 inline std::vector<Choice> choices(){
     std::vector<Choice> out{{"dot",dot},{"row",row}};
 #if SKELL_RESEARCH_AVX2
     __builtin_cpu_init();if(__builtin_cpu_supports("avx2")){out.push_back({"avx2",vector_row});out.push_back({"avx2x4",tiled});}
+#elif defined(SKELL_MS_SIMD) && defined(_M_X64)
+    if(windows_avx2())out.push_back({"avx2x4",windows_tile});
 #endif
     return out;
 }
@@ -184,9 +208,30 @@ class Prepared {
     std::array<Kernel,64> kernels_{};
     std::vector<Values> arena_;
     std::size_t count_=0;
-    static void validate(const Values& v){
-        for(double x:v)if(!std::isfinite(x)||std::abs(x)>1e100)
-            throw std::domain_error("graph numeric domain");
+    template<Op operation>
+    static void process(const Values& v,const Values* b=nullptr,Values* output=nullptr){
+        // Ordered comparisons reject NaNs and both infinities.
+        std::size_t i=0;
+#if defined(_M_X64) || defined(__x86_64__)
+        auto valid=_mm_castsi128_pd(_mm_set1_epi32(-1));
+        const auto mask=_mm_set1_pd(-0.0),limit=_mm_set1_pd(1e100);
+        for(;i+2<=v.size();i+=2){
+            auto pair=_mm_loadu_pd(v.data()+i);
+            if constexpr(operation==Op::add)pair=_mm_add_pd(pair,_mm_loadu_pd(b->data()+i));
+            if constexpr(operation==Op::relu)pair=_mm_max_pd(pair,_mm_setzero_pd());
+            if constexpr(operation!=Op::input)_mm_storeu_pd(output->data()+i,pair);
+            const auto magnitude=_mm_andnot_pd(mask,pair);
+            valid=_mm_and_pd(valid,_mm_cmple_pd(magnitude,limit));
+        }
+        if(_mm_movemask_pd(valid)!=3)throw std::domain_error("graph numeric domain");
+#endif
+        for(;i<v.size();++i){
+            double x=v[i];
+            if constexpr(operation==Op::add)x+=(*b)[i];
+            if constexpr(operation==Op::relu)x=std::max(0.,x);
+            if constexpr(operation!=Op::input)(*output)[i]=x;
+            if(!(std::abs(x)<=1e100))throw std::domain_error("graph numeric domain");
+        }
     }
 public:
     explicit Prepared(const Plan& graph,const std::vector<Measurement>& train={}):nodes_(graph.nodes()){
@@ -230,16 +275,16 @@ public:
             if(n.op==Op::input){
                 const auto& v=inputs[input++];
                 if(v.size()!=n.rows*n.cols||&result==&v)throw std::invalid_argument("graph input or alias");
-                validate(v);refs[i]=&v;continue;
+                process<Op::input>(v);refs[i]=&v;continue;
             }
             auto& out=arena_[slot_[i]];
             const auto& a=*refs[n.a];
-            if(n.op==Op::product)
+            if(n.op==Op::product){
                 kernels_[i](a.data(),refs[n.b]->data(),out.data(),{n.rows,nodes_[n.a].cols,n.cols});
-            else if(n.op==Op::add)
-                for(std::size_t j=0;j<out.size();++j)out[j]=a[j]+(*refs[n.b])[j];
-            else for(std::size_t j=0;j<out.size();++j)out[j]=std::max(0.,a[j]);
-            validate(out);refs[i]=&out;
+                process<Op::input>(out);
+            }else if(n.op==Op::add)process<Op::add>(a,refs[n.b],&out);
+            else process<Op::relu>(a,nullptr,&out);
+            refs[i]=&out;
         }
         const auto& final=*refs[nodes_.size()-1];
         std::copy(final.begin(),final.end(),result.begin());

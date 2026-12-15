@@ -26,6 +26,27 @@ void qualification(const std::vector<Choice>& kernels,const std::vector<Measurem
         }
         std::printf("Executed %s with strict rounding, widths 1..65\n",choice.name);
     }
+    for(std::size_t width=1;width<=65;++width){
+        Plan branch;
+        branch.append({Op::input,1,width});
+        branch.append({Op::input,1,width});
+        branch.append({Op::add,1,width,0,1});
+        branch.append({Op::relu,1,width,2});
+        branch.append({Op::add,1,width,3,3});
+        Prepared prepared(branch);
+        std::vector<Values> inputs{data(width,19),data(width,29)};
+        Values output(width);
+        prepared.execute(inputs,output);
+        if(output!=branch.execute(inputs,dot))throw std::logic_error("elementwise parity");
+        const auto saved=output;
+        for(auto index:{std::size_t(0),width-1}){
+            inputs[0][index]=inputs[1][index]=-1e100;
+            try{prepared.execute(inputs,output);throw std::logic_error("relu hid domain error");}
+            catch(const std::domain_error&){}
+            if(output!=saved)throw std::logic_error("failed graph modified output");
+            inputs[0][index]=inputs[1][index]=0.;
+        }
+    }
     Plan p;
     p.append({Op::input,28,29});p.append({Op::input,29,35});p.append({Op::input,28,35});
     p.append({Op::product,28,35,0,1});p.append({Op::add,28,35,3,2});

@@ -1,5 +1,19 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XX — Windows prepared graph acceleration
+
+Base f2b1f211436edaa14d5511efb7cd2cd54f9d0fe0 passed [9/9](https://github.com/skellyruno/skellLang/actions/runs/49486556086). MSVC x64 now builds a separate AVX2 translation unit for SkellTensorScheduleSmoke. Baseline dispatch checks CPU and OS vector state before calling it. Prepared x64 validation uses SSE2 and checks add and ReLU outputs during computation. Tests include odd widths and negative out-of-domain intermediates hidden by ReLU. This affects the host scheduling API only. Check current draft PR #7 for exact-head qualification.
+
+Repeat the Phase XIX 28×29×35 benchmark with Release SkellTensorScheduleSmoke at both revisions and Julia 1.10.10 --threads=1 --startup-file=no benchmarks/validated_graph.jl. Rotate process order as shown. Windows Ryzen 5 3450U, MSVC 19.51 /O2 /fp:strict. Prepared-selected median/p95 µs per call, 31 batches of 16. Calibration and startup excluded.
+
+| Process order | XIX | XX | Julia OpenBLAS |
+| --- | ---: | ---: | ---: |
+| XIX, XX, Julia |124.800/165.206|16.656/36.763|15.638/16.931|
+| XX, Julia, XIX |58.225/134.150|9.219/15.819|18.413/23.375|
+| Julia, XIX, XX |73.856/145.512|9.069/21.375|32.019/38.063|
+
+XX matched the ordered reference in each batch. Julia used a different layout and maximum error 3.553e-15. Timing variability precludes a general library ranking. The NumPy control is benchmarks/validated_graph.py. Next measure larger graphs and wire the validated kernels into transformer lowering after checking backward-pass parity.
+
 ## Phase XIX — strict schedules, executable discoveries and parallel gradients
 
 Implementation `b3c36fe4dca47e47c9ca0dee614094cfdae44ced` on `feat/legacy-native-controls-20261212`. Continue from the latest draft [PR #7](https://github.com/skellyruno/skellLang/pull/7) head. Check its SHA and Actions results before relying on Linux qualification. Phase XVIII run 49482336745 failed two jobs on GCC 15 targeting. This milestone removes the conflicting function target and adds strict arithmetic and compiled law checks. No merge, publication or production migration.
