@@ -1,6 +1,7 @@
 #include "rune_tensor.h"
 #include "polynomial_synthesis.h"
 #include <cstdio>
+#include <chrono>
 #ifdef SKELL_NATIVE_POLY
 extern "C" double sk_poly(double,double);
 extern "C" double sk_dx(double,double);
@@ -59,6 +60,58 @@ int main(int argc,char** argv){
         try{(void)parse("x/y");return 5;}catch(const std::invalid_argument&){}
         const auto c=graph.input({2,1},{1.,2.});
         try{(void)shared.apply(graph,{a,c});return 6;}catch(const std::invalid_argument&){}
+        // Independent fused lowering uses the parsed, synthesized recipe,
+        // not a hard-coded polynomial or altered numerical precision.
+        const auto fused=poly.fused();
+        std::size_t checked=0;
+        for(const std::size_t cells:{1u,3u,65u,1025u,32769u}){
+            std::vector<skell::math::Numbers> inputs(2,skell::math::Numbers(cells));
+            unsigned seed=43;
+            for(auto& input:inputs)for(auto& x:input){
+                seed=seed*1664525u+1013904223u;
+                x=static_cast<double>(static_cast<int>((seed>>24)%127)-63)/67.;
+            }
+            const auto evaluate_graph=[&](){
+                Graph eager;
+                const auto x=eager.input({1,cells},inputs[0]),y=eager.input({1,cells},inputs[1]);
+                const auto result=poly.apply(eager,{x,y});
+                eager.backward(eager.sum(result));
+                return skell::math::ElementwiseProgram::Result{eager.value(result),{eager.gradient(x),eager.gradient(y)}};
+            };
+            const auto expected=evaluate_graph(),actual=fused.evaluate(inputs,true);
+            if(actual.values!=expected.values||actual.gradients!=expected.gradients||
+               fused.evaluate(inputs).values!=expected.values)return 10;
+            checked+=cells;
+            if(cells==32769){
+                const auto measure=[&](bool fast){
+                    const auto begin=std::chrono::steady_clock::now();
+                    double checksum=0.;
+                    for(unsigned repeat=0;repeat<12;++repeat){
+                        const auto r=fast?fused.evaluate(inputs,true):evaluate_graph();
+                        checksum+=r.values[repeat]+r.gradients[0][repeat];
+                    }
+                    return std::pair<double,double>{std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(),checksum};
+                };
+                std::array<double,5> eager{},compact{};
+                for(std::size_t trial=0;trial<eager.size();++trial){
+                    const auto first=measure(trial%2!=0),second=measure(trial%2==0);
+                    if(first.second!=second.second)return 11;
+                    eager[trial]=trial%2?second.first:first.first;
+                    compact[trial]=trial%2?first.first:second.first;
+                }
+                std::sort(eager.begin(),eager.end());std::sort(compact.begin(),compact.end());
+                std::printf("Fused recipe forward+reverse: eager %.6f ms fused %.6f ms, 12 calls, 5 paired trials, %zu scalar scratch bytes\n",
+                    eager[2],compact[2],fused.scratch_bytes());
+            }
+        }
+        const auto alias=shared.fused().evaluate({{3.,4.},{2.,7.}},true);
+        if(alias.gradients[0]!=skell::math::Numbers{2.,-6.}||alias.gradients[1]!=skell::math::Numbers{-2.,6.})return 12;
+        const auto identity=parse("x").fused().evaluate({{1.,-2.},{3.,4.}},true);
+        if(identity.values!=skell::math::Numbers{1.,-2.}||identity.gradients[0]!=skell::math::Numbers{1.,1.}||
+           identity.gradients[1]!=skell::math::Numbers{0.,0.})return 13;
+        try{(void)fused.evaluate({{1.},{2.,3.}},true);return 14;}catch(const std::invalid_argument&){}
+        try{(void)fused.evaluate({{std::ldexp(1.,300)},{0.}});return 15;}catch(const std::domain_error&){}
+        std::printf("PASS: %zu fused typed recipe values and ordered gradients match eager graph\n",checked);
         std::printf("PASS: %zu synthesized values, symbolic and reverse-mode derivatives, %zu lowered instructions\n",count,poly.instructions());
         return 0;
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 7;}

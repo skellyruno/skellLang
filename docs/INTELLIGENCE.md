@@ -318,3 +318,36 @@ compiler (unknown or duplicate export); preserve ABI restrictions.
 General source-level DAG lowering and bootstrap remain outstanding.
 Both harnesses are registered in strict Windows/Linux CTest. No
 production changes, optimizer promotion, distributed or quantum claims.
+
+## Phase XXIII: fused elementwise execution from typed discoveries
+
+Phase XXII exact head 41982c0 passed all nine CI jobs (49493125040),
+including 20,620 typed discovery values and derivatives, native compiler
+parity and 20 frontend CTests. Preserve its restricted GPU path and
+platform-specific transformer choices.
+
+TensorRecipe::fused() converts the already validated typed steps to an
+immutable bounded ElementwiseProgram. It evaluates independent flat
+buffers with cell-local ordered forward and reverse scratch instead of
+materializing a full tensor and gradient at each operation. Reverse mode
+returns derivatives of sum(output), retains ordered alias accumulation,
+checks all intermediate domains (including unused forward nodes), and
+keeps the existing graph cell-budget admission. Outputs remain staged
+until evaluation succeeds. The existing eager graph and GPU code paths
+remain unchanged, except signed-zero-sensitive literal deduplication.
+The fused API is opt-in and does not support broadcasting, graph input-ID
+aliasing, arbitrary control flow, general tensor products or GPU training.
+
+Local strict GCC and Clang ASan/UBSan tested the standalone core with
+32,769 non-dyadic polynomial outputs/gradients, forward parity, identity,
+invalid shape/dependency, overflow and unused-node rejection. The integrated
+Rune test compares parsed discoveries against eager AD across five lengths
+and adds alternating full forward+reverse timings, shared expression and
+identity checks. Exact updated-head CI required before integration claims.
+For 32,769 cells and six total nodes (two inputs and four operations), eager
+graph reserves 393,230 doubles including sum root (3,145,840 bytes).
+Fused execution retains result and two gradient buffers (786,456 bytes)
+plus 1,152 bytes of scalar scratch and small metadata, excluding caller
+inputs and allocator overhead. This is an analytical storage comparison,
+not measured peak RSS or a speedup claim. No compiler default changes,
+production migration or optimizer promotion.

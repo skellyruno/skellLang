@@ -1,6 +1,7 @@
 #pragma once
 #include "rune_ranges.h"
 #include "../runtime/tensor_graph.h"
+#include "../runtime/elementwise_program.h"
 
 namespace skell {
 // Lower an already typed straight-line recipe into reusable elementwise
@@ -41,7 +42,7 @@ public:
             std::size_t j=0;
             for(;j<steps_.size();++j){
                 const auto& old=steps_[j];
-                if(old.op==s.op&&old.a==s.a&&old.b==s.b&&old.constant==s.constant)break;
+                if(old.op==s.op&&old.a==s.a&&old.b==s.b&&old.constant==s.constant&&std::signbit(old.constant)==std::signbit(s.constant))break;
             }
             if(j==steps_.size())steps_.push_back(s);
             refs[i]=arity_+j;
@@ -49,6 +50,25 @@ public:
         result_=refs[e.nodes.size()-1];
     }
     std::size_t instructions()const{return steps_.size();}
+    // Compile once, reuse across independent, equal-length flat buffers.
+    // Reverse result is the gradient of sum(output), like Graph::sum.
+    math::ElementwiseProgram fused()const{
+        using Program=math::ElementwiseProgram;
+        std::vector<Program::Step> lowered;
+        lowered.reserve(steps_.size());
+        for(const auto& s:steps_){
+            Program::Code code;
+            switch(s.op){
+                case ExprOp::literal:code=Program::Code::literal;break;
+                case ExprOp::add:code=Program::Code::add;break;
+                case ExprOp::sub:code=Program::Code::sub;break;
+                case ExprOp::mul:code=Program::Code::mul;break;
+                default:throw std::logic_error("unsupported fused tensor instruction");
+            }
+            lowered.push_back({code,s.a,s.b,s.constant});
+        }
+        return Program(arity_,std::move(lowered),result_);
+    }
     // Each packet encodes two independent 15-bit unsigned coordinates.
     // Prove every intermediate fits u32 before emitting any executable code.
     std::string packed_shader()const{
