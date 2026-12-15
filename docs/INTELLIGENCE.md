@@ -544,3 +544,49 @@ requested gradients bitwise equal. This is evaluation-count reduction,
 not a wall-clock or execution speedup claim. Training costs excluded.
 Full exact-head CI pending; generalized learning across domains,
 heterogeneous workloads and real applications still open.
+
+## Phase XXIX: absolute execution cost discovery
+
+Phase XXVIII exact head 06526f4 passed 9/9 CI (49553229387), 25/25
+frontend CTests on both native platforms. Its original test chose all
+18 proposed strategies and reduced qualification from 3276 to 288
+evaluations on each platform; structural ranking tied the simpler
+baselines, so the simpler policy remained active.
+
+ExecutionCostLaw fits a seven-feature nonnegative additive timing model
+using normalized weighted coordinate descent on measured microseconds,
+separately for each strategy and profile scope. Features represent fixed
+overhead, length, lane-adjusted instruction visits, live reverse
+operations, multiplications and two piecewise logical working-set
+terms at 32 and 256 KiB. The thresholds are modeling proxies, not
+measured hardware cache capacities; fitted coefficients are not physical
+cycle counts or causal laws. Compare to a nonnegative affine size-only
+law with identical fitting algorithm. Both fit before unseen-program
+execution. Recompute candidate payload admission and retain the existing
+fresh parity and performance gates. Exclude known training topologies,
+unknown scopes, fewer than six observations/three families, and lengths
+outside the approximate factor-two training envelope. No native JIT,
+cache-counter collection, general tensor/GPU integration or persisted
+fitted coefficients. Cost estimates are separate from measured evidence.
+
+Local AMD EPYC 9V74 x64, GCC 14.2 strict O3 and Clang 17 O2 ASan/UBSan:
+64 training profiles (8 program families), 32 validation (4 families),
+32 untouched test plans (4 other families, distinct lengths), 96 timing
+estimates and 266,320 held-out output cells with bitwise values and
+requested gradients. Final GCC: validation mean absolute natural
+log timing error .186584 vs .832195 affine; test .200470 vs .843055
+(76.22% lower log-error, not percent execution speed). Cost-law oracle
+matches 31/32, relative measured cost .385659 vs .383749 oracle.
+Earlier pre-final GCC trials .196190/.798692 (30/32) and
+.222250/.854932 (28/32). Final sanitizer .119291/.531616 (32/32);
+instrumented results are not production performance. Final GCC selected
+shape policy, sanitizer global; absolute cost law did not meet the
+2% validation ranking improvement requirement. No policy promotion.
+Fresh checks 512 vs 4164 full evaluations (87.70% fewer); 32/32 GCC
+and 30/32 sanitizer recommendations accepted, others use scalar.
+Synthetic additive law recovery, malformed timing rejection, unknown
+hardware, training family and outside-range abstention passed.
+Prior Phase XXVIII harness passed against the new header. CI needs
+exact updated-head Windows/Linux qualification. This experiment tests
+bounded elementwise topology transfer, not arbitrary program cost or
+hardware-independent generalization.

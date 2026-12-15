@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXIX — absolute computational cost discovery
+
+Base 06526f4 passed 9/9 CI (49553229387), 25 frontend CTests per native platform. Add nonnegative absolute microsecond cost law to ExecutionPredictor: seven bounded work/working-set proxies, per-scope/strategy fit, affine size baseline, budget/unknown scope/training-family/range abstention; admission gate requires both absolute error and measured ranking improvements. Local GCC and Clang ASan/UBSan: 64 training/32 validation/32 independent plans, 96 timing estimates, 266,320 held-out cells, bitwise values/gradients. Final GCC test log-error .200470 vs .843055 affine, 31/32 oracle matches; sanitizer .119291/.531616, 32/32. Structural ranking gate not met; previous simpler policies retained. 512 vs 4164 qualification evaluations; 32/32 GCC and 30/32 sanitizer accepted. No machine-code generation or generalized hardware law claim. Full CI pending. See docs/INTELLIGENCE.md.
+
+
 ## Phase XXVIII — predictive execution transfer
 
 Base 28dd1ca passed 9/9 CI (49552001327). New ExecutionPredictor learns from local profiles, compares structure-aware, shape-only and global costs on disjoint topology validation; typed predictive API requalifies a proposed strategy in <=16 evaluations, with memory/horizon/identity checks and scalar fallback. Local GCC/Clang ASan/UBSan: 36 train, 18 validation, 18 independent branched plans / 28,050 cells bitwise parity, 288 vs 3276 evaluations. Structural model tied simpler baselines, not admitted; global policy selected. Experimental structural 17/18 oracle matches, no learning superiority. Full CI pending. No production change. See docs/INTELLIGENCE.md.
