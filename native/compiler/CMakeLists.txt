@@ -235,3 +235,8 @@ else()
 endif()
 add_test(NAME NativeScientificAdaptiveProfile COMMAND SkellAdaptiveProfileSmoke)
 set_tests_properties(NativeScientificAdaptiveProfile PROPERTIES TIMEOUT 90)
+
+add_test(NAME NativeScientificAdaptiveProfileProcess
+  COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:SkellAdaptiveProfileSmoke>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/adaptive_profile_process.cmake)
+set_tests_properties(NativeScientificAdaptiveProfileProcess PROPERTIES TIMEOUT 45)

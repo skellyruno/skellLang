@@ -496,3 +496,7 @@ standalone regression passed against the new header. New typed API and
 CTest require exact-head Windows/Linux qualification. No production
 defaults changed; general tensor/automatic native code/GPU/distributed/
 self-hosted optimization remain open.
+
+CTest also launches independent profile emitter and consumer processes via
+CMake execute_process, checking both exit statuses and the qualification
+result; only serialized text crosses the pipe.
