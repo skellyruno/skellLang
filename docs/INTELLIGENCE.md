@@ -238,3 +238,43 @@ Adam .012 131/135 loss .170295, best loss Adam .003 .107918. Wine:
 champion 159/162 loss .082368, Adam .012 158/162 loss .098251, Adam .003
 loss .078061. Repeated splits overlap and the small sample is insufficient
 for statistical claims. No optimizer promotion; no native speed claim.
+
+## Phase XVIII: finite-domain synthesis and measured CPU scheduling
+
+Phase XVII exact-head CI 49477292850 passed 9/9. 81 modular laws,
+4050 unseen input/depth checks, 870 compiled graph comparisons, six
+evolution generations. Actual neural history and meta-policy gates
+fell back; no evidence of learned ranking improvement. Keep Adam as
+transfer reference.
+
+New standalone synthesis_smoke.cpp enumerates all distinct behavior
+signatures obtainable in its bounded two-variable modular-5 grammar
+(constants 0,1,2; add, subtract, multiply, max; at most seven AST nodes).
+It uses semantic deduplication, a fixed query budget, and a separate
+exhaustive finite-domain qualification oracle. A disagreement-driven
+query policy is selected against fixed-order querying on six training
+tasks and tested on six different manually specified target laws.
+Local strict GCC C++17: 3804 unique behaviors, 15664 combinations.
+Training fixed 5/6 with 76 queries, adaptive 6/6 with 38; heldout both
+6/6, fixed 67 vs adaptive 35 queries. Corrupted, ambiguous and
+out-of-grammar cases rejected. Query counts exclude the independent
+25-point qualification sweep and do not equate to computational speed.
+This is bounded program synthesis and policy selection, not unrestricted
+mathematics or an evolved algorithm generator.
+
+New tensor_schedule_smoke.cpp tests arbitrary rectangular inputs and
+a typed host DAG (input/product/add/ReLU), rejects bad shapes, output
+alias and nonfinite data, and compares scalar dot/row schedules with
+runtime-guarded GCC/Clang x86-64 AVX2, preserving increasing-k accumulation.
+MSVC uses portable kernels in this harness. Calibration measures six
+shapes and predicts schedule using nearest shape in log dimension space.
+Six disjoint heldout shapes, five rotated timing trials, matching numerical
+results on non-dyadic seeded inputs; local selected AVX2 6/6 fastest,
+mean normalized kernel time .340131 vs dot 1.0 (timings hardware-specific,
+exclude validation/allocation). Not integrated into compiler/runtime
+defaults, not automated instruction generation, no GPU benchmark.
+Direct export of a borrowed-tensor Rune 2 recipe was rejected by current
+compiler (unknown or duplicate export); preserve ABI restrictions.
+General source-level DAG lowering and bootstrap remain outstanding.
+Both harnesses are registered in strict Windows/Linux CTest. No
+production changes, optimizer promotion, distributed or quantum claims.

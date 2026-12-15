@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-14 🩻
 
+## Phase XVIII — synthesis and CPU schedule calibration
+
+Phase XVII 9/9 CI (49477292850); neural/meta-policy fallback, 81 laws, 4050 heldout cases, 870 native graph comparisons. Added bounded compositional synthesis with independent falsification, adaptive query policy audit, arbitrary-buffer typed host graph and guarded AVX2 schedule calibration. Local strict GCC: 3804 behaviors; 35 vs 67 discovery queries on six heldout tasks; six CPU schedule predictions matched fastest measured kernel, normalized time .340131. Both harnesses in CTest; exact-head CI pending. No production change. See docs/INTELLIGENCE.md.
+
+
 ## Phase XVII — structural discovery and generated tensor kernels
 
 Phase XVI passed 9/9 CI (49476172957), 13,632 composition cases and exact 2000-step recovery. Transfer artifact confirms strongest Adam baseline beat champion (2345/2400 vs 2335/2400). Phase XVII implements bounded modular law selection, static Rune 2 graph specialization, native oracle comparison, and chronological proposal-weight replay. New exact-head CI required. See docs/INTELLIGENCE.md. No merge or production changes.
