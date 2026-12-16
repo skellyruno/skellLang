@@ -129,6 +129,32 @@ public:
         h.validate_moments(g,b,seen_);
         h.publish(std::move(g),std::move(b),seen_);return h;
     }
+    // Refit under a bounded rectangular affine feature map. Row-major
+    // matrix maps old features to new features; bias is implicit.
+    ContinualHead projected_features(std::size_t features,const std::vector<double>& matrix,const std::vector<double>& shift)const{
+        ContinualHead h(features,c_,ridge_);
+        const auto old=d_-1;
+        if(matrix.size()!=features*old||shift.size()!=features)throw std::invalid_argument("continual projection shape");
+        std::vector<long double> a(h.d_*d_,0.),ag(h.d_*d_,0.);
+        a.back()=1.;
+        for(std::size_t i=0;i<features;++i){
+            bounded(shift[i],100.);long double limit=std::abs(shift[i]);
+            for(std::size_t j=0;j<old;++j){bounded(matrix[i*old+j],1.);a[i*d_+j]=matrix[i*old+j];limit+=100.L*std::abs(matrix[i*old+j]);}
+            if(limit>100.L)throw std::invalid_argument("continual projection domain");
+            a[i*d_+old]=shift[i];
+        }
+        for(std::size_t i=0;i<h.d_;++i)for(std::size_t j=0;j<d_;++j)
+            for(std::size_t k=0;k<d_;++k)ag[i*d_+j]+=a[i*d_+k]*gram_[k*d_+j];
+        auto g=h.gram_,b=h.cross_;
+        for(std::size_t i=0;i<h.d_;++i){
+            for(std::size_t j=0;j<=i;++j){long double sum=0.;for(std::size_t k=0;k<d_;++k)sum+=ag[i*d_+k]*a[j*d_+k];const auto v=static_cast<double>(sum);bounded(v,double(seen_)*10000.);g[i*h.d_+j]=g[j*h.d_+i]=v;}
+            for(std::size_t j=0;j<c_;++j){long double sum=0.;for(std::size_t k=0;k<d_;++k)sum+=a[i*d_+k]*cross_[k*c_+j];const auto v=static_cast<double>(sum);bounded(v,double(seen_)*100.);b[i*c_+j]=v;}
+        }
+        h.validate_moments(g,b,seen_);h.publish(std::move(g),std::move(b),seen_);return h;
+    }
+    ContinualHead retuned_ridge(double ridge)const{
+        ContinualHead h(d_-1,c_,ridge);h.publish(gram_,cross_,seen_);return h;
+    }
     std::size_t predict(const std::vector<double>& x)const{
         if(x.size()!=d_-1)throw std::invalid_argument("continual feature shape");
         for(double v:x)bounded(v,100.);
