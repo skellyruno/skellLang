@@ -489,7 +489,8 @@ jobs:
           name: skell-windows-x64
           path: standalone
       - name: Install LLVM bindings
-        run: python -m pip install --only-binary=:all: "llvmlite>=0.46,<0.51"
+        run: |
+          python -m pip install --only-binary=:all: "llvmlite>=0.46,<0.51"
       - name: Independent clean checkout replay of documented release and benchmark commands
         shell: cmd
         run: |
