@@ -89,7 +89,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python tests/native/test_discovery_order.py build-frontend/living-ledger.json
-          python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/living-orbit.skell --evidence build-frontend/living-ledger.json --right --table '5*x+y' '-y'
+          python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/living-orbit.skell --evidence build-frontend/living-ledger.json --right --table -- '5*x+y' '-y'
       - name: Qualify persistent discovery failure learning
         run: python tests/native/test_discovery_memory.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
       - name: Replay fused validation and generated training schedules
