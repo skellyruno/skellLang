@@ -2,6 +2,8 @@
 
 ## Phase XLI | Continual Awaken head and cross-domain bitwise synthesis
 
+Follow-up adds fixed public task artifact sharding, local 1024 exact results with missing/corrupt replay, duplicate/stale rejection; independent Linux/Windows CI jobs and coordinator replay scheduled. Actual multi-runner qualification pending; no distributed gate yet. Corrected benchmark hardware to Intel Xeon Platinum 8573C. Initial XLI native frontend both OS and GF2 Linux steps passed.
+
 Base 461e3ce passed 10/10 CI (49709868916), bounded direct codegen and malformed audit qualified. 29/64 provisional rubric. New native Awaken ContinualHead: fixed feature ridge classifier, additive sufficient statistics, transactional updates, disjoint stream merge, trusted checkpoint restore. GCC/Clang sanitizers passed 384 synthetic holdouts and exact dyadic batch/merge/resume. Public Iris/Wine/Digits sequential class groups, pooled NumPy weight error <=1.88e-13, predictions identical at every stage; final heldout 38/45,53/54,506/540 vs latest-only15/45,15/54,208/540. No retraining old examples, fixed-feature limitation; no end-to-end neural evolution or time claim. Cyclic GF2 XOR automaton generator uses Frobenius rotation squaring, independent column certificates, row-matrix replay. 10,240 native, 2,560 Wasm exact outputs, 70 altered certificates rejected. Pinned sequential C++ 1426–1615ns vs generated3.439–3.444ns, matched C++3.441–3.447ns; mixed full u64 near parity, not universal. New CI pending; two candidate gates (continual learning and bounded cross-domain synthesis), no independent novelty claim. See docs/PHASE_XLI.md.
 
 

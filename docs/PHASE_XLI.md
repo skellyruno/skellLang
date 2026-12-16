@@ -65,7 +65,7 @@ Initial prototype forgot to advance the squared offset set; independent
 proof rejected it. Fixed before qualification. Scope bounded to cyclic
 linear XOR automata, not arbitrary nonlinear bitwise maps.
 
-EPYC pinned CPU0, Clang O3 -march=native, 257 inputs, 3 warmups
+Intel Xeon Platinum 8573C pinned CPU0, Clang17 O3 -march=native, 257 inputs, 3 warmups
 11 randomized measured rounds; per-case parity plus checksums. For
 counts1024..1055, two runs median ns:
 sequential C++1426.248/1614.794; equivalent specialized C++3.447/3.441;
@@ -88,3 +88,29 @@ and cross-domain synthesis are local candidates, not new verified
 release milestones until exact-head qualification. No 69% claim;
 no production security, independent novelty, whole-suite native
 superiority, physical distributed nodes or self-host promotion.
+
+## Artifact-based distributed computation candidate
+
+tools/compute_shards.py uses fixed public cyclic XOR task, two
+disjoint slots of 512 full-u64 rows, independently compiled Wasm
+and Node execution, run/revision/source identity, bounded JSON
+and strict duplicate-field rejection. Each returned word is checked
+against an independent row-matrix reference. Missing or corrupt
+shards are replayed only on explicit recovery; stable ordered digest.
+No network listener, remote code loading, secrets, authentication
+protocol, hard real-time guarantee or untrusted remote execution.
+
+Local actual compiler test launched two processes: 1024 exact
+outputs, same compiled Wasm SHA256
+6ece983d04af22a060a3dc1f0d9f4751400db87955b5f773ff5209bf645da1a7,
+result digest dad2f07d8c7b2f908be0267b3ded5e72933b47c48c29a99b8399ec44b0299030.
+Missing and corrupted shard recovery matched result; duplicate,
+wrong order, stale run, duplicate field and same-platform claims
+rejected. CI now splits the same task across Linux/Windows native
+jobs and independent Windows replay aggregates and recomputes a
+missing shard. Platform identity is trusted CI context, not a
+cryptographic attestation or evidence of physical machines.
+Actual cross-platform test pending; no distributed gates promoted
+and no scaling claim. Previous local process kill/freeze regression
+retained. Initial XLI native frontend test passed on both Windows and
+Linux, GF2 Linux step passed; replacement full CI still required.

@@ -71,6 +71,17 @@ jobs:
         run: cmake --build build-frontend --config Release
       - name: Test standalone native frontend
         run: ctest --test-dir build-frontend -C Release --output-on-failure --no-tests=error
+      - name: Execute independent platform computation shard
+        run: python tools/compute_shards.py --compiler ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }} --run ${{ github.run_id }}-${{ github.run_attempt }} --revision ${{ github.sha }} worker ${{ runner.os == 'Windows' && '1' || '0' }} build-frontend/shard.json
+      - name: Preserve independent platform computation shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: compute-shard-${{ runner.os }}
+          path: build-frontend/shard.json
+          if-no-files-found: error
+      - name: Qualify shard validation and recovery
+        if: runner.os == 'Linux'
+        run: python tests/native/check_compute_shards.py build-frontend/skell
       - name: Relocated standalone compiler smoke
         run: python tests/native/check_relocated.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
       - name: Verify strict scalar proofs and native arithmetic traps
@@ -541,6 +552,36 @@ jobs:
         with:
           name: skell-windows-x64
           path: standalone
+      - uses: actions/download-artifact@v4
+        with:
+          name: compute-shard-Linux
+          path: shards/Linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: compute-shard-Windows
+          path: shards/Windows
+      - name: Verify cross-platform shard parity and missing-work replay
+        shell: pwsh
+        run: |
+          $args0 = @('--compiler','standalone/skell.exe','--run',"${{ github.run_id }}-${{ github.run_attempt }}",'--revision','${{ github.sha }}')
+          $complete = python tools/compute_shards.py @args0 collect shards/Linux/shard.json shards/Windows/shard.json --require-platforms
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $recovered = python tools/compute_shards.py @args0 collect shards/Linux/shard.json shards/missing.json --recover
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $a = $complete | ConvertFrom-Json
+          $b = $recovered | ConvertFrom-Json
+          if ($a.result_sha256 -ne $b.result_sha256 -or $a.count -ne 1024 -or $b.recovered.Count -ne 1 -or $b.recovered[0] -ne 1) { exit 1 }
+          Write-Output $complete
+          Write-Output $recovered
+          $complete | Set-Content -Encoding utf8 distributed-parity.json
+          $recovered | Set-Content -Encoding utf8 distributed-recovery.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributed-compute-replay
+          path: |
+            distributed-parity.json
+            distributed-recovery.json
+          if-no-files-found: error
       - name: Install LLVM bindings
         run: |
           python -m pip install --only-binary=:all: "llvmlite>=0.46,<0.51"
