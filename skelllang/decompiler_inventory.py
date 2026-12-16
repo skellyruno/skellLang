@@ -48,7 +48,19 @@ class PE:
     def __init__(self, path):
         self.path = Path(path)
         # Restrict input to the supplied PE file. Never execute or patch it.
-        self.data = read_snapshot(self.path)
+        self._parse(read_snapshot(self.path))
+
+    @classmethod
+    def from_snapshot(cls, data, name="snapshot"):
+        if not isinstance(data, bytes) or not 0 < len(data) <= MAX_BYTES:
+            raise PEFormatError("Invalid snapshot size or type")
+        instance = cls.__new__(cls)
+        instance.path = Path(name)
+        instance._parse(data)
+        return instance
+
+    def _parse(self, data):
+        self.data = data
         b = self.data
         if len(b) < 0x100 or b[:2] != b"MZ":
             raise PEFormatError("Missing DOS PE header")
