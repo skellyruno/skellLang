@@ -1,0 +1,101 @@
+#pragma once
+// Bounded continual ridge classifier for fixed numeric features. Retains
+// X^T X and X^T Y, not individual samples. No mutable feature extractor.
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <iomanip>
+#include <istream>
+#include <limits>
+#include <locale>
+#include <ostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+namespace skell::awaken {
+class ContinualHead {
+    std::size_t d_,c_;
+    double ridge_;
+    std::uint64_t seen_=0;
+    std::vector<double> gram_,cross_,weights_;
+    static constexpr std::uint64_t cap=1000000;
+    static void bounded(double x,double b){if(!std::isfinite(x)||std::abs(x)>b)throw std::invalid_argument("continual numeric domain");}
+    std::vector<double> solve(const std::vector<double>& gram,const std::vector<double>& cross) const{
+        auto l=gram;auto w=cross;
+        for(std::size_t i=0;i<d_;++i){
+            for(std::size_t j=0;j<=i;++j){
+                double v=l[i*d_+j]+(i==j?ridge_:0.);
+                for(std::size_t k=0;k<j;++k)v-=l[i*d_+k]*l[j*d_+k];
+                if(i==j){if(!(v>0.)||!std::isfinite(v))throw std::invalid_argument("continual nonpositive pivot");l[i*d_+j]=std::sqrt(v);}
+                else l[i*d_+j]=v/l[j*d_+j];
+            }
+        }
+        for(std::size_t k=0;k<c_;++k){
+            for(std::size_t i=0;i<d_;++i){double v=w[i*c_+k];for(std::size_t j=0;j<i;++j)v-=l[i*d_+j]*w[j*c_+k];w[i*c_+k]=v/l[i*d_+i];}
+            for(std::size_t i=d_;i-->0;){double v=w[i*c_+k];for(std::size_t j=i+1;j<d_;++j)v-=l[j*d_+i]*w[j*c_+k];w[i*c_+k]=v/l[i*d_+i];bounded(w[i*c_+k],1e12);}
+        }
+        return w;
+    }
+    void publish(std::vector<double> g,std::vector<double> b,std::uint64_t n){
+        auto w=solve(g,b);gram_.swap(g);cross_.swap(b);weights_.swap(w);seen_=n;
+    }
+public:
+    ContinualHead(std::size_t features,std::size_t classes,double ridge=1.):d_(features+1),c_(classes),ridge_(ridge){
+        if(features<1||features>128||classes<2||classes>32||!(ridge>=.001&&ridge<=1000.))throw std::invalid_argument("continual dimensions");
+        gram_.resize(d_*d_);cross_.resize(d_*c_);weights_.resize(d_*c_);
+    }
+    std::uint64_t seen()const noexcept{return seen_;}
+    std::size_t statistic_cells()const noexcept{return gram_.size()+cross_.size();}
+    const std::vector<double>& weights()const noexcept{return weights_;}
+    void learn(const std::vector<double>& x,const std::vector<std::size_t>& y){
+        if(y.empty()||y.size()>4096||y.size()>cap-seen_||x.size()!=y.size()*(d_-1))throw std::invalid_argument("continual batch shape");
+        for(double v:x)bounded(v,100.);
+        for(auto k:y)if(k>=c_)throw std::invalid_argument("continual label");
+        auto g=gram_,b=cross_;
+        for(std::size_t r=0;r<y.size();++r){
+            const auto at=[&](std::size_t i){return i+1==d_?1.:x[r*(d_-1)+i];};
+            for(std::size_t i=0;i<d_;++i){
+                const auto a=at(i);b[i*c_+y[r]]+=a;
+                for(std::size_t j=0;j<=i;++j){g[i*d_+j]+=a*at(j);g[j*d_+i]=g[i*d_+j];}
+            }
+        }
+        publish(std::move(g),std::move(b),seen_+y.size());
+    }
+    // Merge only disjoint training streams with exactly the same fixed features.
+    void merge(const ContinualHead& other){
+        if(this==&other||d_!=other.d_||c_!=other.c_||ridge_!=other.ridge_||other.seen_>cap-seen_)throw std::invalid_argument("continual merge contract");
+        auto g=gram_,b=cross_;
+        for(std::size_t i=0;i<g.size();++i)g[i]+=other.gram_[i];
+        for(std::size_t i=0;i<b.size();++i)b[i]+=other.cross_[i];
+        publish(std::move(g),std::move(b),seen_+other.seen_);
+    }
+    std::size_t predict(const std::vector<double>& x)const{
+        if(x.size()!=d_-1)throw std::invalid_argument("continual feature shape");
+        for(double v:x)bounded(v,100.);
+        std::size_t best=0;double score=-std::numeric_limits<double>::infinity();
+        for(std::size_t k=0;k<c_;++k){double v=weights_[(d_-1)*c_+k];for(std::size_t i=0;i+1<d_;++i)v+=x[i]*weights_[i*c_+k];if(v>score){score=v;best=k;}}
+        return best;
+    }
+    void write(std::ostream& out)const{
+        out.imbue(std::locale::classic());out<<"skell-continual-v1 "<<d_-1<<' '<<c_<<' '<<std::setprecision(17)<<ridge_<<' '<<seen_<<'\n';
+        for(double v:gram_)out<<v<<'\n';
+        for(double v:cross_)out<<v<<'\n';
+        if(!out)throw std::runtime_error("continual checkpoint write");
+    }
+    static ContinualHead read(std::istream& in){
+        // Caller must supply a bounded trusted local stream; no raw samples.
+        in.imbue(std::locale::classic());std::string tag;std::size_t f=0,c=0;double ridge=0.;std::uint64_t n=0;
+        if(!(in>>tag>>f>>c>>ridge>>n)||tag!="skell-continual-v1"||n>cap)throw std::invalid_argument("continual checkpoint header");
+        ContinualHead h(f,c,ridge);auto g=h.gram_,b=h.cross_;
+        for(double& v:g){if(!(in>>v))throw std::invalid_argument("continual checkpoint gram");bounded(v,double(n)*10000.);}
+        for(double& v:b){if(!(in>>v))throw std::invalid_argument("continual checkpoint cross");bounded(v,double(n)*100.);}
+        for(std::size_t i=0;i<h.d_;++i){if(g[i*h.d_+i]<0.)throw std::invalid_argument("continual checkpoint diagonal");for(std::size_t j=0;j<i;++j)if(g[i*h.d_+j]!=g[j*h.d_+i])throw std::invalid_argument("continual checkpoint symmetry");}
+        if(g.back()!=double(n))throw std::invalid_argument("continual checkpoint count");
+        double total=0.;for(std::size_t k=0;k<h.c_;++k){const auto v=b[(h.d_-1)*h.c_+k];if(v<0.||v!=std::floor(v))throw std::invalid_argument("continual class count");total+=v;}
+        if(total!=double(n))throw std::invalid_argument("continual checkpoint class counts");
+        in>>std::ws;if(!in.eof())throw std::invalid_argument("continual checkpoint trailing data");
+        h.publish(std::move(g),std::move(b),n);return h;
+    }
+};
+}

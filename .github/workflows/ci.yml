@@ -79,6 +79,11 @@ jobs:
       - name: Qualify deferred strict fold proof and trap parity
         if: runner.os == 'Linux'
         run: python tests/native/check_fold_proof.py build-frontend/skell
+      - name: Qualify cyclic GF2 discovery and full-width native/Wasm replay
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/check_bit_orbit.py build-frontend/skell
+          python tools/discover_bit_orbit.py --compiler build-frontend/skell --output build-frontend/bit-orbit.skell 0 1 63
       - name: Qualify direct x86-64 ELF machine code and independent integer references
         if: runner.os == 'Linux'
         run: python tests/native/check_direct_x64.py build-frontend/skell
