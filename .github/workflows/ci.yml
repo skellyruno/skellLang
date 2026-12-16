@@ -76,6 +76,11 @@ jobs:
       - name: Verify strict scalar proofs and native arithmetic traps
         if: runner.os == 'Linux'
         run: python tests/native/check_strict_native.py build-frontend/skell
+      - name: Qualify deferred strict fold proof and trap parity
+        if: runner.os == 'Linux'
+        run: python tests/native/check_fold_proof.py build-frontend/skell
+      - name: Qualify persistent discovery failure learning
+        run: python tests/native/test_discovery_memory.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
       - name: Replay fused validation and generated training schedules
         if: runner.os == 'Linux'
         run: |

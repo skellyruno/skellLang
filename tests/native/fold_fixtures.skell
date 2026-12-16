@@ -1,0 +1,49 @@
+skelly rune 2
+skell recipe step with state as number, i as number, rate as number yields number
+skell let error = state*0.75-0.375
+skell return state-rate*(1.5*error)
+skell end
+skell recipe indexed with state as number, i as number, rate as number yields number
+skell return state+rate*i
+skell end
+skell recipe dead with state as number, i as number, rate as number yields number
+skell let unused = rate*rate
+skell return state
+skell end
+skell recipe reset with state as number, i as number, rate as number yields number
+skell return rate*rate
+skell end
+skell recipe masked with state as number, i as number, rate as number yields number
+skell return 1/(state*rate)
+skell end
+skell recipe ignore with a as number,b as number yields number
+skell return a
+skell end
+skell recipe hidden with state as number, i as number, rate as number yields number
+skell return ignore(state,rate*rate)
+skell end
+skell recipe learning with count as number, initial as number, rate as number yields number
+skell return fold step over count from initial with rate
+skell end
+skell recipe countindex with count as number, initial as number, rate as number yields number
+skell return fold indexed over count from initial with rate
+skell end
+skell recipe keepdead with count as number, initial as number, rate as number yields number
+skell return fold dead over count from initial with rate
+skell end
+skell recipe keepreset with count as number, initial as number, rate as number yields number
+skell return fold reset over count from initial with rate
+skell end
+skell recipe keepmasked with count as number, initial as number, rate as number yields number
+skell return fold masked over count from initial with rate
+skell end
+skell recipe keephidden with count as number, initial as number, rate as number yields number
+skell return fold hidden over count from initial with rate
+skell end
+reveal learning
+reveal countindex
+reveal keepdead
+reveal keepreset
+reveal keepmasked
+reveal keephidden
+awaken

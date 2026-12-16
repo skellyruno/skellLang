@@ -35,5 +35,17 @@ int main(){
     if(cache.hits!=1||updated!=skell::emit_llvm(dead,true,1)||
        updated.find("%value = call double @skell_proven_b(")!=std::string::npos)return 16;
     if(skell::emit_llvm(m,true,4,&cache)!=single||cache.hits!=1)return 17;
-    std::puts("PASS: deterministic parallel and incremental native emission, synthetic collection cache keys, shared binding proof");
+    // Change only the fold's step, preserving the caller's spelling.
+    const std::string head="skelly rune 2\nskell recipe step with state as number, i as number, rate as number yields number\n";
+    const std::string tail="\nskell end\nskell recipe walk with count as number, initial as number, rate as number yields number\nskell return fold step over count from initial with rate\nskell end\nreveal walk\nawaken\n";
+    const auto fold=skell::parse_module(head+"skell return state+rate"+tail);
+    const auto badfold=skell::parse_module(head+"skell let dead = rate*rate\nskell return state+rate"+tail);
+    const auto fold_ir=skell::emit_llvm(fold,true,1,&cache);
+    if(fold_ir.find("call double @skell_proven_step(")==std::string::npos||
+       fold_ir.find("phi i64")==std::string::npos||fold_ir!=skell::emit_llvm(fold,true,4))return 18;
+    const auto bad_ir=skell::emit_llvm(badfold,true,4,&cache);
+    if(bad_ir!=skell::emit_llvm(badfold,true,1)||cache.misses!=2||
+       bad_ir.find("call double @skell_proven_step(")!=std::string::npos)return 19;
+    if(skell::emit_llvm(fold,true,4,&cache)!=fold_ir)return 20;
+    std::puts("PASS: deterministic parallel and incremental native emission, synthetic collection cache keys, shared binding and fold proof");
 }

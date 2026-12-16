@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXXVIII | Living discovery memory and strict fold optimization
+
+Base 1095fd1 passed 10/10. Extend strict propagation proof to pure folds where every eager local and recurrent state reach the result; integer induction only for unused index; dependency-sensitive caller cache keys. Prototype IR qualified locally (3072 native words, 3072 Wasm, 22 traps); full compiler rebuild/CI pending. Pinned prototype at 16 steps 2.67–2.81x versus previous generated IR; 1024 steps modest 1.06–1.15x, short/zero count variable, strong C++ deferred baseline retained. Opt-in --memory persists version-scoped successful/failed method hints, fresh proof and compiler check every run, complete fallback. Six real fresh-process problems 70->29 substitutions, corruption/poisoned hint/mode/scope/lock/eviction passed. No elapsed-time or unseen-domain learning claim. See docs/PHASE_XXXVIII.md. Long-term provisional prior 26/64, persistent failure learning implemented and locally qualified; full exact-head CI pending. No security, production, GPU or self-host promotion.
+
+
 ## Phase XXXVII | Overdrive
 
 Updated checked LLVM, storage, generated SIMD and WebGPU matrix execution,

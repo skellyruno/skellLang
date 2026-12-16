@@ -26,6 +26,7 @@ struct LLVMFunction {
     RangeProof ranges;
     bool proven=false,guarded=false;
     bool defer_update=false;
+    const std::vector<unsigned char>* fold_proof=nullptr;
     // A terminal pure loop returning its only updated state can check once
     // on exit. Every iteration must consume the old state through operations
     // that cannot turn an infinity or NaN into a finite value.
@@ -276,20 +277,25 @@ struct LLVMFunction {
         }
         if(n.op==ExprOp::fold){
             const auto count=arg(0);
-            (void)checked_integer(count,llvm_number(static_cast<double>(fold_limit)),true);
+            const auto count_int=checked_integer(count,llvm_number(static_cast<double>(fold_limit)),true);
             const auto initial=arg(1);
             std::string captures;
             for(int j=2;j<n.argc;++j)captures+=", double "+arg(j);
+            const auto target=module.find(token(e,n));
+            const unsigned mode=fold_proof&&target<fold_proof->size()?fold_proof->at(target):0;
+            const bool integer_index=mode==2;
             const auto start=block,header=label(),body=label(),exit=label();
             const auto index_next="%v"+std::to_string(next++),value_next="%v"+std::to_string(next++);
             line("br label %"+header);enter(header);
-            const auto index=instruction("phi double [ "+llvm_number(0.)+", %"+start+" ], [ "+index_next+", %"+body+" ]");
+            const auto index=instruction(std::string(integer_index?"phi i64 [ 0":"phi double [ ")+
+                (integer_index?std::string():llvm_number(0.))+", %"+start+" ], [ "+index_next+", %"+body+" ]");
             const auto value=instruction("phi double [ "+initial+", %"+start+" ], [ "+value_next+", %"+body+" ]");
-            const auto done=instruction("fcmp oge double "+index+", "+count);
+            const auto done=instruction(integer_index?"icmp uge i64 "+index+", "+count_int:"fcmp oge double "+index+", "+count);
             line("br i1 "+done+", label %"+exit+", label %"+body);enter(body);
-            line(value_next+" = call double @sk_"+std::string(token(e,n))+"(double "+value+", double "+index+captures+")");
-            line(index_next+" = fadd double "+index+", "+llvm_number(1.));
-            line("br label %"+header);enter(exit);return value;
+            const auto number_index=integer_index?instruction("uitofp i64 "+index+" to double"):index;
+            line(value_next+(mode?" = call double @skell_proven_":" = call double @sk_")+std::string(token(e,n))+"(double "+value+", double "+number_index+captures+")");
+            line(index_next+(integer_index?" = add i64 "+index+", 1":" = fadd double "+index+", "+llvm_number(1.)));
+            line("br label %"+header);enter(exit);return mode?finite(value):value;
         }
         if(n.op==ExprOp::dimension){
             const auto size=arg(0);
@@ -965,6 +971,39 @@ inline std::vector<bool> propagates_nonfinite(const Module& m,const std::vector<
     return safe;
 }
 
+// A fold supplies a finite initial value, bounded integral index and
+// checked captures. Unlike an exported scalar function, unused input
+// arguments need not reach the output. All eager local expressions and
+// the recurrent state must reach it, however. A nonfinite intermediate
+// then cannot disappear before the exit check, even across iterations.
+// Restrict callees to abs or earlier proven all-input-live functions.
+inline std::vector<unsigned char> fold_proofs(const Module& m,const std::vector<bool>& eligible,
+                                              const std::vector<bool>& propagate){
+    std::vector<unsigned char> proof(m.functions.size(),0);
+    for(std::size_t i=0;i<m.functions.size();++i){
+        const auto& f=m.functions[i];
+        if(!eligible[i]||f.inputs.size()<2||f.inputs.size()>6)continue;
+        std::vector<bool> used(f.inputs.size()+f.locals.size(),false);
+        const auto check=[&](const Expression& e){
+            for(const auto& n:e.nodes){
+                if(n.op==ExprOp::name)used.at(local_index(f,token(e,n)))=true;
+                if(n.op==ExprOp::call&&token(e,n)!="abs"){
+                    const auto j=m.find(token(e,n));
+                    if(j>=i||!propagate[j])return false;
+                }
+            }
+            return true;
+        };
+        if(!check(f.returns))continue;
+        bool live=true;
+        for(std::size_t k=f.locals.size();k>0;--k){
+            if(!used[f.inputs.size()+k-1]||!check(f.locals[k-1].expr)){live=false;break;}
+        }
+        if(live&&used[0])proof[i]=used[1]?1:2;
+    }
+    return proof;
+}
+
 inline std::string checked_result_wrapper(const Function& f,bool exported){
     std::string args;
     for(std::size_t i=0;i<f.inputs.size();++i){
@@ -1044,6 +1083,9 @@ entry:
 )IR";
     }
     const auto keep=reachable(m,m.exports,optimize);
+    const auto eligible=proven_functions(m,keep,optimize);
+    const auto propagate=propagates_nonfinite(m,eligible);
+    const auto fold_proof=fold_proofs(m,eligible,propagate);
     for(std::size_t i=0;i<m.functions.size();++i){
         const auto& f=m.functions[i];
         if(!keep[i]||f.returns.nodes.back().op!=ExprOp::foreign)continue;
@@ -1066,6 +1108,16 @@ entry:
         const auto& f=m.functions[i];
         if(cache){
             keys[i]=body_key(f,optimize,exported(i));
+            // Recompute dependency-derived fold admission on every module.
+            // A caller cannot reuse old IR after a step loses its proof.
+            const auto fold_key=[&](const Expression& e){
+                for(const auto& n:e.nodes)if(n.op==ExprOp::fold){
+                    const auto j=m.find(token(e,n));
+                    keys[i]+=":fold:"+std::to_string(j<fold_proof.size()?fold_proof[j]:0);
+                }
+            };
+            for(const auto& l:f.locals)fold_key(l.expr);
+            fold_key(f.returns);
             // Include order, linkage, modes and every live dependency.
             module_key+=std::to_string(keys[i].size())+":"+keys[i];
             const auto it=cache->bodies.find(keys[i]);
@@ -1085,10 +1137,8 @@ entry:
     if(!jobs)jobs=nodes>=512?std::max(1u,std::thread::hardware_concurrency()):1;
     const auto count=cache?work.size():m.functions.size();
     jobs=std::max(1u,std::min({jobs,4u,static_cast<unsigned>(count)}));
-    // Establish callee bounds in declaration order before any unchecked
-    // body is emitted. Workers write independent slots in source order.
-    const auto eligible=proven_functions(m,keep,optimize);
-    const auto propagate=propagates_nonfinite(m,eligible);
+    // Callee bounds and fold proofs were established before cache lookup.
+    // Workers write independent slots in source order.
     std::vector<std::string> specialized(m.functions.size());
     const auto lower=[&](unsigned worker){
         for(std::size_t k=worker;k<count;k+=jobs){
@@ -1096,6 +1146,7 @@ entry:
             if(!keep[i])continue;
             if(!cache&&propagate[i])continue;
             LLVMFunction checked(m,m.functions[i],optimize);
+            checked.fold_proof=&fold_proof;
             emitted[i]=checked.emit(exported(i));
             if(optimize&&checked.ranges.bounded_kernel(m.functions[i])){
                 LLVMFunction fast(m,m.functions[i],true);fast.guarded=true;
