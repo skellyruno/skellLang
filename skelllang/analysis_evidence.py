@@ -95,3 +95,27 @@ def archive_observation(directory, observation):
             if stream.read(MAX_EVIDENCE + 1) != raw:
                 raise ValueError('archive entry does not match fresh evidence')
     return path
+
+
+def main(argv=None):
+    import argparse
+    from .decompiler_bridge import import_inventory
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('binary', type=Path)
+    parser.add_argument('--report', type=Path, help='optional original PE inventory JSON')
+    parser.add_argument('--archive', type=Path, help='trusted local evidence directory')
+    args = parser.parse_args(argv)
+    try:
+        result = inspect(args.binary)
+        if args.report:
+            result = {'observation':result, 'comparison':reconcile_pe(result, import_inventory(args.report, args.binary))}
+        if args.archive:
+            archive_observation(args.archive, result)
+    except (OSError, ValueError, RecursionError, struct.error):
+        parser.exit(2, 'analysis rejected: invalid, unavailable or inconsistent input\n')
+    print(json.dumps(result, sort_keys=True, indent=2))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
