@@ -1,5 +1,6 @@
 """Fresh-process learning, proof replay, scope invalidation and safe fallback."""
 import json
+from unittest.mock import patch
 import shutil
 import subprocess
 import sys
@@ -52,6 +53,11 @@ def main(compiler):
         with DiscoveryMemory(memory,scope) as m:
             for i in range(MAX_RECORDS+2):m.remember(m.key((str(i),),False,False),[{'method':'unit','accepted':True}])
             assert len(m.records)==MAX_RECORDS and m.route(m.key(('0',),False,False),METHODS)==METHODS
-        with DiscoveryMemory(memory,scope) as m:assert len(m.records)==MAX_RECORDS
+        with DiscoveryMemory(memory,scope) as m:
+            assert len(m.records)==MAX_RECORDS
+            key=m.records[-1]['key'];before=memory.read_bytes()
+            with patch('benchmarks.discovery_memory.os.replace',side_effect=AssertionError('redundant write')):
+                m.remember(key,[{'method':'unit','accepted':True}])
+            assert memory.read_bytes()==before
     print('PASS: wrong hint, unsupported map, scope/mode isolation, concurrent lock, corruption preservation and bounded eviction')
 if __name__=='__main__':main(Path(sys.argv[1]).resolve())

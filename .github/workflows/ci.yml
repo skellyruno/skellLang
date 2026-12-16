@@ -79,6 +79,17 @@ jobs:
       - name: Qualify deferred strict fold proof and trap parity
         if: runner.os == 'Linux'
         run: python tests/native/check_fold_proof.py build-frontend/skell
+      - name: Qualify interval arithmetic and guarded division folds
+        if: runner.os == 'Linux'
+        run: |
+          c++ -std=c++17 -O2 -ffp-contract=off tests/native/fold_interval_smoke.cpp -o build-frontend/fold-interval-smoke
+          build-frontend/fold-interval-smoke
+          python tests/native/check_interval_fold.py build-frontend/skell
+      - name: Qualify exact seven-method discovery scheduling
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/test_discovery_order.py build-frontend/living-ledger.json
+          python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/living-orbit.skell --evidence build-frontend/living-ledger.json --right --table '5*x+y' '-y'
       - name: Qualify persistent discovery failure learning
         run: python tests/native/test_discovery_memory.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
       - name: Replay fused validation and generated training schedules

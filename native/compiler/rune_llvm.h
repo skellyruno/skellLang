@@ -1,6 +1,7 @@
 #pragma once
 // Checked native CPU lowering. No Python, C++ source translation or fast-math.
 #include "rune_wasm.h"
+#include "fold_interval.h"
 #include <iomanip>
 #include <future>
 #include <thread>
@@ -24,7 +25,7 @@ struct LLVMFunction {
     const Function& function;
     bool optimize;
     RangeProof ranges;
-    bool proven=false,guarded=false;
+    bool proven=false,guarded=false,interval_body=false;
     bool defer_update=false;
     const std::vector<unsigned char>* fold_proof=nullptr;
     // A terminal pure loop returning its only updated state can check once
@@ -280,22 +281,44 @@ struct LLVMFunction {
             const auto count_int=checked_integer(count,llvm_number(static_cast<double>(fold_limit)),true);
             const auto initial=arg(1);
             std::string captures;
-            for(int j=2;j<n.argc;++j)captures+=", double "+arg(j);
+            std::vector<std::string> capture_values;
+            for(int j=2;j<n.argc;++j){
+                const auto v=arg(j);captures+=", double "+v;capture_values.push_back(v);
+            }
             const auto target=module.find(token(e,n));
             const unsigned mode=fold_proof&&target<fold_proof->size()?fold_proof->at(target):0;
-            const bool integer_index=mode==2;
-            const auto start=block,header=label(),body=label(),exit=label();
-            const auto index_next="%v"+std::to_string(next++),value_next="%v"+std::to_string(next++);
-            line("br label %"+header);enter(header);
-            const auto index=instruction(std::string(integer_index?"phi i64 [ 0":"phi double [ ")+
-                (integer_index?std::string():llvm_number(0.))+", %"+start+" ], [ "+index_next+", %"+body+" ]");
-            const auto value=instruction("phi double [ "+initial+", %"+start+" ], [ "+value_next+", %"+body+" ]");
-            const auto done=instruction(integer_index?"icmp uge i64 "+index+", "+count_int:"fcmp oge double "+index+", "+count);
-            line("br i1 "+done+", label %"+exit+", label %"+body);enter(body);
-            const auto number_index=integer_index?instruction("uitofp i64 "+index+" to double"):index;
-            line(value_next+(mode?" = call double @skell_proven_":" = call double @sk_")+std::string(token(e,n))+"(double "+value+", double "+number_index+captures+")");
-            line(index_next+(integer_index?" = add i64 "+index+", 1":" = fadd double "+index+", "+llvm_number(1.)));
-            line("br label %"+header);enter(exit);return mode?finite(value):value;
+            const auto loop=[&](unsigned choice){
+                const bool integer_index=choice==2||choice==3;
+                const auto start=block,header=label(),body=label(),exit=label();
+                const auto index_next="%v"+std::to_string(next++),value_next="%v"+std::to_string(next++);
+                line("br label %"+header);enter(header);
+                const auto index=instruction(std::string(integer_index?"phi i64 [ 0":"phi double [ ")+
+                    (integer_index?std::string():llvm_number(0.))+", %"+start+" ], [ "+index_next+", %"+body+" ]");
+                const auto value=instruction("phi double [ "+initial+", %"+start+" ], [ "+value_next+", %"+body+" ]");
+                const auto done=instruction(integer_index?"icmp uge i64 "+index+", "+count_int:"fcmp oge double "+index+", "+count);
+                line("br i1 "+done+", label %"+exit+", label %"+body);enter(body);
+                const auto number_index=integer_index?instruction("uitofp i64 "+index+" to double"):index;
+                const auto callee=choice==3?" @skell_fold_bounded_":choice?" @skell_proven_":" @sk_";
+                line(value_next+" = call double"+callee+std::string(token(e,n))+"(double "+value+", double "+number_index+captures+")");
+                line(index_next+(integer_index?" = add i64 "+index+", 1":" = fadd double "+index+", "+llvm_number(1.)));
+                line("br label %"+header);enter(exit);
+                return choice==1||choice==2?finite(value):value;
+            };
+            if(mode!=3)return loop(mode);
+            // The interval proof covers every eager operation for all
+            // allowed counts. Evaluate the original operands first and
+            // dispatch only when their actual values satisfy the bound.
+            const auto fits=[&](const std::string& v){
+                const auto mag=instruction("call double @llvm.fabs.f64(double "+v+")");
+                return instruction("fcmp ole double "+mag+", "+llvm_number(fold_interval::entry_limit));
+            };
+            auto ok=fits(initial);
+            for(const auto& v:capture_values)ok=instruction("and i1 "+ok+", "+fits(v));
+            const auto fast=label(),slow=label(),join=label();
+            line("br i1 "+ok+", label %"+fast+", label %"+slow);
+            enter(fast);const auto fv=loop(3),fb=block;line("br label %"+join);
+            enter(slow);const auto sv=loop(0),sb=block;line("br label %"+join);
+            enter(join);return instruction("phi double [ "+fv+", %"+fb+" ], [ "+sv+", %"+sb+" ]");
         }
         if(n.op==ExprOp::dimension){
             const auto size=arg(0);
@@ -495,7 +518,7 @@ struct LLVMFunction {
         }
     }
     std::string emit(bool exported){
-        code="define "+std::string(exported?"":"internal ")+llvm_type(function.result)+(guarded?" @skell_bounded_":proven?" @skell_proven_":" @sk_")+function.name+"(";
+        code="define "+std::string(exported?"":"internal ")+llvm_type(function.result)+(interval_body?" @skell_fold_bounded_":guarded?" @skell_bounded_":proven?" @skell_proven_":" @sk_")+function.name+"(";
         for(std::size_t i=0;i<function.inputs.size();++i){
             if(i)code+=", ";
             auto name="%a"+std::to_string(i);
@@ -1004,6 +1027,63 @@ inline std::vector<unsigned char> fold_proofs(const Module& m,const std::vector<
     return proof;
 }
 
+// Prove a bounded additive accumulator, including all eager locals.
+// The initial state and captures have magnitude <= 2^20, and the
+// loop index is exactly 0..1023. Independent increments bounded by
+// 2^20 maintain |state| < 2^32 under strict binary64 rounding.
+// Reject unsupported nodes, state-dependent increments and all calls.
+inline bool bounded_fold_step(const Function& f){
+    using namespace fold_interval;
+    if(structured(f)||f.result!=Kind::number||f.inputs.size()<2||
+       f.inputs.size()>6||f.returns.nodes.empty())return false;
+    for(const auto& in:f.inputs)if(in.type!=Kind::number)return false;
+    const auto& root=f.returns.nodes.back();
+    if(root.op!=ExprOp::add&&root.op!=ExprOp::sub)return false;
+    const auto& state=f.returns.nodes.at(root.args[0]);
+    if(state.op!=ExprOp::name||local_index(f,token(f.returns,state))!=0)return false;
+    std::vector<Bounds> locals(f.inputs.size(),{-entry_limit,entry_limit});
+    locals[0]={-state_limit,state_limit};locals[1]={0.,static_cast<double>(fold_limit-1)};
+    bool division=false;
+    const auto evaluate=[&](const Expression& e,int state_node,bool returning)->Bounds{
+        std::vector<Bounds> values;values.reserve(e.nodes.size());
+        for(std::size_t i=0;i<e.nodes.size();++i){
+            const auto& n=e.nodes[i];Bounds out;
+            if(e.types.kinds[i]!=Kind::number)return {};
+            const auto arg=[&](int j){return values.at(n.args[j]);};
+            switch(n.op){
+            case ExprOp::literal:{const auto v=decimal(token(e,n));out={v,v};break;}
+            case ExprOp::name:{
+                const auto index=local_index(f,token(e,n));
+                if(index>=locals.size()||(index==0&&static_cast<int>(i)!=state_node))return {};
+                out=locals[index];break;
+            }
+            case ExprOp::positive:out=arg(0);break;
+            case ExprOp::neg:out={-arg(0).hi,-arg(0).lo};break;
+            case ExprOp::add:out=plus(arg(0),arg(1));break;
+            case ExprOp::sub:out=minus(arg(0),arg(1));break;
+            case ExprOp::mul:{
+                const auto& l=e.nodes.at(n.args[0]);const auto& r=e.nodes.at(n.args[1]);
+                const bool same=n.args[0]==n.args[1]||
+                    (l.op==ExprOp::name&&r.op==ExprOp::name&&token(e,l)==token(e,r));
+                out=same?square(arg(0)):multiply(arg(0),arg(1));break;
+            }
+            case ExprOp::div:division=true;out=divide(arg(0),arg(1));break;
+            default:return {};
+            }
+            if(!out.known())return {};
+            values.push_back(out);
+        }
+        return returning?values.at(e.nodes.back().args[1]):values.back();
+    };
+    for(const auto& l:f.locals){
+        if(l.flow!=Flow::value||l.symbol.type!=Kind::number)return false;
+        const auto value=evaluate(l.expr,-1,false);if(!value.known())return false;
+        locals.push_back(value);
+    }
+    const auto delta=evaluate(f.returns,root.args[0],true);
+    return division&&increment(delta);
+}
+
 inline std::string checked_result_wrapper(const Function& f,bool exported){
     std::string args;
     for(std::size_t i=0;i<f.inputs.size();++i){
@@ -1085,7 +1165,21 @@ entry:
     const auto keep=reachable(m,m.exports,optimize);
     const auto eligible=proven_functions(m,keep,optimize);
     const auto propagate=propagates_nonfinite(m,eligible);
-    const auto fold_proof=fold_proofs(m,eligible,propagate);
+    auto fold_proof=fold_proofs(m,eligible,propagate);
+    if(optimize){
+        std::vector<bool> targets(m.functions.size(),false);
+        for(std::size_t i=0;i<m.functions.size();++i)if(keep[i]){
+            const auto mark=[&](const Expression& e){
+                for(const auto& n:e.nodes)if(n.op==ExprOp::fold){
+                    const auto j=m.find(token(e,n));if(j<targets.size())targets[j]=true;
+                }
+            };
+            for(const auto& l:m.functions[i].locals)mark(l.expr);
+            mark(m.functions[i].returns);
+        }
+        for(std::size_t i=0;i<targets.size();++i)
+            if(targets[i]&&keep[i]&&!fold_proof[i]&&bounded_fold_step(m.functions[i]))fold_proof[i]=3;
+    }
     for(std::size_t i=0;i<m.functions.size();++i){
         const auto& f=m.functions[i];
         if(!keep[i]||f.returns.nodes.back().op!=ExprOp::foreign)continue;
@@ -1155,9 +1249,13 @@ entry:
         }
         // A changed dependency can change a cached caller's proof.
         for(std::size_t i=worker;i<m.functions.size();i+=jobs){
-            if(!eligible[i])continue;
             const auto& f=m.functions[i];
             auto& output=specialized[i];
+            if(fold_proof[i]==3){
+                LLVMFunction interval(m,f,true);interval.proven=true;interval.interval_body=true;
+                output+=interval.emit(false);
+            }
+            if(!eligible[i])continue;
             LLVMFunction fast(m,f,true);fast.proven=true;
             output+=fast.emit(false);
             if(!f.inputs.empty()&&exported(i)){

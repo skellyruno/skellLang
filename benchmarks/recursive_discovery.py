@@ -5,12 +5,14 @@ only changes search order; it cannot change proof rules or runtime semantics.
 import itertools
 import math
 try:
+    from .discovery_order import best_order
     from .finite_difference import Orbit,MASK
     from .linear_orbit import LinearOrbit,parsed
     from .orbit_certificate import verify
     from .adic_orbit import AdicOrbit
     from .periodic_orbit import PeriodicOrbit
 except ImportError:
+    from discovery_order import best_order
     from finite_difference import Orbit,MASK
     from linear_orbit import LinearOrbit,parsed
     from orbit_certificate import verify
@@ -21,6 +23,7 @@ METHODS=('newton','unit','closure')
 ORDERS=tuple(itertools.permutations(METHODS))
 ALL_METHODS=METHODS+('adic',)
 GENESIS_METHODS=ALL_METHODS+('periodic',)
+LIVING_METHODS=GENESIS_METHODS+('weighted','geometric')
 
 class MeteredNewton(Orbit):
     def __init__(self,expr,meter):
@@ -79,16 +82,15 @@ class DiscoveryPolicy:
     """
     def __init__(self,training,validation,methods=METHODS):
         if not 6<=len(training)<=256 or not 3<=len(validation)<=256:raise ValueError('policy sample budget')
-        if tuple(methods) not in (METHODS,ALL_METHODS,GENESIS_METHODS):raise ValueError('policy method set')
-        orders=tuple(itertools.permutations(methods))
+        if tuple(methods) not in (METHODS,ALL_METHODS,GENESIS_METHODS,LIVING_METHODS):raise ValueError('policy method set')
         def total(rows,route):return sum(replay(r,route(r['features']))[0] for r in rows)
-        self.fixed=min(orders,key=lambda o:total(training,lambda _:o))
+        self.fixed,_=best_order(training,methods)
         self.feature=None;self.branches=(self.fixed,self.fixed)
         best=total(training,lambda _:self.fixed)
         for i in range(6):
             groups=[[r for r in training if bool(r['features'][i])==b] for b in (False,True)]
             if min(map(len,groups))<3:continue
-            routes=tuple(min(orders,key=lambda o:total(g,lambda _:o)) for g in groups)
+            routes=tuple(best_order(g,methods)[0] for g in groups)
             score=total(training,lambda f:routes[int(f[i])])
             if score<best:best=score;self.feature=i;self.branches=routes
         self.training_cost=best
@@ -96,7 +98,7 @@ class DiscoveryPolicy:
         self.learned_validation=total(validation,self.experimental)
         # All schedules exhaust the same methods on failure; compare cost
         # with every fixed route on validation, not just training winner.
-        self.oracle_fixed_validation=min(total(validation,lambda _:o) for o in orders)
+        _,self.oracle_fixed_validation=best_order(validation,methods)
         self.enabled=self.feature is not None and self.learned_validation<.95*self.oracle_fixed_validation
     def experimental(self,f):return self.fixed if self.feature is None else self.branches[int(f[self.feature])]
     def route(self,f):return self.experimental(f) if self.enabled else self.fixed

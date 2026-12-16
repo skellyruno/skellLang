@@ -1,5 +1,10 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXXIX | Guarded interval folds and exact discovery scheduling
+
+Base 67c14c5 passed 10/10 CI (49703207928), including fold and persistent memory tests. New native interval proof for additive accumulators with safe divisions and finite entry/capture guards, with original checked fallback. Standalone interval arithmetic 450,045 sampled enclosures twice incl sanitizers; prior compiler IR prototype 4,096 native +4,096 Wasm reference, five traps. Midpoint count1024 prototype 1.94–2.12x vs prior generated IR; same-contract C++ near parity, updated compiler CI pending. Exact subset-DP order learning now supports all seven methods, 56 exhaustive oracle competitions passed. Five paired trials median 0.714ms vs32.110ms exhaustive. 23/13/17 maps validation 69 vs82, test 140 vs142 best fixed and217 append, 15/17 supported; no new unrelated-domain generalization claim. v1/v2/v3 scheduling unchanged. Avoid duplicate latest memory writes. See docs/PHASE_XXXIX.md. Prior long-term 27/64; no new rubric gate claimed. No release authorization.
+
+
 ## Phase XXXVIII | Living discovery memory and strict fold optimization
 
 Base 1095fd1 passed 10/10. Extend strict propagation proof to pure folds where every eager local and recurrent state reach the result; integer induction only for unused index; dependency-sensitive caller cache keys. Prototype IR qualified locally (3072 native words, 3072 Wasm, 22 traps); full compiler rebuild/CI pending. Pinned prototype at 16 steps 2.67–2.81x versus previous generated IR; 1024 steps modest 1.06–1.15x, short/zero count variable, strong C++ deferred baseline retained. Opt-in --memory persists version-scoped successful/failed method hints, fresh proof and compiler check every run, complete fallback. Six real fresh-process problems 70->29 substitutions, corruption/poisoned hint/mode/scope/lock/eviction passed. No elapsed-time or unseen-domain learning claim. See docs/PHASE_XXXVIII.md. Long-term provisional prior 26/64, persistent failure learning implemented and locally qualified; full exact-head CI pending. No security, production, GPU or self-host promotion.

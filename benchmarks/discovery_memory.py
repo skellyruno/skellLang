@@ -22,7 +22,7 @@ def digest(value):
 def namespace(compiler):
     h=hashlib.sha256()
     root=Path(__file__).resolve().parent
-    for name in ('finite_difference.py','linear_orbit.py','adic_orbit.py','periodic_orbit.py','orbit_certificate.py','recursive_discovery.py','discovery_memory.py'):
+    for name in ('finite_difference.py','linear_orbit.py','adic_orbit.py','periodic_orbit.py','orbit_certificate.py','recursive_discovery.py','discovery_order.py','discovery_memory.py'):
         h.update(name.encode()+b'\0'+hashlib.sha256((root/name).read_bytes()).digest())
     h.update(hashlib.sha256((root.parent/'tools/discover_recurrence.py').read_bytes()).digest())
     h.update(str(sys.version_info[:3]).encode())
@@ -89,8 +89,10 @@ class DiscoveryMemory:
         # fresh evidence. A newly successful method ceases to be a failure.
         if previous:failed=list(dict.fromkeys(previous['failed']+failed))
         failed=[m for m in failed if m!=winner]
+        record={'key':key,'winner':winner,'failed':failed}
+        if self.records and self.records[-1]==record:return
         self.records=[r for r in self.records if r['key']!=key]
-        self.records.append({'key':key,'winner':winner,'failed':failed})
+        self.records.append(record)
         self.records=self.records[-MAX_RECORDS:]
         raw=json.dumps({'format':FORMAT,'scope':self.scope,'records':self.records},separators=(',',':')).encode()
         if len(raw)>MAX_BYTES:raise ValueError('memory size')
