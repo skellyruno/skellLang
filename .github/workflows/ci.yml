@@ -73,6 +73,25 @@ jobs:
         run: ctest --test-dir build-frontend -C Release --output-on-failure --no-tests=error
       - name: Relocated standalone compiler smoke
         run: python tests/native/check_relocated.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
+      - name: Verify strict scalar proofs and native arithmetic traps
+        if: runner.os == 'Linux'
+        run: python tests/native/check_strict_native.py build-frontend/skell
+      - name: Replay fused validation and generated training schedules
+        if: runner.os == 'Linux'
+        run: |
+          c++ -std=c++17 -O3 -ffp-contract=off -pthread benchmarks/awaken_fused.cpp -o build-frontend/awaken-fused
+          build-frontend/awaken-fused > build-frontend/fused.csv
+          build-frontend/SkellEvolve --schedule-audit build-frontend/schedule.csv
+          python benchmarks/check_awaken_schedule.py build-frontend/schedule.csv
+      - name: Preserve Awaken qualification rows
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: awaken-validation-and-schedules
+          path: |
+            build-frontend/fused.csv
+            build-frontend/schedule.csv
+          if-no-files-found: error
       - name: Report scientific challenge measurements
         run: ctest --test-dir build-frontend -C Release -R 'NativeScientific' -V --no-tests=error
       - name: Verify prepared tensor execution and qualified synthesis exports
@@ -357,6 +376,8 @@ jobs:
           build-frontend/skell web examples/package/site.skell skell-service --wasm examples/package/main.skell --package examples/package/package.skell
           build-frontend/skell compile examples/SkellyComputeMath.skell skell-batch.mjs
           node tests/native/check_batch_module.mjs skell-batch.mjs
+          node tests/native/check_matrix_simd.mjs skell-batch.mjs
+          node benchmarks/check_chain.mjs skell-batch.mjs > chain-report.json
           node tests/native/check_gpu_recovery.mjs skell-batch.mjs
           node benchmarks/owned_batch.mjs skell-batch.mjs
           node benchmarks/tensor.mjs skell-batch.mjs

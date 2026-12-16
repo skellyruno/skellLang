@@ -91,6 +91,35 @@ skell let safe = exact == 1 and step > 0 and step <= 100000000*10 and trips <= 4
 skell let delta = when op == 2 then step otherwise when op == 3 then -step otherwise 0
 skell return when safe then delta otherwise 0
 skell end
+# Bounded shift/reduce parser for the stage-two compiler. Tokens use
+# ExprOp codes, plus EOF -2, open 20, close 21. A prefix sign is lowered
+# to a unary opcode. Prefix chains reduce inside out.
+skell recipe strength with op as number yields number
+skell let logic = when op == 11 then 10 otherwise when op == 10 then 20 otherwise 0
+skell let math = when op == 2 or op == 3 then 40 otherwise when op == 4 or op == 5 then 50 otherwise logic
+skell let relation = when op >= 12 and op <= 17 then 30 otherwise math
+skell return when op == 6 or op == 19 then 60 otherwise relation
+skell end
+# Actions -1 reject, 0 accept, 1 match ')', 2 emit leaf, 3/4 reduce
+# unary/binary, 100+opcode push. Reductions retain the lookahead.
+skell recipe parseevent with top as number, incoming as number, operand as number yields number
+skell let leaf = incoming == 0 or incoming == 1 or incoming == 8
+skell let sign = when incoming == 2 then 119 otherwise when incoming == 3 then 106 otherwise -1
+skell let prefix = when leaf then 2 otherwise when incoming == 20 then 120 otherwise sign
+skell let pending = strength(top)
+skell let priority = strength(incoming)
+skell let chain = pending == 30 and priority == 30
+skell let finish = incoming == -2 or incoming == 21
+skell let valid = finish or (priority > 0 and priority < 60)
+skell let accept = when incoming == -2 and top == -2 then 0 otherwise -1
+skell let close = when incoming == 21 and top == 20 then 1 otherwise accept
+skell let shift = when finish then close otherwise 100+incoming
+skell let reduce = when pending == 60 then 3 otherwise 4
+skell let pop = pending > 0 and pending >= priority
+skell let action = when pop then reduce otherwise shift
+skell return when operand == 1 then prefix otherwise when chain or not valid then -1 otherwise action
+skell end
+reveal parseevent
 reveal loopstep
 reveal infix
 reveal identity

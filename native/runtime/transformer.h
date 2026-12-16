@@ -208,13 +208,19 @@ private:
         const auto logits=g.linear(final,parameters.head);
         return g.bias(logits,parameters.bias);
     }
-    double graph_objective(const std::vector<Example>& batch,bool differentiate){
+    double graph_objective(const std::vector<Example>& batch,bool differentiate,std::size_t* correct=nullptr){
         const auto count=validate_batch(batch);
         if(differentiate)std::fill(gradient_.begin(),gradient_.end(),0.);
         double total=0.;
         Graph g(linear_order_);GraphParameters parameters;
         for(const auto& ex:batch){
             const auto logits=graph_forward(g,ex.input,parameters);
+            if(correct){
+                const auto& row=g.value(logits);
+                const auto first=row.data()+(ex.input.size()-1)*vocab_;
+                const auto best=std::max_element(first,first+vocab_);
+                *correct+=static_cast<std::size_t>(best-first)==ex.target.back();
+            }
             const auto loss=g.loss(logits,ex.target);total+=g.value(loss)[0];
             if(differentiate){
                 g.backward(loss);
@@ -313,6 +319,19 @@ public:
         domain(cp.parameters,100.);domain(cp.first,1e12);domain(cp.second,1e24);
         for(double v:cp.second)if(v<0.)throw std::invalid_argument("negative Adam variance");
         weights_=cp.parameters;first_=cp.first;second_=cp.second;beta1_=cp.beta1;beta2_=cp.beta2;steps_=cp.steps;
+    }
+    // Retrieval validation has one supervised final token per example.
+    // Recycle graph storage and compute accuracy before the next rewind.
+    std::pair<double,std::size_t> score_last(const std::vector<Example>& batch){
+        if(!tensor_backend_)throw std::invalid_argument("validation requires tensor backend");
+        validate_batch(batch);
+        for(const auto& ex:batch)
+            if(ex.target.back()==vocab_||std::any_of(ex.target.begin(),ex.target.end()-1,
+                    [&](auto target){return target!=vocab_;}))
+                throw std::invalid_argument("expected one final target");
+        std::size_t correct=0;
+        const double value=graph_objective(batch,false,&correct);
+        return {value,correct};
     }
     double loss(const std::vector<Example>& batch){return objective(batch,false);}
     double differentiate(const std::vector<Example>& batch){return objective(batch,true);}

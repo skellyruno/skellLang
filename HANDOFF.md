@@ -1,5 +1,12 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXXVII | Overdrive
+
+Updated checked LLVM, storage, generated SIMD and WebGPU matrix execution,
+exact chain planning, neural scoring, schedule search and bootstrap parsing.
+See docs/PHASE_XXXVII.md for raw evidence, replay, limits and open gates.
+Base f77e360 scored 90/100. Recompute on this draft PR revision.
+
 ## Phase XXXVI | Experimental geometric residual solver
 
 Base 86d7986 passed CI 49675556868. Seven additional frozen cases over weighted.

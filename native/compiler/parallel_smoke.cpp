@@ -28,5 +28,12 @@ int main(){
     const auto proof=skell::proven_functions(pair,skell::reachable(pair,pair.exports,true),true);
     if(!proof.at(0)||base.find("@skell_try_sum(")==std::string::npos)return 13;
     if(skell::emit_llvm(unsafe).find("@skell_try_a(")!=std::string::npos)return 14;
+    const auto dead=skell::parse_module("skelly rune 2\nskell recipe a with x as number yields number\nskell let lost = x*x\nskell return x\nskell end\nskell recipe b with x as number yields number\nskell return a(x)+1\nskell end\nreveal b\nawaken\n");
+    if(single.find("%value = call double @skell_proven_b(")==std::string::npos)return 15;
+    (void)skell::emit_llvm(m,true,1,&cache);
+    const auto updated=skell::emit_llvm(dead,true,4,&cache);
+    if(cache.hits!=1||updated!=skell::emit_llvm(dead,true,1)||
+       updated.find("%value = call double @skell_proven_b(")!=std::string::npos)return 16;
+    if(skell::emit_llvm(m,true,4,&cache)!=single||cache.hits!=1)return 17;
     std::puts("PASS: deterministic parallel and incremental native emission, synthetic collection cache keys, shared binding proof");
 }

@@ -142,7 +142,9 @@ struct RangeProof {
                 }else if(n.op==ExprOp::heap_alloc&&!resize){
                     if(a.within(1048576)){
                         out=a;
-                        if(structured(f)&&a.lo==a.hi&&a.lo>0&&a.hi<=512)
+                        // A fixed nonescaping scratch owner is also safe in
+                        // straight-line recipes. Limit new frames to 4 x 512 B.
+                        if(a.lo==a.hi&&a.lo>0&&a.hi<=(structured(f)?512:64))
                             stack_cells.emplace(&n,static_cast<std::size_t>(a.lo));
                     }
                 }else if(is_move_op(n.op)||is_borrow_op(n.op)||n.op==ExprOp::heap_length){

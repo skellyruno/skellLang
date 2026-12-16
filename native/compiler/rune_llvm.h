@@ -25,6 +25,33 @@ struct LLVMFunction {
     bool optimize;
     RangeProof ranges;
     bool proven=false,guarded=false;
+    bool defer_update=false;
+    // A terminal pure loop returning its only updated state can check once
+    // on exit. Every iteration must consume the old state through operations
+    // that cannot turn an infinity or NaN into a finite value.
+    bool terminal_update(std::size_t pc) const{
+        if(!optimize||pc==0||pc+2!=function.locals.size()||
+           function.result!=Kind::number||function.returns.nodes.size()!=1||
+           function.locals[pc-1].flow!=Flow::repeat||
+           function.locals[pc+1].flow!=Flow::finish)return false;
+        const auto& change=function.locals[pc];
+        const auto& ret=function.returns.nodes.front();
+        if(change.flow!=Flow::assign||ret.op!=ExprOp::name||
+           local_index(function,token(function.returns,ret))!=change.operand||
+           counters.count(change.operand))return false;
+        bool recurrent=false;
+        for(const auto& n:change.expr.nodes){
+            switch(n.op){
+            case ExprOp::name:
+                if(local_index(function,token(change.expr,n))==change.operand)recurrent=true;
+                break;
+            case ExprOp::literal:case ExprOp::positive:case ExprOp::neg:
+            case ExprOp::add:case ExprOp::sub:case ExprOp::mul:break;
+            default:return false;
+            }
+        }
+        return recurrent;
+    }
     std::set<std::size_t> counters;
     std::string code;
     std::vector<std::string> locals;
@@ -441,7 +468,7 @@ struct LLVMFunction {
         }
         if(!op.empty()){
             const auto result=instruction(op+" double "+a+", "+b);
-            return (guarded||ranges.finite.count(&n))?result:finite(result);
+            return (guarded||defer_update||ranges.finite.count(&n))?result:finite(result);
         }
         const auto operand=e.types.kinds[n.args[0]];
         switch(n.op){
@@ -499,7 +526,7 @@ struct LLVMFunction {
             if(function.inputs[i].type==Kind::number)(void)finite(locals[i]);
             else if(function.inputs[i].type==Kind::truth)line("call void @skell_checked_truth(i32 "+locals[i]+")");
         }
-        bool second=false;
+        bool second=false,check_exit=false;
         for(std::size_t pc=0;pc<function.locals.size();++pc){
             const auto& l=function.locals[pc];
             if(is_move_op(l.expr.nodes.back().op)||is_borrow_op(l.expr.nodes.back().op))active_owner=l.symbol.name.substr(0,l.symbol.name.size()-8);
@@ -523,7 +550,11 @@ struct LLVMFunction {
                     const auto exact=integer_expr(l.expr,static_cast<int>(l.expr.nodes.size()-1));
                     line("store i64 "+exact+", ptr %idx"+std::to_string(index));
                 }
-                line("store "+type+" "+evaluate()+", ptr "+target);break;
+                defer_update=terminal_update(pc);
+                check_exit=check_exit||defer_update;
+                line("store "+type+" "+evaluate()+", ptr "+target);
+                defer_update=false;
+                break;
             }
             case Flow::repeat:{
                 const auto count=evaluate();
@@ -662,6 +693,7 @@ struct LLVMFunction {
             locals.push_back(std::move(value));
         }
         auto value=expr(function.returns,static_cast<int>(function.returns.nodes.size()-1));
+        if(check_exit)value=finite(value);
         cleanup();
         line("ret "+llvm_type(function.result)+" "+value);
         code+="}\n\n";return std::move(code);
@@ -901,6 +933,49 @@ inline std::vector<bool> proven_functions(const Module& m,const std::vector<bool
     }
     return eligible;
 }
+// In strict IEEE arithmetic a nonfinite operand of +, -, *, negation
+// or abs cannot give a finite result. The existing bulk proof restricts
+// the instruction set to precisely these operations and earlier recipes.
+// Additionally require EVERY argument and eager local to reach the
+// result, including across calls. Unused values still have to trap.
+inline std::vector<bool> propagates_nonfinite(const Module& m,const std::vector<bool>& eligible){
+    std::vector<bool> safe(m.functions.size(),false);
+    for(std::size_t i=0;i<m.functions.size();++i){
+        if(!eligible[i])continue;
+        const auto& f=m.functions[i];
+        std::vector<bool> used(f.inputs.size()+f.locals.size(),false);
+        const auto check=[&](const Expression& e){
+            for(const auto& n:e.nodes){
+                if(n.op==ExprOp::name)used.at(local_index(f,token(e,n)))=true;
+                if(n.op==ExprOp::call&&token(e,n)!="abs"){
+                    const auto j=m.find(token(e,n));
+                    if(j>=i||!safe[j])return false;
+                }
+            }
+            return true;
+        };
+        if(!check(f.returns))continue;
+        // Walk backwards so a dead chain cannot justify itself.
+        bool live=true;
+        for(std::size_t k=f.locals.size();k>0;--k){
+            if(!used[f.inputs.size()+k-1]||!check(f.locals[k-1].expr)){live=false;break;}
+        }
+        safe[i]=live&&std::find(used.begin(),used.end(),false)==used.end();
+    }
+    return safe;
+}
+
+inline std::string checked_result_wrapper(const Function& f,bool exported){
+    std::string args;
+    for(std::size_t i=0;i<f.inputs.size();++i){
+        if(i)args+=", ";
+        args+="double %a"+std::to_string(i);
+    }
+    return "define "+std::string(exported?"":"internal ")+"double @sk_"+f.name+"("+args+") {\nentry:\n"
+        "  %value = call double @skell_proven_"+f.name+"("+args+")\n"
+        "  %checked = call double @skell_checked_number(double %value)\n"
+        "  ret double %checked\n}\n\n";
+}
 inline std::string emit_llvm(const Module& m,bool optimize=true,unsigned jobs=0,LLVMCache* cache=nullptr,bool x86_variants=false){
     for(const auto& f:m.functions)if(f.awaken_profile){cache=nullptr;break;}
     std::string result=R"IR(; SkellLang checked native binary64 IR
@@ -1013,11 +1088,13 @@ entry:
     // Establish callee bounds in declaration order before any unchecked
     // body is emitted. Workers write independent slots in source order.
     const auto eligible=proven_functions(m,keep,optimize);
+    const auto propagate=propagates_nonfinite(m,eligible);
     std::vector<std::string> specialized(m.functions.size());
     const auto lower=[&](unsigned worker){
         for(std::size_t k=worker;k<count;k+=jobs){
             const auto i=cache?work[k]:k;
             if(!keep[i])continue;
+            if(!cache&&propagate[i])continue;
             LLVMFunction checked(m,m.functions[i],optimize);
             emitted[i]=checked.emit(exported(i));
             if(optimize&&checked.ranges.bounded_kernel(m.functions[i])){
@@ -1064,6 +1141,10 @@ entry:
         retained=bytes;
         cache->bodies.swap(next); // retain one generation, no disk or global cache
     }
+    // Keep only dependency-independent bodies in the per-function cache.
+    // A callee edit can invalidate propagation without changing the caller.
+    for(std::size_t i=0;i<emitted.size();++i)
+        if(propagate[i])emitted[i]=checked_result_wrapper(m.functions[i],exported(i));
     std::size_t bytes=result.size();
     for(const auto& code:emitted)bytes+=code.size();
     for(const auto& code:specialized)bytes+=code.size();

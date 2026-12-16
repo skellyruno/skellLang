@@ -1,3 +1,4 @@
+#define SKELL_TEST_BOOTSTRAP_PARSER
 #include "rune_semantics.h"
 #include <array>
 #include <cstdio>
@@ -40,7 +41,50 @@ static bool compare(const std::string& source){
     return status==LexStatus::ok&&used==count;
 }
 
+// Differentially compare complete postorder IR with the independent Pratt
+// parser. No fallback on either path. This alphabet excludes calls and not.
+static bool parser_match(const std::string& input, bool require=false){
+    using namespace skell;
+    Token tokens[128];std::size_t count=0;
+    if(lex_rune(input.data(),input.size(),tokens,128,count,true)!=LexStatus::ok)return !require;
+    ArithmeticParser expected{input.data(),tokens,count},actual{input.data(),tokens,count};
+    expected.full=actual.full=true;
+    const int a=expected.expr(),b=actual.bootstrap_expr();
+    if(a<0||expected.pos!=count)return b<0&&!require;
+    if(a!=b||actual.pos!=count||expected.used!=actual.used)return false;
+    for(int i=0;i<expected.used;++i){
+        const auto& x=expected.nodes[i];const auto& y=actual.nodes[i];
+        if(x.op!=y.op||x.token.start!=y.token.start||x.token.size!=y.token.size||x.argc!=y.argc)return false;
+        for(int j=0;j<x.argc;++j)if(x.args[j]!=y.args[j])return false;
+    }
+    return true;
+}
+
+static bool qualify_parser(){
+    std::mt19937 rng(3701);
+    const char* ops[]={"+","-","*","/","<","<=",">",">=","==","!=","and","or"};
+    for(const char* lhs:ops)for(const char* rhs:ops){
+        if(!parser_match(std::string("a ")+lhs+" b "+rhs+" c"))return false;
+        if(!parser_match(std::string("(-a ")+lhs+" +b) "+rhs+" c",true))return false;
+    }
+    for(const char* bad:{"",")","(","1+","1234567890",".1234567890","((1)","a < b == c","2(3)","true false"})
+        if(!parser_match(bad))return false;
+    for(int trial=0;trial<5000;++trial){
+        std::string s="(a[0]+.123)*-b";
+        for(int j=0;j<3;++j)s+=" "+std::string(ops[rng()%4])+" "+(rng()%2?"-x":"(+y)");
+        if(!parser_match(s,true))return false;
+        // Mutate only punctuation and digits so valid calls cannot be introduced.
+        std::string noise;
+        const char symbols[]="123.+-*/()<>=!";
+        for(unsigned j=rng()%25;j>0;--j)noise+=symbols[rng()%(sizeof(symbols)-1)];
+        if(!parser_match(noise))return false;
+    }
+    return true;
+}
+
 int main(){
+    if(!qualify_parser())return 11;
+    std::puts("PASS: Rune shift/reduce IR matches Pratt on operator pairs, 5000 generated expressions and 5000 mutations");
     using namespace skell;
     for(const std::string op:{"or","and","<","<=",">",">=","==","!=","+","-","*","/"}){
         const std::string input="a "+op+" b";

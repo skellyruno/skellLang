@@ -117,11 +117,8 @@ Score evaluate(const Genome& g,const Split& split,std::uint64_t seed,unsigned st
         train_step(model,g,expression,batch);
     }
     Score out;out.parameters=model.parameters().size();out.total=split.validation.size();
-    for(const auto& ex:split.validation){
-        out.correct+=model.predict(ex.input)==ex.target.back()?1u:0u;
-        out.loss+=model.loss({ex});
-    }
-    out.loss/=static_cast<double>(out.total);
+    const auto metrics=model.score_last(split.validation);
+    out.loss=metrics.first;out.correct=metrics.second;
     if(!std::isfinite(out.loss)||out.loss<0.||out.parameters!=count_parameters(g))throw std::logic_error("invalid evolution result");
     return out;
 }
@@ -547,12 +544,26 @@ DenseData dense_data(unsigned task,bool holdout){
         const double b=-1.+2.*(static_cast<double>(j)+(holdout?.73:.5))/count;
         out.values.push_back(a);out.values.push_back(b);
         // Ring boundary and nonlinear interaction, unrelated to token retrieval.
-        out.labels.push_back(task==0?(a*a+b*b>.5?1u:0u):(a*b+.2*a-.1*b>0.?1u:0u));
+        // Frozen transfer families: parallel bands and a V-shaped boundary.
+        const bool label=task==0?a*a+b*b>.5:task==1?a*b+.2*a-.1*b>0.:
+                         task==2?std::abs(a+.45*b)<.4:b>std::abs(a)-.6;
+        out.labels.push_back(label?1u:0u);
     }
     return out;
 }
 struct TransferScore {double loss=0.,ms=0.;std::size_t correct=0,total=0,parameters=0;bool failed=false;};
-TransferScore transfer(const Genome& g,unsigned task,std::uint64_t seed,unsigned steps){
+struct Schedule {
+    double peak=0.,floor=0.;
+    unsigned shape=0;
+    double rate(unsigned step,unsigned steps) const{
+        const double t=double(step)/double(steps-1);
+        if(shape==1)return floor+(peak-floor)*(.5+.5*std::cos(t*3.141592653589793));
+        if(shape==2)return t<.6?peak:floor;
+        if(shape==3)return t<.1?floor+(peak-floor)*t*10.:floor+(peak-floor)*(1.-t)/.9;
+        return peak;
+    }
+};
+TransferScore transfer(const Genome& g,unsigned task,std::uint64_t seed,unsigned steps,Schedule schedule={}){
     using skell::math::DenseNetwork;
     const auto training=dense_data(task,false),test=dense_data(task,true);
     DenseNetwork model({2,24,12,2},seed);
@@ -568,7 +579,7 @@ TransferScore transfer(const Genome& g,unsigned task,std::uint64_t seed,unsigned
                 values[2*i]=training.values[2*at];values[2*i+1]=training.values[2*at+1];labels[i]=training.labels[at];
             }
             const auto decay=decay_at(g,expr,model.steps());
-            model.train_with(values,labels,learning_rate(g.rate),[&](double weight,double m,double v,double p,double q,double rate){
+            model.train_with(values,labels,schedule.peak?schedule.rate(step,steps):learning_rate(g.rate),[&](double weight,double m,double v,double p,double q,double rate){
                 return expr?expr->update(weight,m,v,p,q,rate):kernel(g.rule)(weight,m,v,p,q,rate);
             },decay[0],decay[1],decay[2],decay[3]);
         }
@@ -599,6 +610,59 @@ void transfer_audit(const State& state,const char* output){
     }
     save_bytes(output,out.str());
     std::puts("PASS: recorded 24 fixed-budget optimizer transfer trials; no automatic promotion");
+}
+// Freeze the selector before transfer. Two evaluations per development task,
+ // common initialization and batch stream. No qualification labels enter search.
+void schedule_audit(const char* output){
+    std::ostringstream out;
+    out.imbue(std::locale::classic());out<<std::setprecision(17);
+    out<<"phase,task,seed,id,shape,peak,floor,steps,parameters,correct,total,loss,ms,failed\n";
+    constexpr unsigned steps=240;
+    std::vector<Schedule> candidates;
+    for(double rate:{.003,.006,.012,.024})candidates.push_back({rate,rate,0});
+    const auto run=[&](unsigned id,unsigned task,unsigned seed,bool test){
+        auto c=candidates.at(id);
+        const auto result=transfer(Genome{},task,seed,steps,c);
+        out<<(test?"transfer":"selection")<<','<<task<<','<<seed<<','<<id<<','<<c.shape<<','
+           <<c.peak<<','<<c.floor<<','<<steps<<','<<result.parameters<<','<<result.correct<<','
+           <<result.total<<','<<result.loss<<','<<result.ms<<','<<result.failed<<'\n';
+        return result.failed?1e6:result.loss;
+    };
+    const auto select=[&](unsigned first,unsigned end){
+        double best=1e6;unsigned winner=first;
+        for(unsigned id=first;id<end;++id){
+            double loss=0.;
+            for(unsigned task:{0u,1u})for(unsigned seed:{37u,71u})loss+=run(id,task,seed,false);
+            if(loss<best){winner=id;best=loss;}
+        }
+        if(best>=1e6)throw std::domain_error("no viable schedules");
+        return winner;
+    };
+    const auto fixed=select(0,4);
+    const double peak=candidates[fixed].peak;
+    // Synthesize competing learning-rate programs from the previous winner.
+    // Mutate both the decay operator and the early exploration budget.
+    for(double scale:{1.,1.5})for(unsigned shape:{1u,2u,3u})
+        candidates.push_back({peak*scale,peak*.08,shape});
+    const auto child=select(4,10);
+    const auto parent=candidates[child];
+    for(double factor:{.5,2.})candidates.push_back({parent.peak,parent.floor*factor,parent.shape});
+    // Evaluate the incumbent and two descendants on identical development splits.
+    const auto mutant=select(10,12);
+    double delta=0.;
+    for(unsigned task:{0u,1u})for(unsigned seed:{113u,137u})
+        delta+=run(mutant,task,seed,false)-run(child,task,seed,false);
+    const auto selected=delta<0.?mutant:child;
+    // Also challenge with the conventional cosine schedule at the best fixed rate.
+    for(unsigned task:{2u,3u})for(unsigned seed:{211u,223u,227u,229u}){
+        std::vector<unsigned> ids{fixed,4};
+        if(selected!=4)ids.push_back(selected);
+        if(seed%4==1)std::reverse(ids.begin(),ids.end());
+        for(auto id:ids)run(id,task,seed,true);
+    }
+    save_bytes(output,out.str());
+    std::printf("Awaken schedule lineage: fixed %u, child %u, challenger %u, selected %u; no default change\n",
+                fixed,child,mutant,selected);
 }
 unsigned parse_steps(const std::string& s){
     if(s.empty()||s.size()>4||s.find_first_not_of("0123456789")!=std::string::npos)throw std::invalid_argument("step count");
@@ -636,6 +700,9 @@ int schedule_test(){
 }
 int main(int argc,char** argv){
     try{
+        if(argc==3&&std::string(argv[1])=="--schedule-audit"){
+            schedule_audit(argv[2]);return 0;
+        }
         if(argc==4&&std::string(argv[1])=="--transfer-audit"){
             transfer_audit(load(argv[2]),argv[3]);return 0;
         }

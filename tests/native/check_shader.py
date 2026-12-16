@@ -32,7 +32,9 @@ import statistics
 import time
 
 matrix = re.search(r"const matrixShader = `([^`]+)`;", source).group(1)
-for m,k,n in [(1,1,1),(7,9,11),(16,8,24),(65,127,63),(384,384,384)]:
+wide = re.search(r"const wideMatrixShader = `([^`]+)`;", source).group(1)
+for m,k,n in [(1,1,1),(7,9,11),(16,8,24),(65,127,63),(65,11,67),(384,384,384)]:
+    tile = 16 if min(m,n)>=64 else 8
     a = (np.arange(m*k, dtype=np.uint32) % 31).reshape(m,k)
     b = (np.arange(k*n, dtype=np.uint32) % 19).reshape(k,n)
     packet = np.concatenate((np.array([m,k,n],dtype=np.uint32), a.ravel(), b.ravel(), np.zeros(m*n,dtype=np.uint32)))
@@ -41,7 +43,8 @@ for m,k,n in [(1,1,1),(7,9,11),(16,8,24),(65,127,63),(384,384,384)]:
     gpu, cpu, blas = [], [], []
     for _ in range(5):
         start = time.perf_counter()
-        result = compute_with_buffers({0: packet}, {0: packet.nbytes}, matrix, n=((n+7)//8)*((m+7)//8))
+        result = compute_with_buffers({0: packet}, {0: packet.nbytes}, wide if tile==16 else matrix,
+                                      n=((n+tile-1)//tile)*((m+tile-1)//tile))
         gpu.append((time.perf_counter()-start)*1000)
         start = time.perf_counter()
         check = a @ b
