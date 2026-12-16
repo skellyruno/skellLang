@@ -1,0 +1,11 @@
+{'table': 8192, 'lut4': 8192, 'lut8': 8192, 'flat': 8192, 'flat8': 8192}
+strong_flat8_1.csv 330
+strong_flat8_2.csv 330
+strong_flat_1.csv 330
+strong_flat_2.csv 330
+strong_lut4_1.csv 330
+strong_lut4_2.csv 330
+strong_lut8_1.csv 330
+strong_lut8_2.csv 330
+strong_table_1.csv 330
+strong_table_2.csv 330

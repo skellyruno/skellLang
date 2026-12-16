@@ -1,0 +1,20 @@
+{
+  "revision": "f77e360fb6496b626d65d47cf9deed1f2f421f3f",
+  "points": {
+    "compiler": 20.0,
+    "runtime": 15.0,
+    "discovery": 15.0,
+    "reliability": 10.0,
+    "tools": 10.0,
+    "interop": 10.0,
+    "documentation": 5.0,
+    "integration": 5.0
+  },
+  "total": 90.0,
+  "missing": [
+    "Two pinned runs within 10% of fastest checked native on all frozen sizes and mixed counts",
+    "Independent recovery and malformed-input audit with zero unresolved critical findings"
+  ],
+  "ci_failed_or_pending": false,
+  "release_authorized": false
+}
