@@ -53,7 +53,8 @@ def main(compiler):
     with tempfile.TemporaryDirectory(prefix='skell-fold-proof-') as folder:
         p=Path(folder)
         for optimized in (False,True):
-            ir=p/'fixture.ll';so=p/('opt.so' if optimized else 'raw.so');wasm=p/'fixture.wasm';data=p/'cases.json'
+            mode='opt' if optimized else 'raw'
+            ir=p/(mode+'.ll');so=p/(mode+'.so');wasm=p/(mode+'.wasm');data=p/(mode+'.json')
             flags=[] if optimized else ['--no-opt']
             subprocess.run([compiler,'compile',str(FIXTURE),str(ir),*flags],check=True,timeout=30)
             text=ir.read_text()
