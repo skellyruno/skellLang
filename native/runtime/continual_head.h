@@ -67,6 +67,9 @@ public:
         if(features<1||features>128||classes<2||classes>32||!(ridge>=.001&&ridge<=1000.))throw std::invalid_argument("continual dimensions");
         gram_.resize(d_*d_);cross_.resize(d_*c_);weights_.resize(d_*c_);
     }
+    std::size_t features()const noexcept{return d_-1;}
+    std::size_t classes()const noexcept{return c_;}
+    double ridge()const noexcept{return ridge_;}
     std::uint64_t seen()const noexcept{return seen_;}
     std::size_t statistic_cells()const noexcept{return gram_.size()+cross_.size();}
     const std::vector<double>& weights()const noexcept{return weights_;}
