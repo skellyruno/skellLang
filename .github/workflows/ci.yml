@@ -79,6 +79,17 @@ jobs:
       - name: Qualify deferred strict fold proof and trap parity
         if: runner.os == 'Linux'
         run: python tests/native/check_fold_proof.py build-frontend/skell
+      - name: Qualify direct x86-64 ELF machine code and independent integer references
+        if: runner.os == 'Linux'
+        run: python tests/native/check_direct_x64.py build-frontend/skell
+      - name: Qualify process-isolated native computation and crash recovery
+        if: runner.os == 'Linux'
+        run: |
+          ulimit -c 0
+          python tests/native/check_compute_pool.py build-frontend/skell build-frontend/compute-pool.json
+      - name: Audit bounded malformed source and artifact protection
+        if: runner.os == 'Linux'
+        run: python tests/native/audit_malformed_source.py build-frontend/skell build-frontend/malformed-source.json
       - name: Qualify interval arithmetic and guarded division folds
         if: runner.os == 'Linux'
         run: |
