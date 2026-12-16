@@ -1,6 +1,7 @@
 #include "../../native/runtime/flow_codegen.h"
 #include <iostream>
 #include <random>
+#include <string>
 #include <cstring>
 #if defined(_WIN32)
 #define NOMINMAX
