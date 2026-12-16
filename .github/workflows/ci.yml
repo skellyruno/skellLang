@@ -25,11 +25,22 @@ jobs:
       - name: Windows Credential Manager dependencies
         if: runner.os == 'Windows'
         run: python -m pip install ".[windows]"
+      - name: Install native build tooling
+        run: python -m pip install "setuptools>=61"
+      - name: Build native compiler component
+        run: python setup.py build_ext --inplace
+      - name: Require native compiler component
+        run: python -c "from skelllang._native_lexer import tokenize, parse_arithmetic, parse_typed; assert tokenize('x + 1') == ['x', '+', '1']; assert parse_arithmetic('x + 1')"
+      - name: Validate Python sources
+        run: python -m compileall -q skelllang tests
       - name: Compiler and cryptographic regression tests
-        run: |
-          python -m compileall -q skelllang tests
-          python -m unittest discover -s tests -v
-          python -m skelllang check examples/SkellWarmth.skell
+        run: python -m unittest discover -s tests -v
+      - name: Legacy compiler smoke test
+        run: python -m skelllang check examples/SkellWarmth.skell
+      - name: Repeated compiler benchmark
+        run: python -m benchmarks.build_session
+      - name: Native compiler benchmark
+        run: python -m benchmarks.native_lexer
       - name: Scan tracked private artifact filenames
         run: python tools/check_private_artifacts.py
       - name: Checkout pinned SkellForge original
@@ -40,3 +51,557 @@ jobs:
           path: origin/skellforge
       - name: Check output parity with original parser
         run: python tests/check_forge_parity.py origin/skellforge
+
+  native-codex:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Configure standalone native frontend
+        run: cmake -S native/compiler -B build-frontend -DCMAKE_BUILD_TYPE=Release
+      - name: Build standalone native frontend
+        run: cmake --build build-frontend --config Release
+      - name: Test standalone native frontend
+        run: ctest --test-dir build-frontend -C Release --output-on-failure --no-tests=error
+      - name: Execute independent platform computation shard
+        run: python tools/compute_shards.py --compiler ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }} --run ${{ github.run_id }}-${{ github.run_attempt }} --revision ${{ github.sha }} worker ${{ runner.os == 'Windows' && '1' || '0' }} build-frontend/shard.json
+      - name: Preserve independent platform computation shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: compute-shard-${{ runner.os }}
+          path: build-frontend/shard.json
+          if-no-files-found: error
+      - name: Qualify shard validation and recovery
+        if: runner.os == 'Linux'
+        run: python tests/native/check_compute_shards.py build-frontend/skell
+      - name: Relocated standalone compiler smoke
+        run: python tests/native/check_relocated.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
+      - name: Verify strict scalar proofs and native arithmetic traps
+        if: runner.os == 'Linux'
+        run: python tests/native/check_strict_native.py build-frontend/skell
+      - name: Qualify deferred strict fold proof and trap parity
+        if: runner.os == 'Linux'
+        run: python tests/native/check_fold_proof.py build-frontend/skell
+      - name: Qualify cyclic GF2 discovery and full-width native/Wasm replay
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/check_bit_orbit.py build-frontend/skell
+          python tools/discover_bit_orbit.py --compiler build-frontend/skell --output build-frontend/bit-orbit.skell 0 1 63
+      - name: Qualify direct x86-64 ELF machine code and independent integer references
+        if: runner.os == 'Linux'
+        run: python tests/native/check_direct_x64.py build-frontend/skell
+      - name: Qualify process-isolated native computation and crash recovery
+        if: runner.os == 'Linux'
+        run: |
+          ulimit -c 0
+          python tests/native/check_compute_pool.py build-frontend/skell build-frontend/compute-pool.json
+      - name: Audit bounded malformed source and artifact protection
+        if: runner.os == 'Linux'
+        run: python tests/native/audit_malformed_source.py build-frontend/skell build-frontend/malformed-source.json
+      - name: Qualify interval arithmetic and guarded division folds
+        if: runner.os == 'Linux'
+        run: |
+          c++ -std=c++17 -O2 -ffp-contract=off tests/native/fold_interval_smoke.cpp -o build-frontend/fold-interval-smoke
+          build-frontend/fold-interval-smoke
+          python tests/native/check_interval_fold.py build-frontend/skell
+      - name: Qualify exact seven-method discovery scheduling
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/test_discovery_order.py build-frontend/living-ledger.json
+          python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/living-orbit.skell --evidence build-frontend/living-ledger.json --right --table -- '5*x+y' '-y'
+      - name: Qualify persistent discovery failure learning
+        run: python tests/native/test_discovery_memory.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
+      - name: Replay fused validation and generated training schedules
+        if: runner.os == 'Linux'
+        run: |
+          c++ -std=c++17 -O3 -ffp-contract=off -pthread benchmarks/awaken_fused.cpp -o build-frontend/awaken-fused
+          build-frontend/awaken-fused > build-frontend/fused.csv
+          build-frontend/SkellEvolve --schedule-audit build-frontend/schedule.csv
+          python benchmarks/check_awaken_schedule.py build-frontend/schedule.csv
+      - name: Preserve Awaken qualification rows
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: awaken-validation-and-schedules
+          path: |
+            build-frontend/fused.csv
+            build-frontend/schedule.csv
+          if-no-files-found: error
+      - name: Report scientific challenge measurements
+        run: ctest --test-dir build-frontend -C Release -R 'NativeScientific' -V --no-tests=error
+      - name: Verify prepared tensor execution and qualified synthesis exports
+        if: runner.os == 'Linux'
+        run: |
+          lscpu | grep 'Model name'
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all native/compiler/tensor_schedule_smoke.cpp -o build-frontend/schedule-san
+          build-frontend/schedule-san
+          objdump -d build-frontend/SkellTensorScheduleSmoke > build-frontend/schedule.asm
+          if grep -Ei '\bv(fmadd|fnmadd|fmsub|fnmsub)' build-frontend/schedule.asm; then exit 1; fi
+          build-frontend/SkellSynthesisSmoke --emit-rune > build-frontend/qualified-laws.skell
+          build-frontend/skell compile build-frontend/qualified-laws.skell build-frontend/qualified-laws.wasm
+          node tests/native/check_discovered.mjs build-frontend/qualified-laws.wasm
+          build-frontend/skell compile build-frontend/qualified-laws.skell build-frontend/qualified-laws.ll
+          clang -O3 -ffp-contract=off -c build-frontend/qualified-laws.ll -o build-frontend/laws.o
+          clang++ -std=c++17 -Wall -Wextra -Werror -O3 tests/native/check_discovered.cpp build-frontend/laws.o -o build-frontend/check-laws
+          build-frontend/check-laws
+          build-frontend/SkellSynthesisSmoke --emit-polynomial > build-frontend/poly.skell
+          build-frontend/skell compile build-frontend/poly.skell build-frontend/poly.wasm
+          node tests/native/check_polynomial.mjs build-frontend/poly.wasm
+          build-frontend/skell compile build-frontend/poly.skell build-frontend/poly.ll
+          clang -O3 -ffp-contract=off -c build-frontend/poly.ll -o build-frontend/poly.o
+          clang++ -std=c++17 -O2 -ffp-contract=off -pthread -DSKELL_NATIVE_POLY -fsanitize=address,undefined -fno-sanitize-recover=all native/compiler/rune_tensor_smoke.cpp build-frontend/poly.o -o build-frontend/check-poly
+          build-frontend/check-poly
+      - name: Qualify generated approximate affine recurrence candidates
+        if: runner.os == 'Linux'
+        run: python tests/native/check_affine_jump.py build-frontend/skell
+      - name: Qualify exact nonlinear orbit synthesis in both generated backends
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/qualify_orbits.py build-frontend/skell
+          python tests/native/qualify_orbits.py build-frontend/skell --number
+          python tools/discover_orbit.py --compiler build-frontend/skell --output build-frontend/generated-orbit.skell 'x+3' 'y+2*x' 'z+y*y'
+          if python tools/discover_orbit.py --compiler build-frontend/skell --output build-frontend/generated-orbit.skell 'x+1'; then exit 1; fi
+          if python tools/discover_orbit.py --compiler build-frontend/skell --output build-frontend/rejected-orbit.skell 'x*x'; then exit 1; fi
+          test ! -e build-frontend/rejected-orbit.skell
+          python tools/discover_orbit.py --compiler build-frontend/skell --output build-frontend/generated-orbit-number.skell --number 'x+2' 'y+x*x*x*x*x'
+      - name: Qualify exact recurrence generators and learned proof scheduling
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/qualify_linear.py build-frontend/skell
+          python tests/native/qualify_linear.py build-frontend/skell --right
+          python tests/native/test_discovery.py build-frontend/discovery-ledger.json
+          python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/certified-recurrence.skell --evidence build-frontend/discovery-ledger.json --right '2*x+2*y' '3*y'
+          if python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/certified-recurrence.skell 'x+1'; then exit 1; fi
+          if python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/rejected-recurrence.skell 'x*x'; then exit 1; fi
+          test ! -e build-frontend/rejected-recurrence.skell
+      - name: Qualify nonunit congruence discovery and four-method search
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/qualify_adic.py build-frontend/skell
+          python tests/native/qualify_adic.py build-frontend/skell --right
+          python tests/native/test_extended_discovery.py build-frontend/extended-ledger.json
+          python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/adic-auto.skell '3*x+2147483648*y*y' 'y+1'
+          python tools/discover_recurrence.py --compiler build-frontend/skell --output build-frontend/adic-learned.skell --evidence build-frontend/extended-ledger.json '3*x+2147483648*y*y' 'y+1'
+      - name: Qualify periodic residual specialization and five-method discovery
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/qualify_periodic.py build-frontend/skell
+          python tests/native/qualify_periodic.py build-frontend/skell --table
+          python tests/native/test_genesis_discovery.py build-frontend/genesis-ledger.json
+          python tools/discover_recurrence.py --compiler build-frontend/skell --method periodic --table --output build-frontend/periodic.skell '3*x+2147483648*y*y' 'y+1'
+          python tools/discover_recurrence.py --compiler build-frontend/skell --evidence build-frontend/genesis-ledger.json --table --output build-frontend/genesis.skell '3*x+2147483648*y*y' 'y+1'
+      - name: Qualify weighted periodic residual discovery
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/qualify_weighted.py build-frontend/skell
+          python tests/native/qualify_weighted.py build-frontend/skell --table
+          python tools/discover_recurrence.py --compiler build-frontend/skell --method weighted --table --output build-frontend/weighted.skell '3*x+536870912*y' 'y+1'
+      - name: Qualify geometric residuals in native and Wasm
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/qualify_weighted.py build-frontend/skell --geometric
+          python tests/native/qualify_weighted.py build-frontend/skell --geometric --table
+          python tools/discover_recurrence.py --compiler build-frontend/skell --method geometric --table --output build-frontend/geometric.skell -- '5*x+y' '-y'
+      - name: Evolve and resume public synthetic architecture lineage
+        if: runner.os == 'Linux'
+        run: |
+          build-frontend/SkellEvolve build-frontend/evolution-generation1.txt
+          build-frontend/skell compile examples/collections/training_rules.skell training-rules.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off -pthread -DSKELL_COMPILED_RULES native/compiler/evolve.cpp training-rules.ll -o build-frontend/compiled-evolve
+          build-frontend/SkellEvolve --emit-expression build-frontend/evolution-generation1.txt build-frontend/discovered.skell
+          build-frontend/skell compile build-frontend/discovered.skell discovered.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off -pthread -DSKELL_COMPILED_RULES -DSKELL_COMPILED_EXPRESSION native/compiler/evolve.cpp training-rules.ll discovered.ll -o build-frontend/compiled-discovery
+          build-frontend/compiled-discovery --verify-expression build-frontend/evolution-generation1.txt
+          build-frontend/compiled-evolve build-frontend/evolution-generation1.txt build-frontend/evolution-generation2.txt
+          build-frontend/SkellEvolve --checkpoint build-frontend/evolution-generation1.txt build-frontend/champion-half.txt 60
+          build-frontend/SkellEvolve --resume-checkpoint build-frontend/evolution-generation1.txt build-frontend/champion-half.txt build-frontend/champion-resumed.txt 60
+          build-frontend/SkellEvolve --checkpoint build-frontend/evolution-generation1.txt build-frontend/champion-full.txt 120
+          cmp build-frontend/champion-resumed.txt build-frontend/champion-full.txt
+          build-frontend/SkellEvolve --transfer-audit build-frontend/evolution-generation2.txt build-frontend/transfer-audit.txt
+          build-frontend/SkellEvolve --checkpoint build-frontend/evolution-generation2.txt build-frontend/long-half.txt 1000
+          build-frontend/SkellEvolve --resume-checkpoint build-frontend/evolution-generation2.txt build-frontend/long-half.txt build-frontend/long-resumed.txt 1000
+          build-frontend/SkellEvolve --checkpoint build-frontend/evolution-generation2.txt build-frontend/long-full.txt 2000
+          cmp build-frontend/long-resumed.txt build-frontend/long-full.txt
+          for generation in 3 4 5 6; do build-frontend/SkellEvolve build-frontend/evolution-generation$((generation-1)).txt build-frontend/evolution-generation${generation}.txt; done
+          build-frontend/SkellStructuralSmoke build-frontend/generated-graph.skell
+          build-frontend/skell compile build-frontend/generated-graph.skell build-frontend/generated-graph.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off native/compiler/verify_generated_graph.cpp build-frontend/generated-graph.ll -o build-frontend/verify-generated-graph
+          build-frontend/verify-generated-graph
+          python -c "from pathlib import Path; a=Path('build-frontend/evolution-generation1.txt').read_text().splitlines(); b=Path('build-frontend/evolution-generation2.txt').read_text().splitlines(); assert a[0]=='awaken-evolution-v4 1' and b[0]=='awaken-evolution-v4 2' and a[1:]==b[1:2]"
+      - name: Preserve public evolutionary lineage
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: awaken-architecture-lineage
+          path: |
+            build-frontend/evolution-generation*.txt
+            build-frontend/discovered.skell
+            build-frontend/champion-resumed.txt
+            build-frontend/transfer-audit.txt
+            build-frontend/long-resumed.txt
+            build-frontend/generated-graph.skell
+            build-frontend/generated-graph.ll
+            build-frontend/qualified-laws.skell
+            build-frontend/qualified-laws.wasm
+            build-frontend/qualified-laws.ll
+            build-frontend/poly.skell
+            build-frontend/poly.ll
+            build-frontend/poly.wasm
+          if-no-files-found: error
+      - name: Windows standalone compiler artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skell-windows-x64
+          path: build-frontend/Release/skell.exe
+          if-no-files-found: error
+      - name: Standalone native machine code and trap parity
+        run: python tests/native/check_standalone_llvm.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
+      - name: Standalone application generation
+        run: python tests/native/check_native_application.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
+      - name: Native heap ownership and allocation qualification
+        run: python tests/native/check_heap.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
+      - name: Exact native integer and foreign ABI qualification
+        run: python tests/native/check_exact.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
+      - name: Native C Rust and Python interoperability
+        if: runner.os == 'Linux'
+        run: python tests/native/check_bindings.py build-frontend/skell
+      - name: Replay pinned Python acceleration revisions on one runner
+        if: runner.os == 'Linux'
+        run: |
+          if ! git log -3 --format=%s | grep -Fq '[replay-bindings]'; then exit 0; fi
+          for rev in 42ca6605301a1b3443b96085a449e99249a8bd81 c2c1cc3cc29fa7be3a788f1b144da9ac9b3d3bd7; do
+            echo "Replay $rev"
+            git fetch --no-tags --depth=1 origin "$rev"
+            dest="build-frontend/$rev"
+            mkdir -p "$dest"
+            git archive "$rev" native/compiler tests/native/check_bindings.py examples/collections/interop.skell | tar -x -C "$dest"
+            cmp tests/native/check_bindings.py "$dest/tests/native/check_bindings.py"
+            cmp examples/collections/interop.skell "$dest/examples/collections/interop.skell"
+            g++ -std=c++17 -O3 -pthread -ffp-contract=off "$dest/native/compiler/skell.cpp" -o "$dest/skell"
+            python "$dest/tests/native/check_bindings.py" "$dest/skell"
+            "$dest/skell" compile examples/collections/interop.skell "$dest/kernel.ll"
+            "$dest/skell" bindings examples/collections/interop.skell "$dest/client.py"
+            sha256sum "$dest/kernel.ll" "$dest/client.py"
+          done
+      - name: Guarded native bulk benchmark
+        if: runner.os == 'Linux'
+        run: python tests/native/check_standalone_bulk.py build-frontend/skell
+      - name: Native dynamic collection lookup parity
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/check_lookup.py build-frontend/skell
+          python tests/native/check_owned_collection.py build-frontend/skell
+          python tests/native/check_science.py build-frontend/skell
+          python tests/native/check_challenges.py build-frontend/skell
+          python tests/native/check_symbolic.py build-frontend/skell
+          build-frontend/skell compile examples/collections/adam.skell adam.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off -DSKELL_COMPILED_ADAM native/compiler/transformer_smoke.cpp adam.ll -o build-frontend/compiled-transformer
+          build-frontend/compiled-transformer build-frontend/transformer-checkpoint.txt
+          build-frontend/skell compile examples/collections/summation.skell sums.ll
+          clang++ -std=c++17 -O0 tests/native/summation.cpp sums.ll -o build-frontend/sums
+          build-frontend/sums
+          build-frontend/skell compile examples/collections/summation.skell raw-sums.ll --no-opt
+          clang++ -std=c++17 -O0 tests/native/summation.cpp raw-sums.ll -o build-frontend/raw-sums
+          build-frontend/raw-sums
+          build-frontend/skell compile examples/collections/flow.skell flow.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off tests/native/flow.cpp flow.ll -o build-frontend/flow
+          build-frontend/flow
+          build-frontend/skell compile examples/collections/flow.skell raw-flow.ll --no-opt
+          clang++ -std=c++17 -O0 -ffp-contract=off tests/native/flow.cpp raw-flow.ll -o build-frontend/raw-flow
+          build-frontend/raw-flow
+          build-frontend/skell compile examples/collections/solvers.skell solvers.ll
+          build-frontend/skell compile examples/collections/borrowed.skell borrowed.ll
+          build-frontend/skell compile examples/collections/kernels.skell kernels.ll
+          build-frontend/skell compile examples/collections/words.skell words.ll
+          build-frontend/skell compile examples/collections/foreign.skell foreign.ll
+          clang++ -std=c++17 -O3 -ffp-contract=off tests/native/words.cpp words.ll foreign.ll -o build-frontend/words
+          build-frontend/words
+          rustc --edition 2021 -O --crate-type staticlib tests/native/ranges.rs -o build-frontend/libranges.a
+          clang++ -std=c++17 -O3 -ffp-contract=off tests/native/ranges.cpp solvers.ll borrowed.ll kernels.ll build-frontend/libranges.a -ldl -pthread -o build-frontend/ranges
+          build-frontend/ranges
+          python - <<'PY'
+          import signal, subprocess
+          for case in ["overflow","axis","dimensions","fraction","probe","stride","kernel"]:
+              run=subprocess.run(["build-frontend/ranges",case],timeout=10)
+              assert run.returncode == -signal.SIGILL, (case,run.returncode)
+          PY
+      - name: Preserve trained synthetic transformer checkpoint
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skell-transformer-checkpoint
+          path: build-frontend/transformer-checkpoint.txt
+          if-no-files-found: error
+      - name: Compare SkellLang scanner and linked collections with native references
+        if: runner.os == 'Linux'
+        run: |
+          build-frontend/skell compile examples/RuneLexer.skell scanner.ll
+          build-frontend/skell compile examples/collections/main.skell mix.ll --module examples/collections/math.skell
+          clang++ -std=c++17 -O3 -ffp-contract=off -Inative/compiler tests/native/bootstrap.cpp scanner.ll mix.ll -o build-frontend/bootstrap
+          build-frontend/bootstrap
+          clang++ -std=c++17 -O2 -pthread -ffp-contract=off -DSKELL_BOOTSTRAP_SCANNER native/compiler/skell.cpp scanner.ll -o build-frontend/stage2
+          build-frontend/stage2 compile examples/RuneLexer.skell stage2.ll
+          cmp scanner.ll stage2.ll
+          build-frontend/stage2 compile examples/collections/borrowed.skell stage2-borrowed.ll
+          cmp borrowed.ll stage2-borrowed.ll
+          build-frontend/stage2 compile examples/collections/kernels.skell stage2-kernels.ll
+          cmp kernels.ll stage2-kernels.ll
+          build-frontend/stage2 compile examples/collections/words.skell stage2-words.ll
+          cmp words.ll stage2-words.ll
+          build-frontend/stage2 compile examples/collections/main.skell stage2-mix.ll --module examples/collections/math.skell
+          cmp mix.ll stage2-mix.ll
+          build-frontend/stage2 check examples/package/main.skell --package examples/package/package.skell
+      - name: Standalone compiler cold CLI benchmark
+        if: runner.os == 'Linux'
+        run: python -m benchmarks.standalone_cli build-frontend/skell
+      - name: Verify cached emission and unary collection benchmarks
+        if: runner.os == 'Linux'
+        run: |
+          c++ -std=c++17 -O3 -ffp-contract=off -pthread -Inative/compiler benchmarks/incremental.cpp -o build-frontend/incremental
+          c++ -std=c++17 -O3 -ffp-contract=off -pthread -Inative/runtime benchmarks/unary_map.cpp -o build-frontend/unary_map
+          build-frontend/incremental
+          build-frontend/unary_map
+      - name: Configure native Codex
+        run: cmake -S tests/native -B build-codex -DCMAKE_BUILD_TYPE=Release
+      - name: Compile native Codex
+        run: cmake --build build-codex --config Release --parallel 2
+      - name: Execute native Codex tests
+        run: ctest --test-dir build-codex -C Release --output-on-failure --no-tests=error
+      - name: SkellMagic validation
+        run: ctest --test-dir build-codex -C Release -R SkellMagic -V --no-tests=error
+
+      - name: Compare ordered kernels with optimized C++ and Rust
+        if: runner.os == 'Linux'
+        run: |
+          python benchmarks/run_ordered_crosslang.py
+          python -m benchmarks.native_bulk
+
+  web-codex:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build independent compiler
+        run: |
+          cmake -S native/compiler -B build-frontend -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-frontend --config Release --parallel 2
+      - name: Standalone compiler artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: skell-linux-x64
+          path: build-frontend/skell
+          if-no-files-found: error
+      - name: Compile native SkellLang website
+        run: |
+          build-frontend/skell web examples/SkellyWebsite.skell skelly-site
+          python tests/native/check_skell_website.py skelly-site
+          build-frontend/skell web examples/SkellyInteractive.skell skelly-interactive
+          node tests/native/check_skell_interactive.mjs skelly-interactive
+          build-frontend/skell web examples/SkellyCompute.skell skelly-compute --wasm examples/SkellyComputeMath.skell
+          node tests/native/check_skell_compute.mjs skelly-compute
+          python -m pip install playwright==1.56.0
+          python tests/native/browser_compute.py skelly-compute google-chrome
+          node tests/native/check_service.mjs build-frontend/skell
+          build-frontend/skell web examples/package/site.skell skell-service --wasm examples/package/main.skell --package examples/package/package.skell
+          build-frontend/skell compile examples/SkellyComputeMath.skell skell-batch.mjs
+          node tests/native/check_batch_module.mjs skell-batch.mjs
+          node tests/native/check_matrix_simd.mjs skell-batch.mjs
+          node benchmarks/check_chain.mjs skell-batch.mjs > chain-report.json
+          node tests/native/check_gpu_recovery.mjs skell-batch.mjs
+          node benchmarks/owned_batch.mjs skell-batch.mjs
+          node benchmarks/tensor.mjs skell-batch.mjs
+          node benchmarks/closed_form.mjs build-frontend/skell
+          if command -v julia >/dev/null; then julia --startup-file=no benchmarks/tensor.jl; fi
+          build-frontend/skell compile examples/RuneTransform.skell transform.mjs
+          node benchmarks/fused_owned.mjs transform.mjs
+          python tests/native/browser_service.py skell-service skell-batch.mjs
+          if build-frontend/skell web examples/SkellyCompute.skell missing-math; then exit 1; fi
+      - name: Execute generated WGSL with a software Vulkan adapter
+        run: |
+          if ! compgen -G '/usr/share/vulkan/icd.d/lvp*.json' > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y mesa-vulkan-drivers
+          fi
+          python -m pip install wgpu==0.31.1 numpy
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP"
+          build-frontend/skell compile examples/collections/wordbatch.skell wordbatch.mjs
+          python tests/native/check_shader.py skell-batch.mjs wordbatch.mjs
+          python tests/native/check_tensor_shader.py build-frontend/SkellRuneTensorSmoke
+      - name: Standalone compiler execution parity
+        run: |
+          build-frontend/skell check examples/RuneAudio.skell
+          build-frontend/skell compile examples/RuneAudio.skell native-rune.wasm
+          python -m skelllang.rune examples/RuneAudio.skell reference-rune.mjs --target web
+          node tests/native/check_rune2_web.mjs native-rune.wasm reference-rune.mjs
+          build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm
+          python -m skelllang.rune examples/RuneFlash.skell reference-flash.wasm
+          node tests/native/check_standalone_web.mjs native-flash.wasm reference-flash.wasm
+          node tests/native/check_reachability.mjs build-frontend/skell
+          node tests/native/check_linked.mjs build-frontend/skell
+          node tests/native/check_lookup.mjs build-frontend/skell
+          node tests/native/check_owned_collection.mjs build-frontend/skell
+          node tests/native/check_science.mjs build-frontend/skell
+          node tests/native/check_challenges.mjs build-frontend/skell
+          node tests/native/check_flow.mjs build-frontend/skell
+          node tests/native/check_ranges.mjs build-frontend/skell
+          node tests/native/check_words.mjs build-frontend/skell
+          node tests/native/check_exact.mjs build-frontend/skell
+          node tests/native/check_symbolic.mjs build-frontend/skell
+          node tests/native/check_summation.mjs build-frontend/skell
+          node tests/native/bench_ranges.mjs build-frontend/skell
+          if build-frontend/skell compile examples/RuneFlash.skell native-flash.wasm; then exit 1; fi
+      - name: Verify adaptive symbolic research corpus
+        run: |
+          python tools/awaken_train.py --self-test
+          python tools/awaken_train.py --compiler build-frontend/skell --state build-frontend/awaken-corpus.json --budget 16
+          python tools/awaken_train.py --compiler build-frontend/skell --state build-frontend/awaken-corpus.json --budget 16
+      - name: Train and qualify learned compiler cost profile
+        run: |
+          build-frontend/SkellAwakenLearn build-frontend/awaken-cost.profile
+          node tests/native/check_learned.mjs build-frontend/skell build-frontend/awaken-cost.profile
+      - name: Preserve learned profile
+        uses: actions/upload-artifact@v4
+        with:
+          name: awaken-learned-cost-profile
+          path: build-frontend/awaken-cost.profile
+          if-no-files-found: error
+      - name: Preserve public Awaken research evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: awaken-synthetic-research-corpus
+          path: build-frontend/awaken-corpus.json
+          if-no-files-found: error
+      - name: Compile and execute JavaScript backend
+        run: |
+          python -m skelllang.codex examples/CodexGame.skell codex-game.mjs --target web
+          node tests/native/check_web.mjs codex-game.mjs
+          python -m skelllang.codex examples/CodexSoul.skell codex-soul.mjs --target web
+          node tests/native/check_soul_web.mjs codex-soul.mjs
+          python -m skelllang.codex examples/CodexRelic.skell codex-relic.mjs --target web --relic-root examples/crypts
+          node tests/native/check_relic_web.mjs codex-relic.mjs
+          python -m skelllang.skellenese compile examples/SkelleneseLingo.skell skellenese-lingo.mjs --target web
+          node tests/native/check_lingo_web.mjs skellenese-lingo.mjs
+          python -m skelllang.rune examples/SkellRune.skell rune-opt.wasm
+          python -m skelllang.rune examples/SkellRune.skell rune-raw.wasm --no-opt
+          python -m skelllang.rune examples/SkellRune.skell rune-opt.mjs --target web
+          python -m skelllang.rune examples/SkellRune.skell rune-raw.mjs --target web --no-opt
+          node tests/native/check_rune_web.mjs rune-opt.wasm rune-raw.wasm rune-opt.mjs rune-raw.mjs
+          python -m skelllang.rune examples/RuneAudio.skell rune-audio.wasm
+          python -m skelllang.rune examples/RuneAudio.skell rune-audio.mjs --target web
+          node tests/native/check_rune2_web.mjs rune-audio.wasm rune-audio.mjs
+          python -m skelllang.codex examples/CodexVault.skell codex-vault.mjs --target web
+          node tests/native/check_vault_web.mjs codex-vault.mjs
+          python -m skelllang.codex examples/CodexLibrary.skell codex-library.mjs --target web
+          node tests/native/check_library_web.mjs codex-library.mjs
+          python -m skelllang.app web examples/CodexApp.skell codex-app-web
+          node tests/native/check_app_web.mjs codex-app-web
+          python -m skelllang.rune examples/RuneBatch.skell batch-raw.wasm --no-opt
+          python -m skelllang.rune examples/RuneBatch.skell batch-opt.wasm
+          python -m skelllang.rune examples/RuneBatch.skell batch.wasm --target wasm-batch
+          node tests/native/check_batch_web.mjs batch-raw.wasm batch-opt.wasm batch.wasm
+          python -m skelllang.rune examples/RuneBatch.skell batch-simd.wasm --target wasm-simd
+          node tests/native/check_simd_web.mjs batch-opt.wasm batch.wasm batch-simd.wasm
+          python -m skelllang.rune examples/RuneFlash.skell flash-old.wasm --target wasm-simd-baseline
+          python -m skelllang.rune examples/RuneFlash.skell flash.wasm --target wasm-simd
+          node tests/native/check_flash_web.mjs flash-old.wasm flash.wasm
+
+  post-quantum:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install pinned optional provider
+        run: |
+          python -m pip install --only-binary=:all: pqcrypto==1.0.0
+      - name: Require provider and run ML-KEM qualification
+        run: |
+          python -c "from pqcrypto.kem import ml_kem_768; assert ml_kem_768.PUBLIC_KEY_SIZE == 1184 and ml_kem_768.SECRET_KEY_SIZE == 2400 and ml_kem_768.CIPHERTEXT_SIZE == 1088"
+          python -m unittest discover -s tests -p test_mlkem.py -v
+  release-replay:
+    needs: native-codex
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: skell-windows-x64
+          path: standalone
+      - uses: actions/download-artifact@v4
+        with:
+          name: compute-shard-Linux
+          path: shards/Linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: compute-shard-Windows
+          path: shards/Windows
+      - name: Verify cross-platform shard parity and missing-work replay
+        shell: pwsh
+        run: |
+          $args0 = @('--compiler','standalone/skell.exe','--run',"${{ github.run_id }}-${{ github.run_attempt }}",'--revision','${{ github.sha }}')
+          $complete = python tools/compute_shards.py @args0 collect shards/Linux/shard.json shards/Windows/shard.json --require-platforms
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $recovered = python tools/compute_shards.py @args0 collect shards/Linux/shard.json shards/missing.json --recover
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $a = $complete | ConvertFrom-Json
+          $b = $recovered | ConvertFrom-Json
+          if ($a.result_sha256 -ne $b.result_sha256 -or $a.count -ne 1024 -or $b.recovered.Count -ne 1 -or $b.recovered[0] -ne 1) { exit 1 }
+          Write-Output $complete
+          Write-Output $recovered
+          $complete | Set-Content -Encoding utf8 distributed-parity.json
+          $recovered | Set-Content -Encoding utf8 distributed-recovery.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributed-compute-replay
+          path: |
+            distributed-parity.json
+            distributed-recovery.json
+          if-no-files-found: error
+      - name: Install LLVM bindings
+        run: |
+          python -m pip install --only-binary=:all: "llvmlite>=0.46,<0.51"
+      - name: Independent clean checkout replay of documented release and benchmark commands
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          set "SKELL=%CD%\standalone\skell.exe"
+          python tests/native/check_relocated.py "%SKELL%" || exit /b 1
+          python tests/native/qualify_weighted.py "%SKELL%" --geometric --jit || exit /b 1
+          python tests/native/qualify_weighted.py "%SKELL%" --geometric --table --jit || exit /b 1
+          python tools/discover_recurrence.py --compiler "%SKELL%" --method geometric --table --output result.skell -- "5*x+y" "-y" || exit /b 1
+          python -m benchmarks.bench_geometric "%SKELL%" replay || exit /b 1
+          replay\challenge.exe > replay.csv || exit /b 1
+          python benchmarks/check_geometric.py replay.csv || exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geometric-replay
+          path: |
+            replay.csv
+            result.skell
+            replay/challenge.exe
+          if-no-files-found: error

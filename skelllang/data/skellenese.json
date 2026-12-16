@@ -1,0 +1,974 @@
+{
+  "schema": "skellenese-lexicon-1",
+  "status": "draft",
+  "sources": {
+    "n0ne": {
+      "kind": "transcription",
+      "title": "n0ne of y0u !",
+      "url": "https://lirik.web.id/s/skellyruno/lirik-lagu-skellyruno-n0ne-of-y0u/"
+    },
+    "holdup": {
+      "kind": "transcription",
+      "title": "HOLDUPHOLDUP!",
+      "url": "https://lirik.web.id/s/skellyruno/lirik-lagu-skellyruno-holdupholdup/"
+    },
+    "thru": {
+      "kind": "transcription",
+      "title": "been thru it all!",
+      "url": "https://lirik.web.id/s/skellyruno/lirik-lagu-skellyruno-been-thru-it-all/"
+    },
+    "while": {
+      "kind": "transcription",
+      "title": "#beenâwhile!",
+      "url": "https://lirik.web.id/s/skellyruno/lirik-lagu-skellyruno-beenawhile/"
+    },
+    "catalog": {
+      "kind": "title",
+      "title": "skellyruno catalog",
+      "url": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno"
+    },
+    "noregular": {
+      "kind": "title",
+      "title": "NOREGULAR!",
+      "url": "https://www.qobuz.com/au-en/album/noregular-skellyruno/u19hxuzrkv47a"
+    },
+    "lore": {
+      "kind": "title",
+      "title": "PROTECTED BY EGYPTIAN GODS!",
+      "url": "https://linktr.ee/skellyruno"
+    },
+    "cant": {
+      "kind": "transcription",
+      "title": "#cant #eat #wit #em!",
+      "url": "https://lirik.web.id/b/baba-new-era/lirik-lagu-baba-new-era-cant-eat-wit-em/"
+    },
+    "baptize": {
+      "kind": "transcription",
+      "title": "bǟptîze! / no gððd @ gððdbyes!",
+      "url": "https://lirik.web.id/b/baba-new-era/lirik-lagu-baba-new-era-b%C7%9Fptize-no-gddd-gdddbyes/"
+    },
+    "rain": {
+      "kind": "transcription",
+      "title": "mǟke ï† raîn bløød!",
+      "url": "https://lirik.web.id/b/baba-new-era/lirik-lagu-baba-new-era-m%C7%9Fke-i%E2%80%A0-rain-blood/"
+    },
+    "babalinski": {
+      "kind": "transcription",
+      "title": "BABALINSKI",
+      "url": "https://lyricsweb.com/song/jaxx-new-era/jaxx-new-era-babalinski"
+    },
+    "spotify_catalog": {
+      "kind": "title",
+      "title": "skellyruno Spotify-linked catalog index",
+      "url": "https://www.musicmetricsvault.com/artists/skellyruno/0HL80yGveje94P170Txkju"
+    },
+    "soundcloud_ankh": {
+      "kind": "artist-track-description",
+      "title": "PROTECTED BY EGYPTIAN GODS! [ON PLATS]",
+      "url": "https://soundcloud.com/skellyruno/protected-by-egyptian-gods"
+    },
+    "current_catalog": {
+      "kind": "title",
+      "title": "skellyruno public release catalog",
+      "url": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno"
+    },
+    "egypt_museum": {
+      "kind": "historical-reference",
+      "title": "Journey to the Netherworld – Rebirth in Ancient Egypt",
+      "url": "https://www.mfab.hu/tours/journey-to-the-netherworld-rebirth-in-ancient-egypt/"
+    },
+    "rune_museum": {
+      "kind": "historical-reference",
+      "title": "Runes",
+      "url": "https://en.natmus.dk/historical-knowledge/historical-themes/runes/"
+    },
+    "gen5": {
+      "kind": "title",
+      "title": "GEN 5!",
+      "url": "https://music.apple.com/us/album/gen-5-single/1868146639"
+    }
+  },
+  "entries": [
+    {
+      "word": "skellynem",
+      "pronunciation": "skell-ee-nem",
+      "pos": "noun",
+      "meaning": "the Skelly collective; one's people",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "Skellynem reunite.",
+      "technical": "community",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12",
+      "additional_sources": [
+        "cant",
+        "rain"
+      ]
+    },
+    {
+      "word": "skellies",
+      "pronunciation": "skell-eez",
+      "pos": "noun",
+      "meaning": "members of the Skelly community",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "Skellies awaken.",
+      "technical": "community",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skellymobile",
+      "pronunciation": "skell-ee-moh-beel",
+      "pos": "noun",
+      "meaning": "a Skelly vehicle or mobile creation",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "The Skellymobile is ready.",
+      "technical": "game vehicle",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "sauce",
+      "pronunciation": "saws",
+      "pos": "noun",
+      "meaning": "distinctive creative style or technique",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "Preserve your sauce.",
+      "technical": "creative identity",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "recipe",
+      "pronunciation": "ress-ih-pee",
+      "pos": "noun",
+      "meaning": "a repeatable creative method",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "Share a recipe.",
+      "technical": "function",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "holdup",
+      "pronunciation": "hold-up",
+      "pos": "interjection",
+      "meaning": "interrupt or draw attention; doubled for emphasis",
+      "status": "attested",
+      "source": "holdup",
+      "example": "Holdup!",
+      "technical": "attention cue",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "baba",
+      "pronunciation": "bah-bah",
+      "pos": "address",
+      "meaning": "artist identity or personal address; not a generic honorific",
+      "status": "attested",
+      "source": "n0ne",
+      "example": "BABA!",
+      "technical": "brand tag",
+      "credit": "skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "nem",
+      "pronunciation": "nem",
+      "pos": "pronoun",
+      "meaning": "we or us, collectively",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem ru.",
+      "technical": "collective subject",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skell",
+      "pronunciation": "skell",
+      "pos": "pronoun / noun / address",
+      "meaning": "I in the subject position of Skellenese; a short form of Skelly meaning a companion or familiar person in kinship and musical speech; the cultural root.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell wit skell.",
+      "technical": "speaker",
+      "credit": "Artist-confirmed kinship usage, 2026-12-12; grammatical sense remains a draft",
+      "revision": "2026-12-12",
+      "aliases": [
+        "skel",
+        "ske"
+      ],
+      "senses": [
+        {
+          "register": "grammar",
+          "pos": "pronoun",
+          "meaning": "I"
+        },
+        {
+          "register": "kinship and music",
+          "pos": "noun",
+          "meaning": "Skelly, companion, familiar person"
+        }
+      ]
+    },
+    {
+      "word": "yu",
+      "pronunciation": "yoo",
+      "pos": "pronoun",
+      "meaning": "you",
+      "status": "proposed",
+      "source": null,
+      "example": "Yu ru.",
+      "technical": "addressee",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "ru",
+      "pronunciation": "roo",
+      "pos": "verb / proper name",
+      "meaning": "move forward or proceed",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem ru.",
+      "technical": "movement",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12",
+      "proposed_extended_meaning": "Move into a new form of oneself; evolve or become anew.",
+      "senses": [
+        {
+          "register": "grammar",
+          "meaning": "move forward or proceed"
+        },
+        {
+          "register": "artist address",
+          "meaning": "Ru, personal name"
+        }
+      ]
+    },
+    {
+      "word": "luma",
+      "pronunciation": "loo-mah",
+      "pos": "verb",
+      "meaning": "shine or flourish",
+      "status": "inspired",
+      "source": "thru",
+      "example": "Skell luma.",
+      "technical": "visual state",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "reva",
+      "pronunciation": "reh-vah",
+      "pos": "verb",
+      "meaning": "return or rise again",
+      "status": "inspired",
+      "source": "thru",
+      "example": "Nem reva.",
+      "technical": "recovery",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "thru",
+      "pronunciation": "throo",
+      "pos": "aspect",
+      "meaning": "completed or experienced action marker",
+      "status": "inspired",
+      "source": "thru",
+      "example": "Skell thru reva.",
+      "technical": "completed action",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "awhyl",
+      "pronunciation": "uh-wyle",
+      "pos": "aspect",
+      "meaning": "previously or after an absence",
+      "status": "inspired",
+      "source": "while",
+      "example": "Nem awhyl reva.",
+      "technical": "past aspect",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "na",
+      "pronunciation": "nah",
+      "pos": "particle",
+      "meaning": "negation before a verb",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell na ru.",
+      "technical": "negation",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "va",
+      "pronunciation": "vah",
+      "pos": "aspect",
+      "meaning": "intended or future action",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem va ru.",
+      "technical": "future aspect",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "timeloop",
+      "pronunciation": "time-loop",
+      "pos": "noun",
+      "meaning": "a repeated cycle",
+      "status": "inspired",
+      "source": "catalog",
+      "example": "Break the timeloop.",
+      "technical": "bounded repeat",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "befr",
+      "pronunciation": "bee-eff-ar",
+      "pos": "interjection",
+      "meaning": "request for sincerity or factual confirmation",
+      "status": "inspired",
+      "source": "catalog",
+      "example": "BEFR?",
+      "technical": "verification label",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "noregular",
+      "pronunciation": "noh-reg-yoo-lar",
+      "pos": "adjective",
+      "meaning": "unconventional or personally distinctive",
+      "status": "inspired",
+      "source": "noregular",
+      "example": "Noregular design.",
+      "technical": "custom profile",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "ankh",
+      "pronunciation": "ahnk",
+      "pos": "noun",
+      "meaning": "Life; the ankh is a documented Egyptian symbol and a recurring Skelly creative motif, not literal protection.",
+      "status": "inspired",
+      "source": "soundcloud_ankh",
+      "example": "Ankh motif.",
+      "technical": "visual symbol",
+      "credit": "Skellenese R1 draft",
+      "revision": "2026-12-12",
+      "additional_sources": [
+        "egypt_museum"
+      ]
+    },
+    {
+      "word": "skelly",
+      "pronunciation": "skell-ee",
+      "pos": "noun",
+      "meaning": "a trusted person or close companion; an artist identity",
+      "status": "attested",
+      "source": "cant",
+      "additional_sources": [
+        "baptize",
+        "babalinski"
+      ],
+      "example": "My skelly is here.",
+      "technical": "kinship or trusted collaborator",
+      "credit": "BABA!/skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "bone",
+      "pronunciation": "bohn",
+      "pos": "noun",
+      "meaning": "a close person in cultural usage; component of a larger structure in SkellLang",
+      "status": "attested",
+      "source": "baptize",
+      "additional_sources": [],
+      "example": "Each bone has a place.",
+      "technical": "typed field",
+      "credit": "BABA!/skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skeleton",
+      "pronunciation": "skell-ih-tun",
+      "pos": "noun",
+      "meaning": "one of the Skelly collective in cultural usage; a structure in SkellLang",
+      "status": "attested",
+      "source": "rain",
+      "additional_sources": [],
+      "example": "Every skeleton is distinct.",
+      "technical": "typed record",
+      "credit": "BABA!/skellyruno (public transcription; verify with artist)",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "kultur",
+      "pronunciation": "kul-toor",
+      "pos": "noun",
+      "meaning": "The voluntary creative culture built around Skel, individuality, and shared artistic renewal.",
+      "status": "inspired",
+      "source": "spotify_catalog",
+      "example": "Kult/ture welcomes different voices.",
+      "technical": "community identity",
+      "aliases": [
+        "kult/ture",
+        "kult/ur3"
+      ],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "runa",
+      "pronunciation": "roo-nah",
+      "pos": "noun / verb",
+      "meaning": "Renewal, the process of becoming again. Also a legacy and ceremonial verb meaning renew oneself.",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem va runa.",
+      "technical": "renewal",
+      "aliases": [
+        "rena"
+      ],
+      "credit": "Skelly proposal, developed in R3",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "mora",
+      "pronunciation": "moh-rah",
+      "pos": "noun",
+      "meaning": "Mortality; awareness that our time and bodies are finite.",
+      "status": "proposed",
+      "source": null,
+      "example": "Mora gives time meaning.",
+      "technical": "lore",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "flesh",
+      "pronunciation": "flesh",
+      "pos": "noun",
+      "meaning": "The temporary, living form and individual expression.",
+      "status": "proposed",
+      "source": null,
+      "example": "Flesh carries experience.",
+      "technical": "beginner language layer",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "soul",
+      "pronunciation": "sohl",
+      "pos": "noun",
+      "meaning": "Inner identity or animating purpose; a philosophical metaphor.",
+      "status": "proposed",
+      "source": null,
+      "example": "Soul carries intention.",
+      "technical": "execution context",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "awaken",
+      "pronunciation": "uh-way-ken",
+      "pos": "verb",
+      "meaning": "To become aware or start living with intention.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell awaken.",
+      "technical": "entry point",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "mend",
+      "pronunciation": "mend",
+      "pos": "verb",
+      "meaning": "To repair or recover without erasing one's history.",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem mend.",
+      "technical": "error recovery",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "carve",
+      "pronunciation": "karv",
+      "pos": "verb",
+      "meaning": "To shape something through deliberate creative action.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell carve.",
+      "technical": "typed mutation",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "echo",
+      "pronunciation": "eh-koh",
+      "pos": "noun",
+      "meaning": "An effect, memory or influence that continues after its origin.",
+      "status": "proposed",
+      "source": null,
+      "example": "An echo remains.",
+      "technical": "typed event",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "relic",
+      "pronunciation": "rel-ik",
+      "pos": "noun",
+      "meaning": "A preserved creation, artifact or memory from an earlier era.",
+      "status": "proposed",
+      "source": null,
+      "example": "Preserve the relic.",
+      "technical": "pinned dependency",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "sigil",
+      "pronunciation": "sij-il",
+      "pos": "noun",
+      "meaning": "A meaningful sign or a declared commitment; not a supernatural guarantee.",
+      "status": "proposed",
+      "source": null,
+      "example": "A sigil names its purpose.",
+      "technical": "interface contract",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "gen",
+      "pronunciation": "jen",
+      "pos": "noun",
+      "meaning": "A generation or successive creative era.",
+      "status": "inspired",
+      "source": "gen5",
+      "example": "A new gen begins.",
+      "technical": "version label",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "homeward",
+      "pronunciation": "hohm-werd",
+      "pos": "noun",
+      "meaning": "The return toward a place or community of belonging.",
+      "status": "inspired",
+      "source": "current_catalog",
+      "example": "Homeward is a return.",
+      "technical": "navigation motif",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "oneofem",
+      "pronunciation": "wun-ov-em",
+      "pos": "adjective",
+      "meaning": "An individual who cannot be reduced to a copy of another.",
+      "status": "inspired",
+      "source": "current_catalog",
+      "example": "Oneofem style.",
+      "technical": "originality",
+      "aliases": [],
+      "credit": "Skellenese R2 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "runo",
+      "pronunciation": "roo-noh",
+      "pos": "numeral / title",
+      "meaning": "One; a singular Returned person in fictional mythology, or one's lost/missing Runo. The First Runo is a founding title, not a rank of human worth.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell va seek mi runo.",
+      "technical": "origin and identity",
+      "aliases": [],
+      "credit": "Artist discussion, 2026-12-12; meanings developed in fictional R4 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skellyruno",
+      "pronunciation": "skell-ee-roo-noh",
+      "pos": "proper name",
+      "meaning": "Artist name; the First Returned in fictional lore. Also a singular member of the ancient Skellyrunos, depending on context.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skellyruno carries the first memory.",
+      "technical": "founding character",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "duo",
+      "pronunciation": "doo-oh",
+      "pos": "numeral",
+      "meaning": "Two; distinct individuals in relation.",
+      "status": "proposed",
+      "source": null,
+      "example": "Duo voices.",
+      "technical": "count",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "tria",
+      "pronunciation": "tree-ah",
+      "pos": "numeral",
+      "meaning": "Three; a third possibility.",
+      "status": "proposed",
+      "source": null,
+      "example": "Tria paths.",
+      "technical": "count",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "nul",
+      "pronunciation": "nuhl",
+      "pos": "numeral",
+      "meaning": "Zero; absence or a starting point.",
+      "status": "proposed",
+      "source": null,
+      "example": "Nul marks the beginning.",
+      "technical": "count",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "renem",
+      "pronunciation": "reh-nem",
+      "pos": "verb",
+      "meaning": "To reunite with one's people.",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem va renem.",
+      "technical": "reconnection",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "viva",
+      "pronunciation": "vee-vah",
+      "pos": "verb",
+      "meaning": "To live, with awareness and care.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell viva.",
+      "technical": "life",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "sava",
+      "pronunciation": "sah-vah",
+      "pos": "verb",
+      "meaning": "To preserve or protect a creation.",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem sava.",
+      "technical": "preservation",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "vera",
+      "pronunciation": "veh-rah",
+      "pos": "verb",
+      "meaning": "To seek truth or verify.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell vera.",
+      "technical": "verification",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "aura",
+      "pronunciation": "aw-rah",
+      "pos": "noun",
+      "meaning": "The atmosphere or presence of a creation.",
+      "status": "proposed",
+      "source": null,
+      "example": "An aura surrounds the relic.",
+      "technical": "visual mood",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "veil",
+      "pronunciation": "vayl",
+      "pos": "noun",
+      "meaning": "The boundary between the known and unknown in fictional lore.",
+      "status": "proposed",
+      "source": null,
+      "example": "Beyond the veil.",
+      "technical": "boundary",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "crown",
+      "pronunciation": "krown",
+      "pos": "noun",
+      "meaning": "Responsibility to protect the freedom of others, not superior human worth.",
+      "status": "proposed",
+      "source": null,
+      "example": "A crown is a burden of care.",
+      "technical": "stewardship",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "runi",
+      "pronunciation": "roo-nee",
+      "pos": "noun",
+      "meaning": "A new form created through renewal.",
+      "status": "proposed",
+      "source": null,
+      "example": "A runi carries its history.",
+      "technical": "versioned creation",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "nema",
+      "pronunciation": "neh-mah",
+      "pos": "noun",
+      "meaning": "A bond of belonging freely chosen.",
+      "status": "proposed",
+      "source": null,
+      "example": "Nema welcomes difference.",
+      "technical": "community bond",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "dawn",
+      "pronunciation": "dawn",
+      "pos": "noun",
+      "meaning": "The opening of a new era.",
+      "status": "proposed",
+      "source": null,
+      "example": "Dawn follows the night.",
+      "technical": "startup motif",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skella",
+      "pronunciation": "skell-ah",
+      "pos": "pronoun",
+      "meaning": "They, singular or plural; a third-person subject.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skella va runa.",
+      "technical": "third person",
+      "aliases": [],
+      "credit": "Skellenese R3 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "runer",
+      "pronunciation": "roo-ner",
+      "pos": "verb",
+      "meaning": "To renew oneself or become again; experimental spoken alternative to runa.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell va runer.",
+      "technical": "renewal",
+      "aliases": [],
+      "credit": "Skellenese R4 draft",
+      "revision": "2026-12-12",
+      "usage_note": "Experimental candidate; artist is reconsidering the spelling. Remains accepted for compatibility."
+    },
+    {
+      "word": "rune",
+      "pronunciation": "roon",
+      "pos": "noun",
+      "meaning": "A written sign that carries a name, memory or meaning in fictional mythology.",
+      "status": "proposed",
+      "source": null,
+      "example": "A rune preserves an echo.",
+      "technical": "symbolic notation",
+      "aliases": [],
+      "credit": "Skellenese R4 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "runos",
+      "pronunciation": "roo-nohz",
+      "pos": "plural noun",
+      "meaning": "The Returned or those sought across the Veil; a term the artist reports using in music.",
+      "status": "proposed",
+      "source": null,
+      "example": "Nem va seek nem runos.",
+      "technical": "fictional collective",
+      "aliases": [],
+      "credit": "Artist self-report; song occurrences not independently located; fictional meaning proposed",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skellyrunos",
+      "pronunciation": "skell-ee-roo-nohz",
+      "pos": "plural noun",
+      "meaning": "The ancient circle of skeletons, later associated with the Returned; artist-reported musical term, lore interpretation provisional.",
+      "status": "proposed",
+      "source": null,
+      "example": "The Skellyrunos left a relic.",
+      "technical": "fictional ancient order",
+      "aliases": [],
+      "credit": "Artist self-report; song occurrences not independently located; fictional meaning proposed",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "wit",
+      "pronunciation": "wit",
+      "pos": "particle",
+      "meaning": "With; a kinship subject linker in the experimental grammar.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell wit skell.",
+      "technical": "companionship",
+      "aliases": [],
+      "credit": "Skellenese R4 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "mi",
+      "pronunciation": "mee",
+      "pos": "possessive",
+      "meaning": "My; used in the seek construction.",
+      "status": "proposed",
+      "source": null,
+      "example": "mi runo",
+      "technical": "possessive",
+      "aliases": [],
+      "credit": "Skellenese R4 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "seek",
+      "pronunciation": "seek",
+      "pos": "verb",
+      "meaning": "To look for someone or something; currently accepts named Runo possessive phrases.",
+      "status": "proposed",
+      "source": null,
+      "example": "Skell va seek mi runo.",
+      "technical": "search",
+      "aliases": [],
+      "credit": "Skellenese R4 draft",
+      "revision": "2026-12-12"
+    },
+    {
+      "word": "skellyvision",
+      "pronunciation": "skell-ee-vizh-un",
+      "pos": "noun",
+      "meaning": "Creative vision; perceiving possibilities and expressing them through art.",
+      "example": "Skellyvision reveals another path.",
+      "technical": "creative direction",
+      "status": "proposed",
+      "source": null,
+      "credit": "Skellenese R8 draft; artist-reported motif, original fictional definition",
+      "revision": "2026-12-12",
+      "aliases": []
+    },
+    {
+      "word": "skellyrich",
+      "pronunciation": "skell-ee-rich",
+      "pos": "adjective",
+      "meaning": "Creative abundance and resources that can support one's people.",
+      "example": "Skellyrich in ideas.",
+      "technical": "prosperity",
+      "status": "proposed",
+      "source": null,
+      "credit": "Skellenese R8 draft; artist-reported motif, original fictional definition",
+      "revision": "2026-12-12",
+      "aliases": []
+    },
+    {
+      "word": "vampy",
+      "pronunciation": "vam-pee",
+      "pos": "noun",
+      "meaning": "A nocturnal fictional person; a companion in cultural usage.",
+      "example": "A vampy travels beside a skell.",
+      "technical": "fictional identity",
+      "status": "proposed",
+      "source": null,
+      "credit": "Skellenese R8 draft; artist-reported motif, original fictional definition",
+      "revision": "2026-12-12",
+      "aliases": []
+    },
+    {
+      "word": "livingdead",
+      "pronunciation": "liv-ing-ded",
+      "pos": "noun",
+      "meaning": "The fictional voluntary alliance of distinct peoples who protect memory and freedom.",
+      "example": "The Living Dead reunite.",
+      "technical": "faction",
+      "status": "proposed",
+      "source": null,
+      "credit": "Skellenese R8 draft; artist-reported motif, original fictional definition",
+      "revision": "2026-12-12",
+      "aliases": []
+    },
+    {
+      "word": "graveyard",
+      "pronunciation": "grayv-yard",
+      "pos": "noun",
+      "meaning": "In fiction, a contested sanctuary and archive of names and memories.",
+      "example": "The Graveyard preserves an echo.",
+      "technical": "location",
+      "status": "proposed",
+      "source": null,
+      "credit": "Skellenese R8 draft; artist-reported motif, original fictional definition",
+      "revision": "2026-12-12",
+      "aliases": []
+    }
+  ],
+  "revision": "R8-draft"
+}

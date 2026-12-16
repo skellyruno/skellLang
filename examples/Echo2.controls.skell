@@ -1,0 +1,5 @@
+skelly talk 1 native
+dial lift as "Gain" from 0 to 4 wake 1 seal 201
+dial time as "Time" from 1 to 100 wake 1 seal 202 unit ms
+dial feedback as "Feedback" from -0.95 to 0.95 wake 0.5 seal 203
+dial mix as "Mix" from 0 to 1 wake 1 seal 204

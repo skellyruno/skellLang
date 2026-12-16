@@ -1,0 +1,32 @@
+skelly rune 2
+skell recipe cubic with start as u64, step as u64, n as number yields u64
+skell var i = start
+skell var acc = pack64(0,0)
+skell repeat n limit 4096
+    skell set acc = acc+i*i*i+i
+    skell set i = i+step
+skell endrepeat
+skell return acc+i
+skell end
+skell recipe squares with start as u64, step as u64, n as number yields u64
+skell var i = start
+skell var acc = pack64(0,0)
+skell repeat n limit 4096
+    skell set i = i+step
+    skell set acc = acc+i*i
+skell endrepeat
+skell return acc
+skell end
+skell recipe rejectsum with start as u64, n as number yields u64
+skell var i = start
+skell var acc = pack64(0,1)
+skell repeat n limit 64
+    skell set acc = acc*i
+    skell set i = i+acc
+skell endrepeat
+skell return acc
+skell end
+reveal cubic
+reveal squares
+reveal rejectsum
+awaken

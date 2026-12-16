@@ -1,0 +1,31 @@
+skelly rune 2
+skell recipe scratch with x as number, y as number, z as number yields number
+skell let temp as numbers = allocate 64
+skell put temp at 12 = x
+skell put temp at 17 = y
+skell let a = lookup temp at 12
+skell let b = lookup temp at 17
+skell return a+b*z
+skell end
+skell recipe filtertap with x as number, y as number, z as number yields number
+skell let a = x*y+z
+skell let b = y*z+x
+skell return a*b-z
+skell end
+skell recipe distance with x as number, y as number, z as number yields number
+skell let a = x-y
+skell let b = y-z
+skell return a*a+b*b
+skell end
+skell recipe smooth with x as number, y as number, steps as number yields number
+skell var state = x
+skell repeat steps limit 4096
+skell set state = state*y+0.125
+skell endrepeat
+skell return state
+skell end
+reveal smooth
+reveal scratch
+reveal filtertap
+reveal distance
+awaken

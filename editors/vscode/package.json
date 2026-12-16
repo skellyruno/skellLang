@@ -1,0 +1,43 @@
+{
+  "name": "skelllang",
+  "displayName": "SkellLang",
+  "description": "SkellLang syntax highlighting and optional Skelly Dark theme",
+  "version": "0.1.0",
+  "publisher": "skelly",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Themes"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "skelllang",
+        "aliases": [
+          "SkellLang",
+          "skell"
+        ],
+        "extensions": [
+          ".skell"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "skelllang",
+        "scopeName": "source.skelllang",
+        "path": "./syntaxes/skelllang.tmLanguage.json"
+      }
+    ],
+    "themes": [
+      {
+        "label": "Skelly Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/skelly-dark.json"
+      }
+    ]
+  }
+}

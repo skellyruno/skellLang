@@ -1,0 +1,7 @@
+# R8 — The Living Dead and the Graveyard
+
+Original fictional expansion, not a portrayal of any real musical group or dispute. The Living Dead is an alliance, not a species; Skellies, Zombies, Vampys, Mummies, Ghosts and Runos preserve individual agency. The Graveyard is a contested archive and possible refuge, not a real-world territorial claim. The Pyramid Archives and Sealed Vaults are new fictional sites. The Old World split between the voluntary Open Gate and coercive Hollow Crown is a draft historical hypothesis; the Great Silence remains unresolved.
+
+The New Era's principle is to teach independence rather than followers. The five draft narrative arcs cover correspondence, ceremonial music, return, liberation and voluntary remembrance. Ru is also a personal name; its verb sense stays unchanged. Pulse is a proposed display label for the original Marrow resource; legacy prototype field and all existing costs remain unchanged. Realm display names are provisional. Rescue is a small immutable reference state machine requiring discovery, safe passage and consent; it does not assign allegiance or implement gameplay.
+
+The public registry excludes private lyrics, unreleased release plans, and real disputes. No actual game, plugins, artwork, compiler or 22-relic network changed. The authoritative book and historical archive are not overwritten. New material requires author review and later integration.

@@ -1,0 +1,21 @@
+skelly rune 2
+skell recipe advance with x as number, v as number, dt as number yields number
+    skell return x + v * dt
+skell end
+skell recipe integrate with x as number, v as number, dt as number yields number
+    skell let a = advance(x, v, dt)
+    skell let b = advance(a, v, dt)
+    skell let c = advance(b, v, dt)
+    skell return advance(c, v, dt)
+skell end
+skell recipe guarded with x as number, y as number yields number
+    skell let discarded = x * y
+    skell return x
+skell end
+skell recipe quotient with x as number, y as number yields number
+    skell return x / y
+skell end
+reveal integrate
+reveal guarded
+reveal quotient
+awaken

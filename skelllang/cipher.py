@@ -71,6 +71,9 @@ def _unpack(blob: bytes) -> tuple[dict, bytes, bytes]:
     length = struct.unpack(">H", blob[len(MAGIC):prefix])[0]
     if not (1 <= length <= MAX_HEADER) or len(blob) < prefix + length + TAG_BYTES:
         raise CipherError(BAD_ENVELOPE)
+    # Reject oversized ciphertext before invoking a key resolver or AEAD.
+    if len(blob) - prefix - length > MAX_SOURCE + TAG_BYTES:
+        raise CipherError(BAD_ENVELOPE)
     aad = blob[:prefix + length]
     header_bytes = blob[prefix:prefix + length]
     try:
@@ -91,7 +94,7 @@ def _unpack(blob: bytes) -> tuple[dict, bytes, bytes]:
         if not (isinstance(salt_text, str) and len(salt_text) == SALT_BYTES * 2
                 and re.fullmatch("[0-9a-f]+", salt_text)):
             raise ValueError("salt")
-    except (ValueError, TypeError, UnicodeError, CipherError, KeyError, OverflowError):
+    except (ValueError, TypeError, UnicodeError, CipherError, KeyError, OverflowError, RecursionError):
         raise CipherError(BAD_ENVELOPE) from None
     return header, aad, blob[prefix + length:]
 
@@ -180,6 +183,61 @@ def compile_encrypted_native(blob: bytes, key_resolver: Callable[[str], bytes]) 
         raise CipherError("Authenticated native source failed validation; diagnostics withheld") from None
 
 
+def compile_encrypted_codex(blob: bytes, key_resolver: Callable[[str], bytes]) -> str:
+    """Authenticate before parsing; return generated C++ only to authorized caller."""
+    raw = decrypt_source(blob, key_resolver)
+    from .codex import compile_codex
+    try:
+        return compile_codex(raw.decode("utf-8-sig"))
+    except Exception:
+        raise CipherError("Authenticated Codex source failed validation; diagnostics withheld") from None
+
+
+def compile_encrypted_rune(blob: bytes, key_resolver: Callable[[str], bytes],
+                           target: str = "wasm") -> bytes:
+    """Authenticate first; generated code is sensitive, returned only in memory."""
+    raw = decrypt_source(blob, key_resolver)
+    from .rune import compile_rune
+    try:
+        return compile_rune(raw.decode("utf-8-sig"), target)
+    except Exception:
+        raise CipherError("Authenticated Rune source failed validation; diagnostics withheld") from None
+
+
+def compile_encrypted_rune_file(path: Path, key_resolver: Callable[[str], bytes],
+                                target: str = "wasm") -> bytes:
+    return compile_encrypted_rune(_read(path, ".skellenc", MAX_ENVELOPE), key_resolver, target)
+
+
+def compile_encrypted_signal2(graph_blob: bytes, controls_blob: bytes,
+                              key_resolver: Callable[[str], bytes]) -> str:
+    """Authenticate both inputs before parsing either; no plaintext disk output."""
+    graph = decrypt_source(graph_blob, key_resolver)
+    controls = decrypt_source(controls_blob, key_resolver)
+    from .signal2 import compile_signal
+    try:
+        return compile_signal(graph.decode("utf-8-sig"), controls.decode("utf-8-sig"))
+    except Exception:
+        raise CipherError("Authenticated Signal 2 source failed validation; diagnostics withheld") from None
+
+
+def compile_encrypted_talk(blob: bytes, key_resolver: Callable[[str], bytes]) -> str:
+    raw = decrypt_source(blob, key_resolver)
+    from .talk import compile_talk
+    try:
+        return compile_talk(raw.decode("utf-8-sig"))
+    except Exception:
+        raise CipherError("Authenticated Talk source failed validation; diagnostics withheld") from None
+
+
+def compile_encrypted_codex_file(path: Path, key_resolver: Callable[[str], bytes]) -> str:
+    return compile_encrypted_codex(_read(path, ".skellenc", MAX_ENVELOPE), key_resolver)
+
+
+def compile_encrypted_talk_file(path: Path, key_resolver: Callable[[str], bytes]) -> str:
+    return compile_encrypted_talk(_read(path, ".skellenc", MAX_ENVELOPE), key_resolver)
+
+
 def compile_encrypted_native_file(path: Path, key_resolver: Callable[[str], bytes]) -> str:
     return compile_encrypted_native(_read(path, ".skellenc", MAX_ENVELOPE), key_resolver)
 
@@ -228,6 +286,15 @@ def encrypt_file(source_path: Path, destination: Path, key_id: str,
                       if line.strip() and not line.lstrip().startswith("#")), "")
         if first.split()[:1] == ["skell-native"]:
             parse_controls(source)
+        elif first in ("skelly codex 1", "skelly codex 2", "skelly codex 2 kult"):
+            from .codex import compile_codex
+            compile_codex(source)
+        elif first in ("skelly rune 1", "skelly rune 2", "skelly rune 2 kult"):
+            from .rune import compile_rune
+            compile_rune(source)
+        elif first.split()[:2] == ["skelly", "talk"]:
+            from .talk import compile_talk
+            compile_talk(source)
         else:
             compile_source(source)
     except Exception:

@@ -1,0 +1,168 @@
+skelly rune 2
+skell recipe sample with count as number, index as number, x as number yields number
+skell let data as numbers = allocate count
+skell put data at index = x
+skell return lookup data at index
+skell end
+skell recipe zeroed with count as number, index as number yields number
+skell let data as numbers = allocate count
+skell return lookup data at index
+skell end
+skell recipe empty with count as number yields number
+skell let data as numbers = allocate count
+skell return length data
+skell end
+skell recipe independent with count as number, index as number yields number
+skell let a as numbers = allocate count
+skell let b as numbers = allocate count
+skell put a at index = 9
+skell let first = lookup b at index
+skell put b at index = 17
+skell let second = lookup a at index
+skell return first + second
+skell end
+skell recipe update with count as number, index as number, x as number yields number
+skell let data as numbers = allocate count
+skell put data at index = x
+skell let before = lookup data at index
+skell put data at index = before + 2
+skell return lookup data at index
+skell end
+skell recipe main yields number
+skell return sample(1048576, 1048575, 42)
+skell end
+skell recipe resized with count as number, x as number yields number
+skell let data as numbers = allocate 4
+skell put data at 0 = x
+skell put data at 3 = 99
+skell resize data to count
+skell let size = length data
+skell let before = lookup data at 0
+skell resize data to 8
+skell let tail = lookup data at 7
+skell return before + size + tail
+skell end
+skell recipe transferred with x as number yields number
+skell let data as numbers = allocate 4
+skell put data at 2 = x
+skell let moved as numbers = move data
+skell resize moved to 16
+skell let final as numbers = move moved
+skell let result = lookup final at 2
+skell release final
+skell return result
+skell end
+skell recipe shrinkzero yields number
+skell let data as numbers = allocate 8
+skell put data at 7 = 99
+skell resize data to 0
+skell resize data to 8
+skell return lookup data at 7
+skell end
+skell recipe innerbudget yields number
+skell let a as numbers = allocate 1048576
+skell let b as numbers = allocate 1048576
+skell let c as numbers = allocate 1048576
+skell let d as numbers = allocate 1048576
+skell resize d to 1048576
+skell return length d
+skell end
+skell recipe overbudget yields number
+skell let a as numbers = allocate 1048576
+skell let b as numbers = allocate 1048576
+skell let c as numbers = allocate 1048576
+skell let d as numbers = allocate 1048576
+skell return innerbudget()
+skell end
+skell recipe borrowed with x as number yields number
+skell let data as numbers = allocate 4
+skell put data at 2 = x
+skell let first as numbers = borrow data
+skell let second as numbers = borrow data
+skell let a = lookup first at 2
+skell let b = lookup second at 2
+skell endborrow first
+skell endborrow second
+skell resize data to 8
+skell put data at 3 = a+b
+skell return lookup data at 3
+skell end
+skell recipe implicitborrow with x as number yields number
+skell let data as numbers = allocate 1
+skell put data at 0 = x
+skell let alias as numbers = borrow data
+skell return lookup alias at 0
+skell end
+skell recipe heaptext with count as number, code as number yields number
+skell let label as text = allocate count
+skell put label at 0 = code
+skell let view as text = borrow label
+skell let first = lookup view at 0
+skell endborrow view
+skell resize label to count+1
+skell let moved as text = move label
+skell let tail = lookup moved at count
+skell return first + tail
+skell end
+skell recipe exclusive with x as number yields number
+skell let data as numbers = allocate 4
+skell let alias as numbers = borrowmut data
+skell put alias at 2 = x
+skell let before = lookup alias at 2
+skell endborrow alias
+skell resize data to 8
+skell let after = lookup data at 2
+skell return before+after
+skell end
+skell recipe exclusive_text with code as number yields number
+skell let data as text = allocate 2
+skell let alias as text = borrowmut data
+skell put alias at 1 = code
+skell endborrow alias
+skell return lookup data at 1
+skell end
+skell recipe scanstep with acc as number, old as number, i as number, gain as number yields number
+skell return acc+old+i*gain
+skell end
+skell recipe tensorwork with row as number, col as number, x as number yields number
+skell let grid as tensor = allocate 1024,1024
+skell put grid at row,col = x
+skell let alias as tensor = borrowmut grid
+skell scan alias at 1048572 over 4 using scanstep from 0 with 1
+skell endborrow alias
+skell let moved as tensor = move grid
+skell let before = cell moved at row,col
+skell let tail = cell moved at 1023,1023
+skell return before+tail
+skell end
+skell recipe scanchunk with start as number, count as number, x as number yields number
+skell let data as numbers = allocate 8
+skell put data at 3 = x
+skell scan data at start over count using scanstep from 1 with 2
+skell return lookup data at 3
+skell end
+skell recipe tensorshared yields number
+skell let cube as tensor = allocate 2,3,4
+skell put cube at 1,2,3 = 42
+skell let alias as tensor = borrow cube
+skell return cell alias at 1,2,3
+skell end
+reveal tensorwork
+reveal scanchunk
+reveal tensorshared
+reveal exclusive
+reveal exclusive_text
+reveal borrowed
+reveal implicitborrow
+reveal heaptext
+reveal resized
+reveal transferred
+reveal shrinkzero
+reveal overbudget
+reveal sample
+reveal zeroed
+reveal empty
+reveal independent
+reveal update
+reveal main
+awaken

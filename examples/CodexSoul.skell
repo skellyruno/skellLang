@@ -1,0 +1,39 @@
+skelly codex 2
+
+sigil mortal
+    pulse damage receives amount as number
+seal
+
+echo damage carries amount as number
+
+skeleton entity bears mortal
+    bone identity : text = "SKELLY"
+    bone energy : number = 100
+    bone alive : truth = true
+
+    pulse damage receives amount as number
+        carve energy by -amount
+        when self.energy <= 0
+            silence alive
+        seal
+    seal
+seal
+
+soul nocturne permits console
+    seal strength = 30
+    vessel hero from entity
+    send echo damage to hero with strength
+    inherit revenant from hero
+    invoke revenant.damage with 80
+    skell print revenant.identity
+    skell print revenant.energy
+    skell print revenant.alive
+
+    skell attempt
+        fracture "SIGNAL LOST"
+    mend fracture
+        skell print "SIGNAL RESTORED"
+    seal
+
+    bury revenant
+awaken

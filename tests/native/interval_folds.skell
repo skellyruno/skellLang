@@ -1,0 +1,40 @@
+skelly rune 2
+skell recipe integrate_step with acc as number, i as number, offset as number yields number
+skell let x = (i+offset)/1024
+skell return acc+4/(1+x*x)/1024
+skell end
+skell recipe subtract_step with acc as number, i as number, offset as number yields number
+skell let x = (i-offset)/1024
+skell return acc-2/(2+x*x)
+skell end
+skell recipe unsafe_step with acc as number, i as number, offset as number yields number
+skell return acc+1/offset
+skell end
+skell recipe dependent_step with acc as number, i as number, offset as number yields number
+skell return acc+1/(1+acc*acc)
+skell end
+skell recipe dead_step with acc as number, i as number, offset as number yields number
+skell let unused = 1/offset
+skell return acc+4/(1+offset*offset)
+skell end
+skell recipe integrate with count as number, offset as number yields number
+skell return fold integrate_step over count from 0 with offset
+skell end
+skell recipe subtract with count as number, initial as number, offset as number yields number
+skell return fold subtract_step over count from initial with offset
+skell end
+skell recipe unsafe with count as number, offset as number yields number
+skell return fold unsafe_step over count from 0 with offset
+skell end
+skell recipe dependent with count as number, initial as number, offset as number yields number
+skell return fold dependent_step over count from initial with offset
+skell end
+skell recipe dead with count as number, offset as number yields number
+skell return fold dead_step over count from 0 with offset
+skell end
+reveal integrate
+reveal subtract
+reveal unsafe
+reveal dependent
+reveal dead
+awaken

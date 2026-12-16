@@ -1,0 +1,25 @@
+skelly codex 1
+
+skeleton player
+    bone name wakes "SKELLY"
+    bone health wakes 100
+    bone active wakes true
+skell end
+
+skell function strike with health, damage
+    skell return health - damage
+skell end
+
+skell raise hero from player
+skell repeat 3
+    skell carve hero.health = strike(hero.health, 15)
+skell end
+
+skell when hero.health > 0 and hero.active
+    skell print hero.name + " LIVES"
+skell otherwise
+    skell print "SIGNAL LOST"
+skell end
+skell print hero.health
+skell print "🩻"
+awaken

@@ -1,0 +1,6 @@
+skelly rune 2
+skell recipe gain with sample as number, factor as number yields number
+    skell return sample * factor
+skell end
+reveal gain
+awaken

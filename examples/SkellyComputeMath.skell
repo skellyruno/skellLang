@@ -1,0 +1,10 @@
+skelly rune 2
+skell recipe square with x as number yields number
+skell return x*x
+skell end
+skell recipe inverse with x as number yields number
+skell return 1/x
+skell end
+reveal square
+reveal inverse
+awaken

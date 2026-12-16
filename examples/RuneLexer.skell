@@ -1,0 +1,132 @@
+skelly rune 2
+# Bootstrap byte predicates for canonical ASCII Rune tokens.
+skell recipe digit with code as number yields truth
+skell return code >= 48 and code <= 57
+skell end
+skell recipe alpha with code as number yields truth
+skell let upper as truth = code >= 65 and code <= 90
+skell let lower as truth = code >= 97 and code <= 122
+skell return upper or lower
+skell end
+skell recipe continuation with code as number yields truth
+skell return alpha(code) or digit(code) or code == 95
+skell end
+# Streaming Rune expression scanner. The caller supplies an integer byte
+# and lookahead (-1 at EOF). A positive state consumes one byte.
+# Zero finishes the token without consuming. Minus one rejects the input.
+skell recipe punctuation with c as number yields truth
+skell return (c >= 40 and c <= 45) or c == 47
+skell end
+skell recipe operatorstate with c as number, ahead as number yields number
+skell let compare = c == 60 or c == 62
+skell let equal = c == 61 or c == 33
+skell let pair = (compare or equal) and ahead == 61
+skell return when pair then 4 otherwise when compare or punctuation(c) then 5 otherwise -1
+skell end
+skell recipe starttoken with c as number, ahead as number yields number
+skell let decimal = c == 46 and digit(ahead)
+skell let space = c == 32 or c == 9
+skell let other = when space then 6 otherwise operatorstate(c,ahead)
+skell return when alpha(c) then 1 otherwise when digit(c) then 2 otherwise when decimal then 3 otherwise other
+skell end
+skell recipe scan with mode as number, c as number, ahead as number yields number
+skell let point = c == 46 and digit(ahead)
+skell let integer = when digit(c) then 2 otherwise when point then 3 otherwise 0
+skell let fraction = when digit(c) then 3 otherwise 0
+skell let suffix = when mode == 4 then 5 otherwise 0
+skell let numeric = when mode == 2 then integer otherwise when mode == 3 then fraction otherwise suffix
+skell let member = when c == 46 and alpha(ahead) then 9 otherwise 0
+skell let ident = when continuation(c) then 1 otherwise when c == 91 then 7 otherwise member
+skell let close = when mode == 8 and c == 93 then 5 otherwise -1
+skell let index = when digit(c) then 8 otherwise close
+skell let field = when continuation(c) then 9 otherwise 0
+skell let rest = when mode == 9 then field otherwise numeric
+skell let tail = when mode == 7 or mode == 8 then index otherwise rest
+skell return when mode == 0 then starttoken(c,ahead) otherwise when mode == 1 then ident otherwise tail
+skell end
+# Bootstrap binding powers for expression operators. The host retains
+# Pratt recursion and token/AST storage. No token strings are allocated.
+skell recipe bindingpower with a as number, b as number, c as number, size as number, full as number yields number
+skell let either = full == 1 and size == 2 and a == 111 and b == 114
+skell let both = full == 1 and size == 3 and a == 97 and b == 110 and c == 100
+skell let compare = full == 1 and (a == 60 or a == 62 or a == 61 or a == 33)
+skell let additive = size == 1 and (a == 43 or a == 45)
+skell let product = size == 1 and (a == 42 or a == 47)
+skell return when either then 10 otherwise when both then 20 otherwise when compare then 30 otherwise when additive then 40 otherwise when product then 50 otherwise -1
+skell end
+# Stage two operator typing. Kind 0 rejects, 1 is number and 2 is truth.
+# Names and calls still use the host symbol table.
+skell recipe optype with op as number, count as number, a as number, b as number, c as number yields number
+skell let literal = when op == 0 then 1 otherwise when op == 8 then 2 otherwise 0
+skell let sign = (op == 6 or op == 19) and a == 1
+skell let unary = when sign then 1 otherwise when op == 9 and a == 2 then 2 otherwise 0
+skell let arithmetic = op >= 2 and op <= 5 and a == 1
+skell let logic = (op == 10 or op == 11) and a == 2
+skell let equality = (op == 12 or op == 13) and a > 0
+skell let order = op >= 14 and op <= 17 and a == 1
+skell let pair = when arithmetic then 1 otherwise when logic or equality or order then 2 otherwise 0
+skell let choice = when op == 18 and count == 3 and a == 2 and b == c then b otherwise 0
+skell let more = when count == 2 and a == b then pair otherwise choice
+skell return when literal > 0 then literal otherwise when count == 1 then unary otherwise more
+skell end
+# Pratt infix lowering. Return the IR opcode, or -1 for a chained comparison.
+skell recipe infix with power as number, first as number, size as number, compared as number yields number
+skell let logic = when power == 10 then 11 otherwise 10
+skell let lt = when size == 2 then 15 otherwise 14
+skell let gt = when size == 2 then 17 otherwise 16
+skell let relation = when first == 61 then 12 otherwise when first == 33 then 13 otherwise when first == 60 then lt otherwise gt
+skell let comparison = when compared == 1 then -1 otherwise relation
+skell let math = when first == 43 then 2 otherwise when first == 45 then 3 otherwise when first == 42 then 4 otherwise 5
+skell return when power < 30 then logic otherwise when power == 30 then comparison otherwise math
+skell end
+# Select a surviving child without erasing a trap or changing signed zero.
+# Literal classes are 0 (positive zero), 1 (one), and 2 (other).
+skell recipe identity with op as number, left as number, right as number yields number
+skell let keep = (op == 4 or op == 5) and right == 1 or op == 3 and right == 0
+skell return when keep then 0 otherwise when op == 4 and left == 1 then 1 otherwise -1
+skell end
+# Signed step selection for independently verified integral loop candidates.
+skell recipe loopstep with op as number, step as number, trips as number, exact as number yields number
+skell let safe = exact == 1 and step > 0 and step <= 100000000*10 and trips <= 4096
+skell let delta = when op == 2 then step otherwise when op == 3 then -step otherwise 0
+skell return when safe then delta otherwise 0
+skell end
+# Bounded shift/reduce parser for the stage-two compiler. Tokens use
+# ExprOp codes, plus EOF -2, open 20, close 21. A prefix sign is lowered
+# to a unary opcode. Prefix chains reduce inside out.
+skell recipe strength with op as number yields number
+skell let logic = when op == 11 then 10 otherwise when op == 10 then 20 otherwise 0
+skell let math = when op == 2 or op == 3 then 40 otherwise when op == 4 or op == 5 then 50 otherwise logic
+skell let relation = when op >= 12 and op <= 17 then 30 otherwise math
+skell return when op == 6 or op == 19 then 60 otherwise relation
+skell end
+# Actions -1 reject, 0 accept, 1 match ')', 2 emit leaf, 3/4 reduce
+# unary/binary, 100+opcode push. Reductions retain the lookahead.
+skell recipe parseevent with top as number, incoming as number, operand as number yields number
+skell let leaf = incoming == 0 or incoming == 1 or incoming == 8
+skell let sign = when incoming == 2 then 119 otherwise when incoming == 3 then 106 otherwise -1
+skell let prefix = when leaf then 2 otherwise when incoming == 20 then 120 otherwise sign
+skell let pending = strength(top)
+skell let priority = strength(incoming)
+skell let chain = pending == 30 and priority == 30
+skell let finish = incoming == -2 or incoming == 21
+skell let valid = finish or (priority > 0 and priority < 60)
+skell let accept = when incoming == -2 and top == -2 then 0 otherwise -1
+skell let close = when incoming == 21 and top == 20 then 1 otherwise accept
+skell let shift = when finish then close otherwise 100+incoming
+skell let reduce = when pending == 60 then 3 otherwise 4
+skell let pop = pending > 0 and pending >= priority
+skell let action = when pop then reduce otherwise shift
+skell return when operand == 1 then prefix otherwise when chain or not valid then -1 otherwise action
+skell end
+reveal parseevent
+reveal loopstep
+reveal infix
+reveal identity
+reveal optype
+reveal bindingpower
+reveal scan
+reveal digit
+reveal alpha
+reveal continuation
+awaken

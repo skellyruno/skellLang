@@ -1,0 +1,15 @@
+skelly rune 2
+skell recipe magnitude with x as number yields number
+skell let sample as record = {negative: x < 0, value: x}
+skell return pick_number(sample.negative, -sample.value, sample.value)
+skell end
+skell recipe enabled with flag as truth yields truth
+skell return pick_truth(flag, true, false)
+skell end
+skell recipe reciprocal with x as number yields number
+skell return 1/x
+skell end
+reveal magnitude
+reveal enabled
+reveal reciprocal
+awaken

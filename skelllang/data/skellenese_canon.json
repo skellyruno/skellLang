@@ -1,0 +1,1043 @@
+{
+  "schema": "skellenese-canon-1",
+  "status": "draft",
+  "date": "2026-12-12",
+  "owner_decisions": {
+    "first_person": "skell",
+    "legacy_alias": "ske",
+    "culture": "Skell is the Kult/ture",
+    "pronunciation": "Skell-uh-neez",
+    "legacy_aliases": [
+      "skel",
+      "ske"
+    ],
+    "renewal": "runa",
+    "renewal_alias": "rena",
+    "status": "R4 working proposals; artist confirms Skell kinship use and Runos/Skellyrunos music usage",
+    "spoken_renewal": "runer"
+  },
+  "interpretation": "Creative philosophy and fictional mythology; no required belief, no supernatural or medical claims, no mandatory membership.",
+  "pillars": [
+    {
+      "id": "flesh",
+      "meaning": "Embodied life, lived experience and individuality.",
+      "technical": "Flesh — accessible programming",
+      "glyph_brief": "An open outer contour holding a central seed."
+    },
+    {
+      "id": "bone",
+      "meaning": "Shared humanity beneath appearances; durable structure.",
+      "technical": "Skeleton and Bone — typed structure",
+      "glyph_brief": "A vertical spine with three balanced transverse marks."
+    },
+    {
+      "id": "soul",
+      "meaning": "Inner intention, ethical agency and personal purpose.",
+      "technical": "Soul — execution capabilities",
+      "glyph_brief": "A centered diamond with an upward open stroke."
+    },
+    {
+      "id": "echo",
+      "meaning": "Art, memory and consequences that persist through other lives.",
+      "technical": "Echo — typed event",
+      "glyph_brief": "Two separated offset wave traces."
+    },
+    {
+      "id": "runa",
+      "meaning": "Renewal through living, learning, and creating again.",
+      "technical": "Versioned migration and recovery",
+      "glyph_brief": "A broken ring with a rising seed crossing the gap."
+    },
+    {
+      "id": "kultur",
+      "meaning": "Voluntary shared creation, with individual freedom and credit.",
+      "technical": "Shared libraries, community tools and contracts",
+      "glyph_brief": "Three independent stems meeting at an open circle."
+    }
+  ],
+  "catalog": [
+    {
+      "title": "KuLt/Ur3*! <3",
+      "source": "https://www.musicmetricsvault.com/artists/skellyruno/0HL80yGveje94P170Txkju",
+      "motif": "culture and belonging"
+    },
+    {
+      "title": "PROTECTED BY EGYPTIAN GODS! [ON PLATS]",
+      "source": "https://soundcloud.com/skellyruno/protected-by-egyptian-gods",
+      "motif": "ankh and protection imagery",
+      "evidence": "artist-posted track description, not only title"
+    },
+    {
+      "title": "C'EST LA VIE / SKELLY NIGHT",
+      "source": "https://music.apple.com/us/album/cest-la-vie-skelly-night-single/1852129565",
+      "motif": "accepting life and the night"
+    },
+    {
+      "title": "iwishucouldseemenow / betterthanever",
+      "source": "https://www.musicmetricsvault.com/artists/skellyruno/0HL80yGveje94P170Txkju",
+      "motif": "transformation and growth"
+    },
+    {
+      "title": "NOREGULAR!",
+      "source": "https://music.apple.com/us/album/noregular-single/1826439880",
+      "motif": "individuality"
+    },
+    {
+      "title": "be back soon (#B4FSWL2)",
+      "source": "https://music.apple.com/us/album/be-back-soon-b4fswl2-ep/6780958868",
+      "motif": "return"
+    },
+    {
+      "title": "homeward bound! (prada u skelly)",
+      "source": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno",
+      "motif": "belonging and return"
+    },
+    {
+      "title": "stuck in a time loop! (no more)",
+      "source": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno",
+      "motif": "breaking repetition"
+    },
+    {
+      "title": "1ofem1!",
+      "source": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno",
+      "motif": "originality"
+    },
+    {
+      "title": "wont go back empty handed!",
+      "source": "https://music.amazon.com/artists/B0D7ZCWBCN/skellyruno",
+      "motif": "experience carried forward"
+    },
+    {
+      "title": "¿did we just find love in a hopeless place?",
+      "source": "https://www.musicmetricsvault.com/artists/skellyruno/0HL80yGveje94P170Txkju",
+      "motif": "hope and affection"
+    },
+    {
+      "title": "BE FR!",
+      "source": "https://music.apple.com/us/album/be-fr-single/1876671271",
+      "motif": "truth and verification"
+    }
+  ],
+  "historical": [
+    {
+      "name": "Ankh",
+      "origin": "Ancient Egypt",
+      "meaning": "Life",
+      "source": "https://www.rom.on.ca/whats-on/exhibitions/egyptian-mummies-ancient-lives-new-discoveries"
+    },
+    {
+      "name": "Scarab",
+      "origin": "Ancient Egypt",
+      "meaning": "Renewal and rebirth",
+      "source": "https://www.mfab.hu/tours/journey-to-the-netherworld-rebirth-in-ancient-egypt/"
+    },
+    {
+      "name": "Djed",
+      "origin": "Ancient Egypt",
+      "meaning": "Stability and the backbone of Osiris",
+      "source": "https://www.rom.on.ca/whats-on/exhibitions/egyptian-mummies-ancient-lives-new-discoveries"
+    },
+    {
+      "name": "Runes",
+      "origin": "Historical Germanic writing systems",
+      "meaning": "Alphabetic signs; distinct from Egyptian hieroglyphs",
+      "source": "https://en.natmus.dk/historical-knowledge/historical-themes/runes/"
+    }
+  ],
+  "policy": {
+    "glyphs": "36 draft alphabet signs and seven semantic seals. Existing product glyph assets require inspection before any mapping is approved.",
+    "catalog": "Themes are creative readings of song titles except when evidence explicitly identifies a track description; no lyrics copied.",
+    "security": "Glyphs are public cultural notation, not encryption. Existing SkellCipher authenticated source protection is separate.",
+    "membership": "Voluntary participation, freedom to disagree or leave; no loyalty tests, hierarchy of human worth, or required spiritual beliefs."
+  },
+  "revision": "R8-draft",
+  "mythology": {
+    "status": "original fiction",
+    "character": {
+      "name": "Skellyruno",
+      "title": "The First Returned / King of the Skeletons",
+      "meaning": "First documented return, not necessarily the first member of the ancient order.",
+      "rule": "Kingship is stewardship of the open gate, not control of real people."
+    },
+    "eras": [
+      {
+        "id": "flesh",
+        "name": "Age of Flesh",
+        "meaning": "The living world and the formation of identity."
+      },
+      {
+        "id": "silence",
+        "name": "The Great Silence",
+        "meaning": "The ancient Skellyrunos disappear; their names and relics remain."
+      },
+      {
+        "id": "return",
+        "name": "The First Return",
+        "meaning": "One skeleton returns carrying another's rune. The search begins anew."
+      },
+      {
+        "id": "renaissance",
+        "name": "The Age of Runa",
+        "meaning": "The Search for the Runos; renewal becomes an act of remembrance, repair and creative life."
+      },
+      {
+        "id": "kulture",
+        "name": "Kult/ture",
+        "meaning": "A shared world created by independent voices."
+      }
+    ],
+    "rule": "No factual claim of resurrection or afterlife; no suggestion that real death is necessary for renewal.",
+    "orders": [
+      {
+        "name": "Skellyrunos",
+        "role": "Ancient circle of distinct skeletons who kept names and memories. Their disappearance is a fictional mystery."
+      },
+      {
+        "name": "Runos",
+        "role": "Singular Runo and plural Runos refer to the Returned, or the missing ones people seek. Not an inherited caste."
+      }
+    ],
+    "mystery": {
+      "name": "The Search for the Runos",
+      "premise": "The ancient order vanished in the Great Silence. Generations sought missing loved ones using memory-runes. A single skeleton returned with a rune belonging to someone else. He opens the gate but cannot promise who will cross.",
+      "unresolved": [
+        "What caused the Great Silence?",
+        "Whose rune did the First Returned carry?",
+        "Are the absent Runos dead, forgotten, or elsewhere in the fictional world?",
+        "Was the ancient order already called Skellyrunos, or did later generations name it?"
+      ]
+    }
+  },
+  "registers": [
+    {
+      "id": "spoken",
+      "description": "Skell means I in grammatical subject position; runer is a proposed everyday verb."
+    },
+    {
+      "id": "kinship",
+      "description": "Skell is a companion, short for Skelly. Wit joins a speaker and companion."
+    },
+    {
+      "id": "ceremonial",
+      "description": "Runa names renewal; Runo is one or a Returned person; the First Runo is a fictional title."
+    }
+  ],
+  "word_family": {
+    "status": "artist discussion; proposed, not finalized",
+    "root": "ru",
+    "members": [
+      {
+        "word": "ru",
+        "role": "everyday action",
+        "meaning": "Move forward; proposed extended sense: evolve/become anew.",
+        "translation_compatibility": "Existing literal translation retained.",
+        "proper_name": "Ru is also an artist-reported personal name; the grammatical verb retains its original meaning."
+      },
+      {
+        "word": "runa",
+        "role": "concept",
+        "meaning": "Renewal."
+      },
+      {
+        "word": "runo",
+        "role": "individual",
+        "meaning": "One; a Returned person."
+      },
+      {
+        "word": "runos",
+        "role": "collective",
+        "meaning": "The Returned or those sought."
+      },
+      {
+        "word": "rune",
+        "role": "written sign",
+        "meaning": "Preserves identity or knowledge in fiction."
+      },
+      {
+        "word": "runeir",
+        "role": "ceremonial word candidate",
+        "meaning": "Profound renewal, with one's memory and identity carried forward.",
+        "pronunciation_status": "not settled"
+      }
+    ],
+    "legacy": "Runer, Runa, Rena remain accepted in the existing translator. Runeir is not yet a new grammar keyword."
+  },
+  "relic_network": {
+    "schema": "skell-relic-network-2",
+    "status": "draft",
+    "principle": "One lore registry, separate from actual DSP, licensing, artwork and gameplay state.",
+    "story": "Artifacts preserve fragments of the vanished Skellyrunos' knowledge. Each artifact records a fragment of the search; no artifact proves an answer to the central mystery.",
+    "channels": [
+      {
+        "id": "music",
+        "role": "Echoes",
+        "experience": "Songs and albums carry emotional testimony or clues; title interpretations are proposals, not retroactive claims about lyrics."
+      },
+      {
+        "id": "plugins",
+        "role": "Relics",
+        "experience": "Sound tools embody the recovered knowledge; existing DSP and approved rune art are unchanged."
+      },
+      {
+        "id": "websites",
+        "role": "Gates",
+        "experience": "The public archive links inscriptions, translations and optional story discoveries."
+      },
+      {
+        "id": "underground",
+        "role": "Expedition",
+        "experience": "Players explore ruins and collect fictional fragments; clues are discoverable without purchasing plugins."
+      },
+      {
+        "id": "book",
+        "role": "Chronicle",
+        "experience": "Separates original philosophical essays from the fictional narrative and in-world unreliable accounts."
+      },
+      {
+        "id": "motion",
+        "role": "Visions",
+        "experience": "Cinematic motifs and music videos reveal clues, without substituting generated art for actual product screenshots."
+      },
+      {
+        "id": "language",
+        "role": "Codex",
+        "experience": "Skellenese interprets inscriptions; SkellLang preserves technical names and grammar independently."
+      }
+    ],
+    "relics": [
+      {
+        "id": "skellay",
+        "name": "Skellay",
+        "seal": "echo",
+        "title": "The Last Echo",
+        "meaning": "Sound returns after its origin; memory across time.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 56,
+        "rune_motif": "water ripples",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-spacer",
+        "name": "Skell Spacer",
+        "seal": "kultur",
+        "title": "The Space Between",
+        "meaning": "Independent voices coexist without obscuring each other.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 47,
+        "rune_motif": "bundle of reeds",
+        "artwork_approved": false
+      },
+      {
+        "id": "skellytune",
+        "name": "SkellyTune",
+        "seal": "soul",
+        "title": "The Voice Remains",
+        "meaning": "A voice retains its identity as it changes.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 45,
+        "rune_motif": "cartouche",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-smile",
+        "name": "Skell Smile",
+        "seal": "runa",
+        "title": "The Ascension",
+        "meaning": "Tension and release symbolize a transition into a new form.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 42,
+        "rune_motif": "scarab",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-snap",
+        "name": "Skell Snap",
+        "seal": "bone",
+        "title": "The Binding",
+        "meaning": "Structure gives a changing signal a musical reference.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 52,
+        "rune_motif": "djed pillar",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-flang",
+        "name": "Skell Flang",
+        "seal": "echo",
+        "title": "The Parallel Trace",
+        "meaning": "A delayed trace moves alongside its origin.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 55,
+        "rune_motif": "ritual spiral",
+        "artwork_approved": false
+      },
+      {
+        "id": "skelliere",
+        "name": "Skelliere",
+        "seal": "kultur",
+        "title": "The Temple of Voices",
+        "meaning": "A gathering of distinct sound tools within one structure.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 60,
+        "rune_motif": "temple gate",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-preset",
+        "name": "Skell Preset",
+        "seal": "runo",
+        "title": "The Archive of Forms",
+        "meaning": "Preserved creative recipes carry their identity into future sessions.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 53,
+        "rune_motif": "obelisk",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-afar",
+        "name": "Skell Afar",
+        "seal": "echo",
+        "title": "The Distant Shore",
+        "meaning": "Space and distance shape how a signal is remembered.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 57,
+        "rune_motif": "solar barque",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-master",
+        "name": "Skell Master",
+        "seal": "soul",
+        "title": "The Solar Crown",
+        "meaning": "Balance and clarity bring the entire work into focus.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 49,
+        "rune_motif": "sun disc",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-separator",
+        "name": "Skell Separator",
+        "seal": "bone",
+        "title": "The Divided Trace",
+        "meaning": "Recover distinct structures from a combined signal.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 63,
+        "rune_motif": "paired plumes",
+        "artwork_approved": false
+      },
+      {
+        "id": "skellychoir",
+        "name": "SkellyChoir",
+        "seal": "kultur",
+        "title": "The Circle of Voices",
+        "meaning": "Independent voices form a living collective.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 54,
+        "rune_motif": "papyrus crown",
+        "artwork_approved": false
+      },
+      {
+        "id": "adliblab",
+        "name": "AdlibLab",
+        "seal": "echo",
+        "title": "The Whispering Chamber",
+        "meaning": "Secondary vocal expressions answer the original voice.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 43,
+        "rune_motif": "ibis",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-glitch",
+        "name": "Skell Glitch",
+        "seal": "runa",
+        "title": "The Broken Cycle",
+        "meaning": "Rhythmic interruption opens another creative path.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 44,
+        "rune_motif": "cobra",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-necromancer",
+        "name": "Skell Necromancer",
+        "seal": "runo",
+        "title": "The Keeper of the Gate",
+        "meaning": "A fictional keeper of recovered knowledge and memory.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 62,
+        "rune_motif": "crook and flail",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-deesser",
+        "name": "Skell DeEsser",
+        "seal": "flesh",
+        "title": "The Feather of Balance",
+        "meaning": "Controlled articulation preserves a voice's character.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 48,
+        "rune_motif": "feather",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-fan",
+        "name": "Skell Fan",
+        "seal": "echo",
+        "title": "The Winged Trace",
+        "meaning": "Movement and spreading energy create another texture.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 51,
+        "rune_motif": "falcon wing",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-silence",
+        "name": "Skell Silence",
+        "seal": "soul",
+        "title": "The Quiet Bloom",
+        "meaning": "Space between sounds gives expression room to emerge.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 50,
+        "rune_motif": "lotus",
+        "artwork_approved": false
+      },
+      {
+        "id": "skelltune-mini",
+        "name": "SkellyTune Mini",
+        "seal": "bone",
+        "title": "The Seed of the Voice",
+        "meaning": "A focused instrument for a voice finding its note.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 40,
+        "rune_motif": "ankh",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-sound-match",
+        "name": "Skell Sound Match",
+        "seal": "flesh",
+        "title": "The Eye of Reflection",
+        "meaning": "Careful listening and comparison reveal sonic likeness and difference.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 41,
+        "rune_motif": "eye",
+        "artwork_approved": false
+      },
+      {
+        "id": "skell-trim",
+        "name": "Skell Trim",
+        "seal": "bone",
+        "title": "The Staff of Measure",
+        "meaning": "Gain establishes a deliberate reference for the signal.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 46,
+        "rune_motif": "was staff",
+        "artwork_approved": false
+      },
+      {
+        "id": "skellytune-og",
+        "name": "SkellyTune OG",
+        "seal": "runo",
+        "title": "The Original Voice",
+        "meaning": "A foundational tuning lineage remembered through later forms.",
+        "status": "proposed",
+        "asset_status": "not inspected",
+        "rune_atlas_index": 58,
+        "rune_motif": "jackal head",
+        "artwork_approved": false
+      }
+    ],
+    "integration_rules": [
+      "Keep product controls, preset states, automation IDs, plugin class identities and audio unchanged.",
+      "Never call proposed seal artwork an existing plugin rune.",
+      "Use immutable story IDs, versioned meanings and accessible plain-text translations.",
+      "Lore is optional and never a license check or purchase requirement.",
+      "Keep the central mystery unresolved until artist approves revelations."
+    ],
+    "atlas": {
+      "schema": "skellcore-rune-atlas-1",
+      "source": "skellyruno/skellcore-vst-template",
+      "revision": "7bc54879e7995fb6e41f45f49602cd0a38813327",
+      "legacy_count": 40,
+      "total_count": 64,
+      "policy": "Candidate bindings to existing authored motifs only; no claim of approved product art."
+    }
+  },
+  "world_bible": {
+    "schema": "skellworld-road-1",
+    "status": "draft",
+    "title": "The Road to Skellyville",
+    "premise": "The First Returned travels to recover the lost Runos and restore Skellytown. Skellyville is the legendary destination, but its nature and location are not resolved.",
+    "continuity": {
+      "preserve": [
+        "The First Returned carried another person's rune.",
+        "The Great Silence remains unexplained.",
+        "The fate of the missing Runos remains unknown.",
+        "Runo is a personal or historical identity, not a combat rank.",
+        "Ru literally means move forward; philosophical evolution is an additional proposed reading.",
+        "The Living Dead is an original fictional alliance, not a portrayal of an actual collective or its members.",
+        "The Graveyard is a fictional contested sanctuary and archive, not a portrayal of real rivals.",
+        "Awakening is voluntary; becoming Skelly is not contingent on dying or joining an organization."
+      ],
+      "era": "renaissance",
+      "era_label": "New Era (a proposed name for the unfolding Age of Runa, not a sixth historical age)"
+    },
+    "places": [
+      {
+        "id": "skellytown",
+        "name": "Skellytown",
+        "kind": "fictional hometown",
+        "description": "A neglected town built over forgotten roads and ruins. The town needs rebuilding, not abandonment. Its fictional poverty is not a claim about the real Texas community.",
+        "reference": "https://www.tshaonline.org/handbook/entries/skellytown-tx"
+      },
+      {
+        "id": "underground",
+        "name": "The Underground",
+        "kind": "expedition",
+        "description": "Buried archives and forgotten workshops; recover memory-runes and restore local infrastructure."
+      },
+      {
+        "id": "long-road",
+        "name": "The Long Road",
+        "kind": "journey",
+        "description": "An uncertain network of routes, roadside sanctuaries, travelers, settlements and competing schools."
+      },
+      {
+        "id": "veil",
+        "name": "The Veil",
+        "kind": "boundary",
+        "description": "A fictional boundary crossed by the First Returned. Its mechanics and origin remain mysteries."
+      },
+      {
+        "id": "skellyville",
+        "name": "Skellyville",
+        "kind": "legendary destination",
+        "description": "The promised city of refuge and abundance. Some believe it is a place, others a way of living, others something that must be built. No answer is canonical yet."
+      },
+      {
+        "id": "graveyard",
+        "name": "The Graveyard",
+        "kind": "contested sanctuary",
+        "description": "An archive of names, letters, and unfinished lives. Its custodianship is disputed. The protagonists seek to make it a refuge, not rule it by coercion."
+      },
+      {
+        "id": "pyramid-archives",
+        "name": "The Pyramid Archives",
+        "kind": "ancient repository",
+        "description": "Original fictional monuments where wrapped guardians preserve inscriptions, memory-runes and lost teachings."
+      },
+      {
+        "id": "sealed-vaults",
+        "name": "The Sealed Vaults",
+        "kind": "fictional prison complex",
+        "description": "A place in the fictional world where some Zombies and Vampys are held against their will. Liberation requires knowledge, consent, and safe passage."
+      }
+    ],
+    "groups": [
+      {
+        "id": "road-runos",
+        "name": "Road Runos",
+        "role": "Wandering travelers seeking missing Runos and carrying messages. Nomads can belong without settling."
+      },
+      {
+        "id": "street-runos",
+        "name": "Street Runos",
+        "role": "Local pathfinders who know Skellytown's streets, rebuild its workshops and protect its residents."
+      },
+      {
+        "id": "new-egyptians",
+        "name": "New Egyptians",
+        "role": "Fictional school preserving ancient-inspired symbolism, archives and fictional life-cycle magic. Not a claim of ancestry or an actual Egyptian religious institution."
+      },
+      {
+        "id": "new-midas",
+        "name": "New Midas",
+        "role": "Fictional school of transformation and repair. Its highest test is whether wealth serves life rather than consuming it."
+      },
+      {
+        "id": "necromancers",
+        "name": "Necromancers",
+        "role": "Fictional practitioners who study Echoes, reconstruct temporary forms and seek the lost. Permanent restoration remains mysterious; real-world spiritual practices are not gameplay instructions."
+      },
+      {
+        "id": "living-dead",
+        "name": "The Living Dead",
+        "role": "A voluntary alliance of distinct peoples who preserve memory, protect the vulnerable and aid the imprisoned."
+      },
+      {
+        "id": "open-gate",
+        "name": "The Open Gate",
+        "role": "A historical philosophical school defending voluntary awakening and preservation of identity."
+      },
+      {
+        "id": "hollow-crown",
+        "name": "The Hollow Crown",
+        "role": "A fictional authoritarian splinter school that sought uniformity through forced transformation. Its possible role in the Great Silence remains unresolved."
+      },
+      {
+        "id": "keepers",
+        "name": "The Keepers",
+        "role": "Fictional custodians who became jailers; some claim safety requires confinement, others question the institution."
+      },
+      {
+        "id": "gilded-order",
+        "name": "The Gilded Order",
+        "role": "A fictional rival school that hoards recovered wealth and Relics, in contrast to the New Midas."
+      }
+    ],
+    "music_motifs": [
+      {
+        "title": "Skelly Magic",
+        "motif": "The name of the fictional magical arts",
+        "group": null,
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "New Midas",
+        "motif": "Transformation, prosperity, loyalty and the tension between success and harmful habits; a fictional school of useful craft, not unlimited wealth.",
+        "group": "new-midas",
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "New Egyptians",
+        "motif": "Rediscovering knowledge and ancient-inspired art in a new age",
+        "group": "new-egyptians",
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "Luh Ru",
+        "motif": "Artist-confirmed use of Ru as a personal name. Affectionate address; any journey interpretation is a proposed future literary double meaning.",
+        "group": null,
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "Necromancer",
+        "artist_spelling_reported": "necormancer",
+        "motif": "The keeper of forgotten names",
+        "group": "necromancers",
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "Necromancy",
+        "motif": "Fictional memory magic and temporary restoration; not evidence of real supernatural abilities",
+        "group": "necromancers",
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      },
+      {
+        "title": "New Era",
+        "motif": "The ongoing renaissance of Skellytown and recovered knowledge",
+        "group": null,
+        "evidence": "artist-reported title or motif; not independently catalog-verified; interpretation proposed"
+      }
+    ],
+    "tags": [
+      {
+        "text": "Lock in Skelly",
+        "use": "Proposed gameplay focus cue; practice and deliberate action.",
+        "status": "artist-reported"
+      },
+      {
+        "text": "You're turning in to a skeleton",
+        "use": "Proposed fictional awakening cue, visual transformation without requiring actual bodily harm.",
+        "status": "artist-reported"
+      },
+      {
+        "text": "If you're not Skelly die",
+        "use": "Preserved as artist-reported provocative artistic tag. Not a law, instruction, membership test, or real-world threat. Do not use as an automatic onboarding or community message.",
+        "status": "artist-reported"
+      }
+    ],
+    "inspirations": [
+      {
+        "name": "Pure Land Buddhism / Amitabha",
+        "source": "https://academic.oup.com/reference/62340/reference-article-abstract/554141793?login=false",
+        "note": "Amitabha is associated with Sukhavati, a Pure Land. Inspiration for refuge and aspiration, not an equation of Skellyville with Sukhavati."
+      },
+      {
+        "name": "Daoism",
+        "source": "https://plato.stanford.edu/entries/daoism/index.html",
+        "note": "Dao as way/path inspires a journey motif. Ru is an original fictional concept, not a translation of Dao."
+      },
+      {
+        "name": "Wuxia and xianxia",
+        "source": "https://journals.sagepub.com/doi/10.1177/20594364251364733",
+        "note": "Wandering heroes and cultivation narratives inspire progression, training and competing schools."
+      },
+      {
+        "name": "Midas",
+        "source": "https://chaucer.fas.harvard.edu/pages/tale-midas",
+        "note": "The ancient golden-touch story warns against confusing wealth with what sustains life."
+      },
+      {
+        "name": "Ancient Egypt",
+        "source": "https://www.mfab.hu/tours/journey-to-the-netherworld-rebirth-in-ancient-egypt/",
+        "note": "Life, memory and renewal imagery; respect the difference between historical religion and invented SkellWorld lore."
+      }
+    ],
+    "power": {
+      "name": "The Seven Realms of Ru",
+      "status": "unbalanced fictional gameplay proposal",
+      "steps_per_realm": 9,
+      "resources": [
+        {
+          "id": "marrow",
+          "meaning": "Available magical energy; replenishable through rest and ordinary recovery in the game.",
+          "display_name": "Pulse",
+          "legacy_id_note": "marrow retained as the R7 prototype field for compatibility; Pulse is the new proposed display name."
+        },
+        {
+          "id": "resonance",
+          "meaning": "Control over learned techniques, rhythm and coordination; spent when shaping an Echo."
+        },
+        {
+          "id": "anchor",
+          "meaning": "Stability of identity and memory during fictional transformation; restored through safe recovery and story connections."
+        }
+      ],
+      "realms": [
+        {
+          "id": "fleshbound",
+          "name": "Fleshbound",
+          "meaning": "Learn attention, movement, breath and ordinary tools.",
+          "proposed_display_name": "The Awakening"
+        },
+        {
+          "id": "bone-awake",
+          "name": "Bone Awake",
+          "meaning": "Sense structure and establish a stable inner rhythm.",
+          "proposed_display_name": "Lock-In"
+        },
+        {
+          "id": "marrowforged",
+          "name": "Marrowforged",
+          "meaning": "Store and deliberately release energy; learn basic transformation.",
+          "proposed_display_name": "Resonant"
+        },
+        {
+          "id": "runeweaver",
+          "name": "Runeweaver",
+          "meaning": "Read and combine learned signs; reconstruct temporary Echo forms.",
+          "proposed_display_name": "Runeir"
+        },
+        {
+          "id": "veilwalker",
+          "name": "Veilwalker",
+          "meaning": "Navigate unstable fictional passages while maintaining an identity Anchor.",
+          "proposed_display_name": "Ghostwalker"
+        },
+        {
+          "id": "returnbound",
+          "name": "Returnbound",
+          "meaning": "Guide others through recovered passages without erasing their distinct names.",
+          "proposed_display_name": "Ascendant"
+        },
+        {
+          "id": "eraweaver",
+          "name": "Eraweaver",
+          "meaning": "Coordinate many arts and rebuild lasting institutions; not omnipotence or immortality.",
+          "proposed_display_name": "Eraforger"
+        }
+      ],
+      "laws": [
+        "Ru is the path, not a fuel.",
+        "Every art has a cost, limit and failure state.",
+        "Preserve another person's distinct identity; an Echo is not proof that someone has returned.",
+        "Recovery is part of cultivation; no bodily death, self-injury or real occult practice required.",
+        "Rank measures fictional learned ability, not human worth. Noncombat roles can reach mastery.",
+        "No paid relic or plugin license confers gameplay power.",
+        "A liberated character keeps their own allegiance and chooses their next destination."
+      ],
+      "techniques": [
+        {
+          "id": "lock-in",
+          "name": "Lock in Skelly",
+          "school": "road-runos",
+          "min_realm": 0,
+          "cost": [
+            5,
+            0,
+            0
+          ],
+          "effect": "Focus and stabilize for the next action."
+        },
+        {
+          "id": "bone-sense",
+          "name": "Bone Sense",
+          "school": "street-runos",
+          "min_realm": 1,
+          "cost": [
+            10,
+            5,
+            0
+          ],
+          "effect": "Reveal a hidden structural weakness or inscription."
+        },
+        {
+          "id": "midas-touch",
+          "name": "New Midas",
+          "school": "new-midas",
+          "min_realm": 2,
+          "cost": [
+            25,
+            15,
+            0
+          ],
+          "effect": "Repair or reshape a limited inanimate object; no unlimited wealth."
+        },
+        {
+          "id": "echo-raising",
+          "name": "Skelly Magic: Echo Raising",
+          "school": "necromancers",
+          "min_realm": 3,
+          "cost": [
+            30,
+            20,
+            15
+          ],
+          "effect": "Reconstruct a temporary fictional Echo; not permanent resurrection."
+        },
+        {
+          "id": "veil-step",
+          "name": "Veil Step",
+          "school": "road-runos",
+          "min_realm": 4,
+          "cost": [
+            35,
+            25,
+            20
+          ],
+          "effect": "Cross an unlocked fictional passage; cannot bypass story gates."
+        },
+        {
+          "id": "name-keeping",
+          "name": "The Name Keeper",
+          "school": "new-egyptians",
+          "min_realm": 5,
+          "cost": [
+            40,
+            30,
+            10
+          ],
+          "effect": "Stabilize another willing fictional character's Anchor."
+        },
+        {
+          "id": "new-era",
+          "name": "New Era",
+          "school": "street-runos",
+          "min_realm": 6,
+          "cost": [
+            50,
+            40,
+            20
+          ],
+          "effect": "Coordinate a major restoration project; requires independent quest completion."
+        }
+      ]
+    },
+    "gameplay": [
+      "Restore Skellytown workshop by workshop; visible recovery is a separate measure from combat rank.",
+      "Journey through the Long Road and trade knowledge rather than buying power.",
+      "Recover inscriptions and memory-runes in Underground, then verify them against the Codex.",
+      "Learn from different schools; no exclusive bloodline requirement.",
+      "Seek the lost Runos, without automatically revealing the First Returned's mystery.",
+      "Help captives reach a safe refuge without requiring them to join any faction.",
+      "Unlock letters, music fragments and relic lore through exploration; voluntary disclosure only."
+    ],
+    "integration": {
+      "canonical_registry": "SkellLang skellenese_canon.json",
+      "consumer_policy": "Optional story data only; existing 22-plugin relic_network stays unchanged.",
+      "manuscript": "One authoritative manuscript; historical editions remain untouched. R8 original fictional material has not yet been incorporated into the PDF.",
+      "production": "No game, plugin, website or music publication changed.",
+      "privacy": "No private lyrics, unreleased release plans, real group disputes, or personal details in the public registry. Fictional names and motifs are not real-world accusations."
+    },
+    "peoples": [
+      {
+        "id": "skellies",
+        "name": "Skellies",
+        "meaning": "Voluntary awakened identity; any origin may become Skelly."
+      },
+      {
+        "id": "zombies",
+        "name": "Zombies",
+        "meaning": "People caught between forms; retain identity, agency and individual relationships."
+      },
+      {
+        "id": "vampys",
+        "name": "Vampys",
+        "meaning": "Nocturnal people with varied lives and abilities; not inherently hostile."
+      },
+      {
+        "id": "mummies",
+        "name": "Mummies",
+        "meaning": "Wrapped guardians whose inscribed layers preserve distinct memories and arts."
+      },
+      {
+        "id": "ghosts",
+        "name": "Ghosts",
+        "meaning": "Travelers or Echoes between fictional realms; disappearance alone does not prove loss of identity."
+      },
+      {
+        "id": "runos",
+        "name": "Runos",
+        "meaning": "The Returned or missing individuals; not a species or rank."
+      }
+    ],
+    "story_arcs": [
+      {
+        "id": "letters",
+        "name": "Letters from the Grave",
+        "meaning": "A fictional correspondence archive of messages to absent people, preserved in the Graveyard. Authenticity of individual letters can be uncertain."
+      },
+      {
+        "id": "waltz",
+        "name": "The Ethereal Waltz",
+        "meaning": "A ceremonial rhythm and technique linking Pulse, Resonance and Anchor; the Skeleton King learns to move with others rather than command them."
+      },
+      {
+        "id": "return",
+        "name": "The Return",
+        "meaning": "A disappearing traveler returns with new knowledge, not a guarantee of victory. The road includes recovery and renewed direction."
+      },
+      {
+        "id": "liberation",
+        "name": "Free the Living Dead",
+        "meaning": "Locate captives and help willing individuals reach a safe refuge; none becomes a follower by default."
+      },
+      {
+        "id": "closet",
+        "name": "The Unsealed Closet",
+        "meaning": "A fictional archive metaphor: facing the parts of one's history previously concealed. Each person chooses what to reveal."
+      }
+    ],
+    "principles": [
+      "Teach independent creators rather than demand followers.",
+      "Being Skelly is a voluntary cultural identity, not a condition of human worth.",
+      "Reveal one's own story by choice; do not demand other people's secrets.",
+      "Recovery, help, rest and returning to the road are forms of progress.",
+      "The Graveyard belongs to the living memory of its people, not a ruler's ego."
+    ]
+  }
+}

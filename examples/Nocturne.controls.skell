@@ -1,0 +1,5 @@
+skelly talk 1 native
+dial lift as "Gain" from 0 to 4 wake 2 seal 101
+dial velvet as "Soften" from 0 to 16 wake 1 seal 102
+dial shade as "Lowpass" from 20 to 20000 wake 1500 seal 103 unit Hz
+dial mix as "Blend" from 0 to 1 wake 0.5 seal 104

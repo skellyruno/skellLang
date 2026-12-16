@@ -1,0 +1,46 @@
+skelly rune 2
+skell recipe combined with a as u64, b as u64 yields u64
+skell return xor64(a*b+a,b)
+skell end
+skell recipe quotient with a as u64, b as u64 yields u64
+skell return a/b
+skell end
+skell recipe residue with a as u64, b as u64 yields u64
+skell return rem64(a,b)
+skell end
+skell recipe rotateword with a as u64, b as u64 yields u64
+skell return rotl64(a,b)
+skell end
+skell recipe shiftword with a as u64, b as u64 yields u64
+skell return or64(shl64(a,b),shr64(b,a))
+skell end
+skell recipe compareword with a as u64, b as u64 yields truth
+skell return a>b
+skell end
+skell recipe packword with a as number, b as number yields u64
+skell return pack64(a,b)
+skell end
+skell recipe lowword with a as u64 yields number
+skell return lo32(a)
+skell end
+skell recipe highword with a as u64 yields number
+skell return hi32(a)
+skell end
+skell recipe recurrent with a as u64, b as u64, n as number yields u64
+skell var value = a
+skell repeat n limit 64
+    skell set value = value*b+a
+skell endrepeat
+skell return when value<a then -value otherwise value
+skell end
+reveal combined
+reveal quotient
+reveal residue
+reveal rotateword
+reveal shiftword
+reveal compareword
+reveal packword
+reveal lowword
+reveal highword
+reveal recurrent
+awaken

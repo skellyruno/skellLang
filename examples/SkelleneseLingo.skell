@@ -1,0 +1,14 @@
+skelly lingo 1
+
+skell recipe elevate with value
+    skell return value * 2
+skell end
+
+soul skellynem permits console
+    skell let level = 1
+    skell timeloop 3
+        skell set level = elevate(level)
+    seal
+    skell print "Skellynem"
+    skell print level
+awaken

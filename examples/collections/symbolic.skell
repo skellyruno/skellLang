@@ -1,0 +1,63 @@
+skelly rune 2
+# All identities hold in the unsigned modular integer ring, including wrap.
+skell recipe cancellation with a as u64, b as u64, c as u64 yields u64
+skell return a*(b+c)-a*b-a*c
+skell end
+skell recipe factorized with a as u64, b as u64, c as u64, d as u64 yields u64
+skell return a*b+a*c+a*d
+skell end
+skell recipe coefficient with a as u64 yields u64
+skell return a*pack64(0,4)+a*pack64(0,5)-a*pack64(0,2)
+skell end
+skell recipe recurrence with x as u64, a as u64, b as u64, c as u64, n as number yields u64
+skell var state = x
+skell repeat n limit 4096
+    skell set state = state+a*b+a*c
+skell endrepeat
+skell return state
+skell end
+skell recipe zeroeffect with a as u64, b as u64 yields u64
+skell return a/b-a/b
+skell end
+skell recipe checkedpack with a as number yields u64
+skell return pack64(a,0)-pack64(a,0)
+skell end
+skell recipe nonadditive with x as u64, a as u64, n as number yields u64
+skell var state = x
+skell repeat n limit 64
+    skell set state = state*a
+skell endrepeat
+skell return state
+skell end
+skell recipe affine with x as u64, a as u64, b as u64, n as number yields u64
+skell var state = x
+skell repeat n limit 4096
+    skell set state = state*a+b
+skell endrepeat
+skell return state
+skell end
+skell recipe nonlinear with x as u64, n as number yields u64
+skell var state = x
+skell repeat n limit 64
+    skell set state = state*state
+skell endrepeat
+skell return state
+skell end
+skell recipe separable with a as u64, b as u64, c as u64, d as u64 yields u64
+skell return a*c+a*d+b*c+b*d
+skell end
+skell recipe largeconst yields u64
+skell return -pack64(0,1)
+skell end
+reveal cancellation
+reveal factorized
+reveal coefficient
+reveal recurrence
+reveal zeroeffect
+reveal checkedpack
+reveal nonadditive
+reveal affine
+reveal nonlinear
+reveal separable
+reveal largeconst
+awaken

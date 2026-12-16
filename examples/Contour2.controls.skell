@@ -1,0 +1,6 @@
+skelly talk 1 native
+dial shade as "Lowpass" from 20 to 20000 wake 1500 seal 301 unit Hz
+dial edge as "Highpass" from 20 to 20000 wake 100 seal 302 unit Hz
+dial drive as "Drive" from 0 to 16 wake 1 seal 303
+dial attack as "Attack" from 0.1 to 1000 wake 2 seal 304 unit ms
+dial release as "Release" from 0.1 to 3000 wake 50 seal 305 unit ms

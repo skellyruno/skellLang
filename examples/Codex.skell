@@ -1,0 +1,22 @@
+skelly codex 1
+
+skeleton voice
+    bone pitch wakes 440
+    bone name wakes "SKELLY"
+    bone alive wakes true
+skell end
+
+skell function octave with hz
+    skell return hz * 2
+skell end
+
+skell function greeting with name as text yields text
+    skell return "SIGNAL: " + name
+skell end
+
+skell raise lead from voice
+skell carve lead.pitch = octave(lead.pitch)
+skell print greeting(lead.name)
+skell print lead.pitch
+skell print lead.alive
+awaken

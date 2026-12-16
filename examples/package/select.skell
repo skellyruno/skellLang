@@ -1,0 +1,8 @@
+skelly rune 2
+skell generic pick with condition as truth, x as T, y as T yields T
+skell let selected as T = when condition then x otherwise y
+skell return selected
+skell end
+reveal pick_number
+reveal pick_truth
+awaken

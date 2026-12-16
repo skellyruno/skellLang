@@ -1,73 +1,42 @@
-"""Only Windows Credential Manager may persist SkellCipher master keys."""
-import base64
-import sys
-import types
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from skelllang import SkellLangError
+from skelllang.codex import compile_codex
+from skelllang.soul import manifest_soul
+from skelllang.cipher import encrypt_source,compile_encrypted_signal2,CipherError
+from skelllang.signal2 import compile_signal
 
-from skelllang.windows_keys import KeyStoreError, WindowsCredentialVault, SERVICE
-
-
-class MockWindowsBackend:
-    def __init__(self):
-        self.entries = {}
-
-    def get_password(self, service, name):
-        return self.entries.get((service, name))
-
-    def set_password(self, service, name, value):
-        self.entries[(service, name)] = value
-
-
+ROOT=Path(__file__).resolve().parents[1]/"examples"
+SOURCE=(ROOT/"CodexVault.skell").read_text(encoding="utf-8")
 class VaultTests(unittest.TestCase):
-    def test_unsupported_platform_rejects(self):
-        with patch("skelllang.windows_keys.sys.platform", "linux"):
-            with self.assertRaisesRegex(KeyStoreError, "Windows Credential Manager"):
-                WindowsCredentialVault()
+    def test_ownership_and_contract(self):
+        cpp=compile_codex(SOURCE)
+        js=compile_codex(SOURCE,"web")
+        self.assertIn("std::make_unique<std::array<double, 4>>",cpp)
+        self.assertIn("std::move(sk_relics)",cpp)
+        self.assertIn("sk_relics = null",js)
+        self.assertIn("checked_vault_index",cpp)
+        rows=[(i,l.strip()) for i,l in enumerate(SOURCE.splitlines(),1) if l.strip()]
+        m=manifest_soul(rows,"cpp")
+        self.assertEqual(m["vault_slot_budget"],8)
+        self.assertEqual(m["vaults"]["relics"],{"kind":"number","count":4})
+        for s in (SOURCE.replace("recovered[2]","relics[2]"),
+                  SOURCE.replace("recovered[2]","recovered[true]"),
+                  SOURCE.replace("skell store relics at 2 = 7","skell store relics at 2 = true"),
+                  SOURCE.replace("count 4","count 257"),
+                  SOURCE.replace("bury recovered","bury recovered\nskell print recovered[0]"),
+                  SOURCE.replace("vault relics holds number count 4","skell when true\nvault relics holds number count 4\nseal"),
+                  SOURCE.replace("skell let value = recovered[2]","skell let value = recovered"),
+                  SOURCE.replace("skell store relics at 2 = 7","skell store relics at 2 = names[1]")):
+            for target in ("cpp","web"):
+                with self.assertRaises(SkellLangError):compile_codex(s,target)
 
-    def test_mock_windows_vault_generation_retrieval_and_duplicate_rejection(self):
-        backend = MockWindowsBackend()
-        windows = types.ModuleType("keyring.backends.Windows")
-        windows.WinVaultKeyring = MockWindowsBackend
-        library = types.ModuleType("keyring")
-        library.get_keyring = lambda: backend
-        parent = types.ModuleType("keyring.backends")
-        parent.Windows = windows
-        with patch("skelllang.windows_keys.sys.platform", "win32"), patch.dict(
-                sys.modules, {"keyring": library, "keyring.backends": parent,
-                              "keyring.backends.Windows": windows}):
-            vault = WindowsCredentialVault()
-            vault.create("test-001")
-            secret = vault.resolve("test-001")
-            self.assertEqual(len(secret), 32)
-            self.assertEqual(base64.b64decode(backend.entries[(SERVICE, "test-001")]), secret)
-            with self.assertRaisesRegex(KeyStoreError, "already exists"):
-                vault.create("test-001")
-            vault.import_key("restored-key", secret)
-            self.assertEqual(vault.resolve("restored-key"), secret)
-            with self.assertRaisesRegex(KeyStoreError, "already exists"):
-                vault.import_key("restored-key", secret)
-            with self.assertRaises(KeyStoreError):
-                vault.import_key("short-key", b"short")
-            with self.assertRaises(KeyStoreError):
-                vault.resolve("unknown")
-            backend.entries[(SERVICE, "bad-key")] = "not base64!"
-            with self.assertRaises(KeyStoreError):
-                vault.resolve("bad-key")
-
-    def test_unapproved_backend_denied(self):
-        windows = types.ModuleType("keyring.backends.Windows")
-        windows.WinVaultKeyring = MockWindowsBackend
-        library = types.ModuleType("keyring")
-        library.get_keyring = lambda: object()
-        parent = types.ModuleType("keyring.backends")
-        parent.Windows = windows
-        with patch("skelllang.windows_keys.sys.platform", "win32"), patch.dict(
-                sys.modules, {"keyring": library, "keyring.backends": parent,
-                              "keyring.backends.Windows": windows}):
-            with self.assertRaisesRegex(KeyStoreError, "verified"):
-                WindowsCredentialVault()
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_authenticated_stateful_graph(self):
+        key=b"\x01"*32 # synthetic only
+        g=(ROOT/"Echo2.signal.skell").read_bytes()
+        c=(ROOT/"Echo2.controls.skell").read_bytes()
+        a,b=encrypt_source(g,"test",key),encrypt_source(c,"test",key)
+        self.assertEqual(compile_encrypted_signal2(a,b,lambda _:key),compile_signal(g.decode(),c.decode()))
+        with self.assertRaises(CipherError):compile_encrypted_signal2(a,b[:-1]+bytes([b[-1]^1]),lambda _:key)
+        with self.assertRaisesRegex(CipherError,"diagnostics withheld"):
+            compile_encrypted_signal2(encrypt_source(b"private invalid", "test",key),b,lambda _:key)

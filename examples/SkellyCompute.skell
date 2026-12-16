@@ -1,0 +1,17 @@
+skelly web 1
+site "SKELLY"
+theme dark
+density compact
+page home "Skelly computation"
+state count 2
+value count "Input"
+action count increment "Add one"
+action count reset "Reset"
+calculate count square "Square"
+calculate count inverse "Reciprocal"
+goto about "About"
+end page
+page about "About"
+text "Native numerical computation in the browser."
+end page
+awaken

@@ -1,0 +1,5 @@
+skelly talk 1 native
+dial drive as "Drive" from 0 to 100 wake 20 seal 101 unit "%"
+switch bypass as "Bypass" wake off seal 102 host bypass
+meter peak as "Output Peak" from 0 to 1 wake 0 seal 103
+choose mode as "Mode" wake "Classic" seal 104 options "Classic" "Crystal"

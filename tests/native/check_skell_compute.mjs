@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+const dir=process.argv[2],read=p=>fs.readFileSync(path.join(dir,p),"utf8");
+const home=read("index.html"),other=read("about.html");
+assert(home.includes("script-src 'self' 'wasm-unsafe-eval'"));
+assert(!other.includes("<script"));
+assert(read("site.css").includes("padding-block:.9rem"));
+const values=[{dataset:{skellValue:"count"},textContent:"2"}];
+const computed=["square","inverse"].map(f=>({dataset:{skellCompute:f,skellSource:"count"},textContent:"Loading"}));
+const duplicate={dataset:computed[0].dataset,textContent:"Loading"};
+let calls=0;
+const counted={instantiate:async bytes=>{
+  const {instance}=await WebAssembly.instantiate(bytes);
+  const exports={};
+  for(const [name,fn] of Object.entries(instance.exports))
+    exports[name]=x=>{++calls;return fn(x);};
+  return {instance:{exports}};
+}};
+let listener;
+const document={querySelectorAll(s){return s.includes("compute")?[...computed,duplicate]:values;},addEventListener(name,fn){assert.equal(name,"click");listener=fn;}};
+const bytes=fs.readFileSync(path.join(dir,"site.wasm"));
+await vm.runInNewContext(read("compute.js"),{document,WebAssembly:counted,fetch:async()=>({ok:true,arrayBuffer:async()=>bytes})});
+assert.deepEqual(computed.map(e=>e.textContent),["4","0.5"]);
+const click=n=>{values[0].textContent=String(n);listener({target:{closest:()=>({dataset:{skellKey:"count"}})}});};
+assert.equal(calls,2);
+assert.equal(duplicate.textContent,"4");
+listener({target:{closest:()=>({dataset:{skellKey:"unrelated"}})}});
+assert.equal(calls,2);
+click(3);assert.equal(calls,4);assert.equal(duplicate.textContent,"9");assert.deepEqual(computed.map(e=>e.textContent),["9",String(1/3)]);
+click(3);assert.equal(calls,4);
+click(0);assert.deepEqual(computed.map(e=>e.textContent),["0","Calculation failed"]);
+await vm.runInNewContext(read("compute.js"),{document,WebAssembly,fetch:async()=>({ok:false})});
+assert(computed.every(e=>e.textContent==="Calculation unavailable"));
+console.log("PASS: actual generated WASM, reactive calculation, numerical trap and missing-module handling");

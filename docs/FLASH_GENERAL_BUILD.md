@@ -1,0 +1,5 @@
+# FLASH general-purpose build acceleration
+
+Opt-in `python -m skelllang.app native INPUT OUTPUT --compiler c++` invokes a trusted GCC/Clang-compatible compiler directly, bypassing temporary CMake project configuration. Generic CMake remains default; direct Windows driver qualification is outstanding. No fast-math or host-only ISA flags. No generated program executes automatically. Web output batches text writes instead of repeated DOM append/reallocation. Ordinary Codex stops retaining developer-only expression traces; inspection mode still captures them, and ownership verification remains mandatory.
+
+RuneBuildSession reuses a verified immutable module across targets and memoizes bounded immutable output bytes in an explicitly owned in-memory session. Never use for secret sources, encrypted compilation or untrusted long-lived shared agents; close releases references, not guaranteed zeroization. No disk/global cache or cross-source reuse. `python -m benchmarks.build_session` compares repeated unchanged multi-target compilation; that is not a cold compiler or game FPS speed claim. All existing direct compiler entrypoints remain available.

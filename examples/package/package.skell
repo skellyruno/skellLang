@@ -1,0 +1,5 @@
+skelly package 1
+module select
+require pick_number truth number number -> number
+require pick_truth truth truth truth -> truth
+awaken

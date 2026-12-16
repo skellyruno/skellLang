@@ -1,0 +1,16 @@
+skelly rune 2
+skell recipe unused with x as number yields number
+    skell return 1 / x
+skell end
+skell recipe delta with a as number, b as number yields number
+    skell return a - b
+skell end
+skell recipe integrate with x as number, v as number, dt as number yields number
+    skell return x + v * dt
+skell end
+skell recipe distance with x as number, y as number yields number
+    skell return abs(delta(x, y))
+skell end
+reveal integrate
+reveal distance
+awaken

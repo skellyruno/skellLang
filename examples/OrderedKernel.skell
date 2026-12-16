@@ -1,0 +1,6 @@
+skelly rune 2
+skell function advance with state as number, target as number, coefficient as number yields number
+    skell return state + coefficient * (target - state)
+skell end
+reveal advance
+awaken

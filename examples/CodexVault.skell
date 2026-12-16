@@ -1,0 +1,27 @@
+skelly codex 2
+
+soul archive permits console
+    vault relics holds number count 4
+    vault names holds text count 2
+    vault flags holds truth count 2
+
+    skell store relics at 2 = 7
+    skell store names at 1 = "RUNO"
+    skell store flags at 0 = true
+
+    inherit recovered from relics
+    skell let value = recovered[2]
+    skell print value
+    skell print names[1]
+    skell print flags[0]
+
+    skell attempt
+        skell store recovered at 4 = 123
+    mend fracture
+        skell print "VAULT SEALED"
+    seal
+    skell print recovered[2]
+    bury recovered
+    bury names
+    bury flags
+awaken

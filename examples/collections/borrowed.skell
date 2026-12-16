@@ -1,0 +1,45 @@
+skelly rune 2
+# Private borrowed recipes read existing storage. No copy or host address.
+skell recipe total with values as borrowed numbers yields number
+skell let count = length values
+skell var i = 0
+skell var acc = 0
+skell var current = 0
+skell repeat count limit 1024
+    skell set current = lookup values at i
+    skell set acc = acc+current
+    skell set i = i+1
+skell endrepeat
+skell return acc
+skell end
+
+skell recipe readcell with view as borrowed tensor, row as number, col as number yields number
+skell return cell view at row,col
+skell end
+
+skell recipe ramp with n as number yields number
+skell let data as numbers = allocate n
+skell var i = 0
+skell repeat n limit 1024
+    skell put data at i = i+1
+    skell set i = i+1
+skell endrepeat
+skell let first = total(data)
+skell put data at 0 = 100
+skell let second = total(data)
+skell return second-first+second
+skell end
+
+skell recipe matrix with rows as number, cols as number, r as number, c as number yields number
+skell var width = cols
+skell let grid as tensor = allocate rows,width
+skell set width = 1
+skell let alias as tensor = borrowmut grid
+skell put alias at r,c = 42
+skell endborrow alias
+skell let moved as tensor = move grid
+skell return readcell(moved,r,c)
+skell end
+reveal ramp
+reveal matrix
+awaken

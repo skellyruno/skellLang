@@ -1,0 +1,7 @@
+skelly rune 2
+skell recipe mix with x as number yields number
+skell let values as numbers = [x, combine(x, 3), x*x]
+skell return values[1]+values[2]-values[0]
+skell end
+reveal mix
+awaken

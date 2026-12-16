@@ -1,0 +1,22 @@
+skelly rune 2
+skell recipe shape with a as number, b as number yields number
+    skell let x = a * b + 0.125
+    skell return x - x * abs(x) * 0.25
+skell end
+skell recipe color with sample as number, drive as number, bias as number, mix as number yields number
+    skell let p = shape(drive, bias)
+    skell let q = shape(p, mix)
+    skell let r = shape(q, drive)
+    skell let wet = shape(sample, r)
+    skell return sample + mix * (wet - sample)
+skell end
+skell recipe zero with sample as number, gain as number yields number
+    skell return sample * gain + -0.0
+skell end
+skell recipe constant with sample as number, gain as number yields number
+    skell return gain * gain
+skell end
+reveal color
+reveal zero
+reveal constant
+awaken

@@ -1,0 +1,35 @@
+skelly rune 1
+
+skell recipe lift with value as number, gain as number yields number
+    skell return value * gain
+skell end
+
+skell recipe sauce with value as number, enabled as truth yields number
+    skell let scale = (2 + 3) * 4
+    skell let x = lift(value, scale)
+    skell return x / (1 + abs(x)) if enabled else value
+skell end
+
+skell function befr with value as number yields truth
+    skell return value != 0 and 1 / value > 0
+skell end
+
+skell function roots with value as number yields number
+    skell return root(value)
+skell end
+
+skell function guarded with value as number yields number
+    skell return 42 if true else 1 / value
+skell end
+
+skell function broken yields number
+    skell let discarded = 1 / 0
+    skell return 42
+skell end
+
+reveal sauce
+reveal befr
+reveal roots
+reveal guarded
+reveal broken
+awaken
