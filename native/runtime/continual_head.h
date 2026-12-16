@@ -37,6 +37,28 @@ class ContinualHead {
         }
         return w;
     }
+    // Necessary moment consistency, not a proof of checkpoint provenance.
+    void validate_moments(const std::vector<double>& g,const std::vector<double>& b,std::uint64_t n)const{
+        const auto bias=d_-1;
+        const long double eps=1e-8L;
+        for(std::size_t i=0;i<bias;++i){
+            const long double diagonal=g[i*d_+i];
+            if(diagonal<0.)throw std::invalid_argument("continual negative moment");
+            long double sum=0.,energy=0.;
+            for(std::size_t k=0;k<c_;++k){
+                const long double count=b[bias*c_+k],v=b[i*c_+k];
+                if(count<0.||count!=std::floor(count)||count>static_cast<long double>(n))throw std::invalid_argument("continual invalid class moment count");
+                if(std::abs(v)>100.L*count*(1.+eps))throw std::invalid_argument("continual class moment bound");
+                sum+=v;if(count>0.)energy+=v*v/count;
+            }
+            if(std::abs(sum-g[i*d_+bias])>eps*std::max(1.L,100.L*static_cast<long double>(n)))throw std::invalid_argument("continual inconsistent first moment");
+            if(energy>diagonal+eps*std::max(1.L,10000.L*static_cast<long double>(n)))throw std::invalid_argument("continual inconsistent class energy");
+            for(std::size_t j=0;j<i;++j){
+                const long double other=g[j*d_+j],v=g[i*d_+j];
+                if(other<0.||std::abs(v)>std::sqrt(diagonal*other)+eps*std::max(1.L,10000.L*static_cast<long double>(n)))throw std::invalid_argument("continual inconsistent gram moment");
+            }
+        }
+    }
     void publish(std::vector<double> g,std::vector<double> b,std::uint64_t n){
         auto w=solve(g,b);gram_.swap(g);cross_.swap(b);weights_.swap(w);seen_=n;
     }
@@ -70,6 +92,43 @@ public:
         for(std::size_t i=0;i<b.size();++i)b[i]+=other.cross_[i];
         publish(std::move(g),std::move(b),seen_+other.seen_);
     }
+    // Append new classes without replaying examples. Historical targets for
+    // appended classes are zero; existing class indices remain unchanged.
+    ContinualHead expanded_classes(std::size_t classes)const{
+        if(classes<c_||classes>32)throw std::invalid_argument("continual class expansion");
+        ContinualHead h(d_-1,classes,ridge_);
+        auto b=h.cross_;
+        for(std::size_t i=0;i<d_;++i)
+            for(std::size_t k=0;k<c_;++k)b[i*classes+k]=cross_[i*c_+k];
+        h.publish(gram_,std::move(b),seen_);return h;
+    }
+    // Refit under x'_i = scale_i*x_i + shift_i. The conservative bound
+    // preserves the existing feature domain for every possible historical row.
+    // Caller must apply the same mapping to future inputs; no raw rows needed.
+    ContinualHead reexpress_features(const std::vector<double>& scale,const std::vector<double>& shift)const{
+        const auto bias=d_-1;
+        if(scale.size()!=bias||shift.size()!=bias)throw std::invalid_argument("continual affine shape");
+        for(std::size_t i=0;i<bias;++i){
+            bounded(scale[i],1.);bounded(shift[i],100.);
+            if(100.L*std::abs(scale[i])+std::abs(shift[i])>100.L)throw std::invalid_argument("continual affine domain");
+        }
+        auto g=gram_,b=cross_;
+        for(std::size_t i=0;i<d_;++i){
+            const long double ai=i==bias?1.:scale[i],bi=i==bias?0.:shift[i];
+            for(std::size_t j=0;j<=i;++j){
+                const long double aj=j==bias?1.:scale[j],bj=j==bias?0.:shift[j];
+                const auto v=static_cast<double>(ai*aj*gram_[i*d_+j]+ai*bj*gram_[i*d_+bias]+bi*aj*gram_[bias*d_+j]+bi*bj*gram_.back());
+                bounded(v,double(seen_)*10000.);g[i*d_+j]=g[j*d_+i]=v;
+            }
+            for(std::size_t k=0;k<c_;++k){
+                const auto v=static_cast<double>(ai*cross_[i*c_+k]+bi*cross_[bias*c_+k]);
+                bounded(v,double(seen_)*100.);b[i*c_+k]=v;
+            }
+        }
+        ContinualHead h(d_-1,c_,ridge_);
+        h.validate_moments(g,b,seen_);
+        h.publish(std::move(g),std::move(b),seen_);return h;
+    }
     std::size_t predict(const std::vector<double>& x)const{
         if(x.size()!=d_-1)throw std::invalid_argument("continual feature shape");
         for(double v:x)bounded(v,100.);
@@ -94,6 +153,7 @@ public:
         if(g.back()!=double(n))throw std::invalid_argument("continual checkpoint count");
         double total=0.;for(std::size_t k=0;k<h.c_;++k){const auto v=b[(h.d_-1)*h.c_+k];if(v<0.||v!=std::floor(v))throw std::invalid_argument("continual class count");total+=v;}
         if(total!=double(n))throw std::invalid_argument("continual checkpoint class counts");
+        h.validate_moments(g,b,n);
         in>>std::ws;if(!in.eof())throw std::invalid_argument("continual checkpoint trailing data");
         h.publish(std::move(g),std::move(b),n);return h;
     }
