@@ -1,0 +1,43 @@
+name: Skell native development toolkit
+on:
+  push:
+    branches: ['dev/toolkit-lii-package']
+permissions:
+  contents: read
+concurrency:
+  group: skell-native-toolkit-lii
+  cancel-in-progress: false
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: cmake -S native/compiler -B build-toolkit -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-toolkit --config Release --target skell-flow skell-app
+      - run: ctest --test-dir build-toolkit -C Release -R 'FlowCLI|AppCLI' --output-on-failure --no-tests=error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: skell-toolkit-lii-windows-x64
+          path: |
+            build-toolkit/Release/skell-flow.exe
+            build-toolkit/Release/skell-app.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: skell-toolkit-lii-linux-x64
+          path: |
+            build-toolkit/skell-flow
+            build-toolkit/skell-app
+          if-no-files-found: error
