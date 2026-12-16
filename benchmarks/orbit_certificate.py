@@ -75,7 +75,15 @@ def verify_periodic(expressions,certificate):
     return _check(expressions,identities)
 
 
+def verify_geometric(expressions,certificate):
+    return _periodic_identity(expressions,certificate,False)
+
+
 def verify_weighted_periodic(expressions,certificate):
+    return _periodic_identity(expressions,certificate,True)
+
+
+def _periodic_identity(expressions,certificate,require_fixed):
     # h=(T-aI)x, T^p h=h and a^p h=h. Verify both polynomial
     # identities independently of the search and emitter.
     if len(certificate)!=len(expressions):raise ValueError('certificate dimension')
@@ -84,6 +92,8 @@ def verify_weighted_periodic(expressions,certificate):
         if type(a) is not int or not 0<=a<MOD or type(p) is not int or p not in (1,2,4,8):raise ValueError('weighted periodic certificate')
         c=[0]*(p+2)
         for j,v in ((p+1,1),(p,-a),(1,-1),(0,a)):c[j]=(c[j]+v)%MOD
-        b=(pow(a,p,MOD)-1)%MOD
-        identities.extend(((i,c),(i,[-a*b%MOD,b])))
+        identities.append((i,c))
+        if require_fixed:
+            b=(pow(a,p,MOD)-1)%MOD
+            identities.append((i,[-a*b%MOD,b]))
     return _check(expressions,identities)

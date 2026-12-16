@@ -71,6 +71,8 @@ jobs:
         run: cmake --build build-frontend --config Release
       - name: Test standalone native frontend
         run: ctest --test-dir build-frontend -C Release --output-on-failure --no-tests=error
+      - name: Relocated standalone compiler smoke
+        run: python tests/native/check_relocated.py ${{ runner.os == 'Windows' && 'build-frontend/Release/skell.exe' || 'build-frontend/skell' }}
       - name: Report scientific challenge measurements
         run: ctest --test-dir build-frontend -C Release -R 'NativeScientific' -V --no-tests=error
       - name: Verify prepared tensor execution and qualified synthesis exports
@@ -140,6 +142,12 @@ jobs:
           python tests/native/qualify_weighted.py build-frontend/skell
           python tests/native/qualify_weighted.py build-frontend/skell --table
           python tools/discover_recurrence.py --compiler build-frontend/skell --method weighted --table --output build-frontend/weighted.skell '3*x+536870912*y' 'y+1'
+      - name: Qualify geometric residuals in native and Wasm
+        if: runner.os == 'Linux'
+        run: |
+          python tests/native/qualify_weighted.py build-frontend/skell --geometric
+          python tests/native/qualify_weighted.py build-frontend/skell --geometric --table
+          python tools/discover_recurrence.py --compiler build-frontend/skell --method geometric --table --output build-frontend/geometric.skell -- '5*x+y' '-y'
       - name: Evolve and resume public synthetic architecture lineage
         if: runner.os == 'Linux'
         run: |
@@ -465,3 +473,40 @@ jobs:
         run: |
           python -c "from pqcrypto.kem import ml_kem_768; assert ml_kem_768.PUBLIC_KEY_SIZE == 1184 and ml_kem_768.SECRET_KEY_SIZE == 2400 and ml_kem_768.CIPHERTEXT_SIZE == 1088"
           python -m unittest discover -s tests -p test_mlkem.py -v
+  release-replay:
+    needs: native-codex
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: skell-windows-x64
+          path: standalone
+      - name: Install LLVM bindings
+        run: python -m pip install --only-binary=:all: "llvmlite>=0.46,<0.51"
+      - name: Independent clean checkout replay of documented release and benchmark commands
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          set "SKELL=%CD%\standalone\skell.exe"
+          python tests/native/check_relocated.py "%SKELL%" || exit /b 1
+          python tests/native/qualify_weighted.py "%SKELL%" --geometric --jit || exit /b 1
+          python tests/native/qualify_weighted.py "%SKELL%" --geometric --table --jit || exit /b 1
+          python tools/discover_recurrence.py --compiler "%SKELL%" --method geometric --table --output result.skell -- "5*x+y" "-y" || exit /b 1
+          python -m benchmarks.bench_geometric "%SKELL%" replay || exit /b 1
+          replay\challenge.exe > replay.csv || exit /b 1
+          python benchmarks/check_geometric.py replay.csv || exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geometric-replay
+          path: |
+            replay.csv
+            result.skell
+            replay/challenge.exe
+          if-no-files-found: error

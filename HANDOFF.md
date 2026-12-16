@@ -1,5 +1,16 @@
 # SkellLang handoff — 2026-12-15 🩻
 
+## Phase XXXVI | Experimental geometric residual solver
+
+Base 86d7986 passed CI 49675556868. Seven additional frozen cases over weighted.
+Mixed counts 3.77–3.98x over prior adic right, behind checked C++ lookup.
+Local native and Wasm verification and relocation passed. See
+docs/PHASE_XXXVI_QUALIFICATION.md for proof, raw data, recovery and score.
+Run tools/v1_readiness.py on new PR jobs before crediting new gates.
+Next investigate byte tables. Quick4 offline source artifact 15639316937
+verified locally. Master directive not recovered. No plugin migration or
+security approval.
+
 ## Phase XXXV — weighted periodic discovery
 
 New exact rule admits periodic residual h where a^p h=h but a*h!=h. Seven maps rejected by old periodic method, two emitters each 38,080 exact comparisons and 210 invalid-input traps. Previous table regression 46,240 comparisons and five-method policy unchanged. Explicit weighted CLI and safe final fallback; v1/v2/v3 ledger formats retained. Repeated 1024-step benchmark prior generated right 41.609922 ns, weighted table 6.863327 ns, Skell loop 126.943093 ns, matched C++ 6.205739 ns; initial right 50.656615 vs6.873541 ns. Shared CPU timings variable. No production/default changes. See docs/PHASE_XXXV_QUALIFICATION.md. New CI pending.

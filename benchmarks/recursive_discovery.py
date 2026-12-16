@@ -39,8 +39,8 @@ def attempt(expr,method,right=False,table=False):
             o=LinearOrbit(expr,method,meter);cert=o.certificate();source=o.emit(right)
         elif method=='adic':
             o=AdicOrbit(expr,meter);cert=o.certificate();source=o.emit(right)
-        elif method in ('periodic','weighted'):
-            o=PeriodicOrbit(expr,meter,weighted=method=='weighted');cert=o.certificate();source=o.emit(table)
+        elif method in ('periodic','weighted','geometric'):
+            o=PeriodicOrbit(expr,meter,weighted=method=='weighted',geometric=method=='geometric');cert=o.certificate();source=o.emit(table)
             return {'method':method,'substitutions':meter[0],'accepted':True,'certificate':cert,'source':source}
         else:raise ValueError('unknown proof method')
         if not verify(expr,cert):raise AssertionError('independent proof rejected')
