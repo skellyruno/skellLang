@@ -1265,7 +1265,9 @@ entry:
                     output+=bulk_llvm(f,true);
                     if(x86_variants){
                         output+=bulk_llvm(f,true,"_avx2","+avx,+avx2");
-                        output+=bulk_llvm(f,true,"_avx512","+avx,+avx2,+avx512f");
+                        // AVX-512VL is needed for narrow vector masks in LLVM lowering.
+                        // Explicit variant callers must qualify F and VL (and the base target).
+                        output+=bulk_llvm(f,true,"_avx512","+avx,+avx2,+avx512f,+avx512vl");
                     }
                 }
             }

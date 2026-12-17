@@ -427,3 +427,9 @@ foreach(target skell-skx SkellSKX)
 endforeach()
 add_test(NAME NativeSKX COMMAND SkellSKX)
 set_tests_properties(NativeSKX PROPERTIES TIMEOUT 60)
+
+# Mixed-ISA LLVM lowering and host-qualified execution regression.
+if(Python3_Interpreter_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+  add_test(NAME NativeX86Variants COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native/check_x86_variants.py" "$<TARGET_FILE:skell>")
+  set_tests_properties(NativeX86Variants PROPERTIES TIMEOUT 180 SKIP_REGULAR_EXPRESSION "^SKIP:")
+endif()
