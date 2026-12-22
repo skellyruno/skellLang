@@ -1,0 +1,25 @@
+skelly rune 2
+
+skell recipe rune_min with x as number, y as number yields number
+    skell return when x < y then x otherwise y
+skell end
+
+skell recipe rune_max with x as number, y as number yields number
+    skell return when x > y then x otherwise y
+skell end
+
+skell recipe rune_clamp with x as number, lo as number, hi as number yields number
+    skell return when lo > hi then root(hi-lo) otherwise when x < lo then lo otherwise when x > hi then hi otherwise x
+skell end
+
+skell recipe rune_lerp with a as number, b as number, t as number yields number
+    skell let delta = b-a
+    skell let offset = delta*t
+    skell return a+offset
+skell end
+
+reveal rune_min
+reveal rune_max
+reveal rune_clamp
+reveal rune_lerp
+awaken

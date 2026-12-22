@@ -6,6 +6,18 @@ Skelly's experimental proprietary audio-plugin language, extracted from the exis
 
 ## Plaintext compiler
 
+Run a [Codex program](examples/CodexChoices.skell) directly with Python
+and Node.js, or open a live plaintext Forge preview with Tk.
+
+    python -m skelllang.codex examples/CodexChoices.skell --run
+    python -m skelllang.live examples/SkellWarmth.skell
+
+The [standalone Rune compiler](docs/LINKED_RUNE.md) also supports linked
+numeric recipes. See [local measurements](docs/LIVE_PROGRESS.md) for
+benchmark scope and replay instructions.
+
+### Studio JSON
+
     python -m skelllang check examples/SkellWarmth.skell
     python -m skelllang export examples/SkellWarmth.skell scene.json
     python -m unittest discover -s tests -v

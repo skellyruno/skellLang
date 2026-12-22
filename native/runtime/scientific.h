@@ -47,7 +47,8 @@ inline void domain(const Numbers& x){
 }
 inline double dot(const Numbers& a,const Numbers& b){
     if(a.size()!=b.size())throw std::invalid_argument("dot shape");
-    domain(a);domain(b);
+    domain(a);
+    if(&a!=&b)domain(b);
     double sum=0,correction=0;
     for(std::size_t i=0;i<a.size();++i){
         const double v=a[i]*b[i],next=sum+v;

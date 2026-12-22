@@ -1,0 +1,52 @@
+{
+  "before_integrate": {
+    "instructions_to_ret": 9,
+    "branches": 1,
+    "calls": 0
+  },
+  "before_scratch": {
+    "instructions_to_ret": 18,
+    "branches": 5,
+    "calls": 0
+  },
+  "before_distance": {
+    "instructions_to_ret": 9,
+    "branches": 1,
+    "calls": 0
+  },
+  "before_filtertap": {
+    "instructions_to_ret": 10,
+    "branches": 1,
+    "calls": 0
+  },
+  "before_smooth": {
+    "instructions_to_ret": 36,
+    "branches": 10,
+    "calls": 0
+  },
+  "after_integrate": {
+    "instructions_to_ret": 9,
+    "branches": 1,
+    "calls": 0
+  },
+  "after_scratch": {
+    "instructions_to_ret": 6,
+    "branches": 1,
+    "calls": 0
+  },
+  "after_distance": {
+    "instructions_to_ret": 9,
+    "branches": 1,
+    "calls": 0
+  },
+  "after_filtertap": {
+    "instructions_to_ret": 10,
+    "branches": 1,
+    "calls": 0
+  },
+  "after_smooth": {
+    "instructions_to_ret": 31,
+    "branches": 10,
+    "calls": 0
+  }
+}

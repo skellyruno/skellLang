@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 from pathlib import Path
 
@@ -49,6 +50,19 @@ def _bounds(tokens: list[str], line: int) -> dict:
 
 def compile_source(source: str) -> dict:
     """Return a new safe Studio document. Never touches a project or the disk."""
+    return _compile(source)
+
+
+_special = re.compile(r"""['"\\#]|[^\S \t]""")
+
+
+def _tokens(raw):
+    if not _special.search(raw):
+        return raw.split()
+    return shlex.split(raw, comments=True, posix=True)
+
+
+def _compile(source, previous=None, current=None, locations=None):
     if not isinstance(source, str):
         raise SkellLangError("SkellLang source must be text")
     if len(source.encode("utf-8")) > MAX_BYTES:
@@ -60,10 +74,14 @@ def compile_source(source: str) -> dict:
     declared = False
     canvas_seen = False
     objects = set(c["id"] for c in scene["components"])
-    nodes = {"gain"}
+    nodes = {"gain": None}
     for line_no, raw in enumerate(lines, start=1):
         try:
-            parts = shlex.split(raw, comments=True, posix=True)
+            parts = previous.get(raw) if previous is not None else None
+            if parts is None:
+                parts = _tokens(raw)
+            if current is not None:
+                current[raw] = parts
         except ValueError as exc:
             raise SkellLangError(f"Line {line_no}: invalid quotes: {exc}") from exc
         if not parts:
@@ -98,7 +116,9 @@ def compile_source(source: str) -> dict:
                 "id": name, "type": kind, "enabled": status == "on",
                 field: _number(amount, line_no, field),
             })
-            nodes.add(name)
+            nodes[name] = scene["chain"][-1]
+            if locations is not None:
+                locations[name] = line_no
         elif op == "reserve":
             # Keep previously published host IDs, including retired nodes.
             if len(parts) != 5:
@@ -157,8 +177,7 @@ def compile_source(source: str) -> dict:
         if component["type"] != "effect_knob":
             continue
         source_node = component.pop("_source_node")
-        node = next((item for item in scene["chain"][1:]
-                     if item["id"] == source_node), None)
+        node = nodes.get(source_node)
         if node is None:
             raise SkellLangError(f"Knob {component['id']} references missing FX {source_node!r}")
         field = "drive" if node["type"] == "saturate" else "cutoff_hz"

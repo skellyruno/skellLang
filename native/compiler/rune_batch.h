@@ -218,9 +218,14 @@ async function dispatch(plan, input, groups=Math.ceil(input.length/64), outputWo
         return R"WG(@group(0) @binding(0) var<storage,read_write> data: array<u32>;
 var<workgroup> tileA: array<u32,)WG"+cells+R"WG(>;
 var<workgroup> tileB: array<u32,)WG"+cells+R"WG(>;
+var<workgroup> inner: u32;
 @compute @workgroup_size()WG"+t+","+t+R"WG()
 fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>){
-  let m=data[0]; let k=data[1]; let n=data[2];
+  // Read/write storage is not uniform under WGSL analysis. Broadcast
+  // the trip count before entering the loop containing barriers.
+  if(lid.x==0u && lid.y==0u){inner=data[1];}
+  let k=workgroupUniformLoad(&inner);
+  let m=data[0]; let n=data[2];
   let stride=(n+)WG"+edge+R"WG(u)/)WG"+t+R"WG(u;
   let row=(group.x/stride)*)WG"+t+R"WG(u+lid.y;
   let col=(group.x%stride)*)WG"+t+R"WG(u+lid.x;
@@ -254,6 +259,30 @@ export async function multiplyTensors(left,right,m,k,n,mode="auto"){
   const a=new Float64Array(left),b=new Float64Array(right);
   return multiplyOwned(a,b,m,k,n,mode,scanTensor(a),scanTensor(b));
 }
+// Snapshot constant weights once. The returned function still owns its
+// input and result on each call, including simultaneous GPU requests.
+export function prepareTensorRight(right,k,n){
+  if(!(right instanceof Float64Array)||![k,n].every(x=>Number.isSafeInteger(x)&&x>0&&x<=1048576)||
+     k*n>1048576||typedLength.call(right)!==k*n)throw new RangeError("weight shape");
+  const b=new Float64Array(right),sb=scanTensor(b);
+  const sparse=n>=8&&sb.nnz*4<b.length?indexColumns(b,k,n,sb.nnz):null;
+  return async function multiply(left,m,mode="auto"){
+    if(!(left instanceof Float64Array)||!Number.isSafeInteger(m)||m<1||m>1048576||
+       !["cpu","gpu","auto"].includes(mode)||typedLength.call(left)!==m*k||
+       m*k+k*n+m*n>1048576||m*k*n>67108864)throw new RangeError("tensor shape or work budget");
+    const a=new Float64Array(left);
+    return multiplyOwned(a,b,m,k,n,mode,scanTensor(a),sb,sparse);
+  };
+}
+function indexColumns(b,k,n,nnz){
+  const offsets=new Uint32Array(k+1),cols=new Uint32Array(nnz);
+  let cursor=0;
+  for(let p=0;p<k;p++){
+    for(let j=0;j<n;j++)if(b[p*n+j]!==0)cols[cursor++]=j;
+    offsets[p+1]=cursor;
+  }
+  return {offsets,cols};
+}
 let denseKernel;
 function denseProduct(a,b,m,k,n){
   if(denseKernel===undefined){
@@ -284,8 +313,12 @@ function scanTensor(x){
     return {max,nnz};
 }
 // Inputs are private snapshots. Preserve the original reduction order for
-// every output. Elide zero products only under the unsigned exact proof.
-async function multiplyOwned(a,b,m,k,n,mode,sa,sb){
+// every output. Both inputs are finite. Zero products are +0 or -0.
+// Every sum starts at +0 and cannot become -0 under round-to-nearest:
+// exact cancellation gives +0, and all binary64 addends are multiples
+// of the least subnormal. Skipping zero products thus preserves bits.
+// Nonfinite partial sums still reach the final overflow check.
+async function multiplyOwned(a,b,m,k,n,mode,sa,sb,sparse=null){
   const begin=performance.now();
   const ma=sa.max,mb=sb.max;
   // More reuse for large outputs. Narrow reductions with few simultaneous
@@ -294,19 +327,15 @@ async function multiplyOwned(a,b,m,k,n,mode,sa,sb){
   const kernel=tile===16 ? matrixKey+"16" : matrixKey;
   const groups=Math.ceil(m/tile)*Math.ceil(n/tile);
   const exact=Number.isFinite(ma)&&Number.isFinite(mb)&&ma*mb*k<=4294967295;
-  const compress=exact&&m>=8&&n>=8&&sb.nnz*4<b.length&&sa.nnz>k;
-  const skip=exact&&sa.nnz*2<a.length;
+  const compress=m>=8&&n>=8&&sb.nnz*4<b.length&&(sparse!==null||sa.nnz>k);
+  const skip=sa.nnz*2<a.length;
   const cpu=()=>{
+    if(!sa.nnz||!sb.nnz)return {backend:"cpu",values:new Float64Array(m*n),shape:[m,n]};
     const simd=!skip&&!compress&&n%8===0&&m*k*n>=262144?denseProduct(a,b,m,k,n):null;
     const values=simd||new Float64Array(m*n);
     if(!simd&&compress){
       // CSR columns reference the original snapshot. No copy of values.
-      const offsets=new Uint32Array(k+1),cols=new Uint32Array(sb.nnz);
-      let cursor=0;
-      for(let p=0;p<k;p++){
-        for(let j=0;j<n;j++)if(b[p*n+j]!==0)cols[cursor++]=j;
-        offsets[p+1]=cursor;
-      }
+      const {offsets,cols}=sparse||indexColumns(b,k,n,sb.nnz);
       for(let i=0;i<m;i++)for(let p=0;p<k;p++){
         const x=a[i*k+p];
         if(x===0)continue;
@@ -365,10 +394,18 @@ async function multiplyOwned(a,b,m,k,n,mode,sa,sb){
 // product of its input maxima and inner dimensions, independent of split.
 // Every partial sum is nonnegative and bounded by the same value. This
 // permits reassociation without changing any accepted numerical result.
-export async function multiplyExactChain(inputs,dimensions,mode="auto"){
+export async function multiplyExactChain(inputs,dimensions,mode="auto",costs=null){
   if(!Array.isArray(inputs)||inputs.length<2||inputs.length>12||
      !Array.isArray(dimensions)||dimensions.length!==inputs.length+1||
-     !["cpu","gpu","auto"].includes(mode))throw new RangeError("chain signature");
+     !["cpu","gpu","auto","mixed"].includes(mode))throw new RangeError("chain signature");
+  // Each step returns host-resident data. Costs include upload/readback,
+  // so subtrees do not depend on the parent's backend. Integer ticks
+  // avoid rounding-dependent ties in the bounded dynamic program.
+  const mixed=mode==="mixed";
+  const rates=mixed&&Array.isArray(costs)&&costs.length===6?
+    [costs[0],costs[1],costs[2],costs[3],costs[4],costs[5]]:null;
+  if(mixed&&(!rates||!rates.every(x=>Number.isSafeInteger(x)&&x>=0&&x<=10000000)))
+    throw new RangeError("chain costs");
   const count=inputs.length,d=[],data=[],plans=[];
   for(let i=0;i<=count;i++){
     const v=dimensions[i];
@@ -386,35 +423,57 @@ export async function multiplyExactChain(inputs,dimensions,mode="auto"){
     if(!Number.isFinite(max))throw new RangeError("chain domain");
     data.push({values:copy,stats});
     plans[i]=[];
-    plans[i][i]={ops:0,max,traffic:0};
+    plans[i][i]=[{ops:0,max,traffic:0,cost:0}];
   }
+  let combinations=0;
   for(let width=2;width<=count;width++)for(let i=0;i+width<=count;i++){
     const j=i+width-1,m=d[i],n=d[j+1];
     for(let t=i;t<j;t++){
-      const a=plans[i][t],b=plans[t+1][j],k=d[t+1];
-      if(!a||!b)continue;
-      const max=a.max*b.max*k,ops=a.ops+b.ops+m*k*n;
-      const moved=m*k+k*n+m*n;
-      if(max>4294967295||ops>67108864||moved>1048576||
-         (mode==="gpu"&&(a.max>65535||b.max>65535)))continue;
-      const traffic=a.traffic+b.traffic+moved,old=plans[i][j];
-      if(!old||ops<old.ops||(ops===old.ops&&traffic<old.traffic))
-        plans[i][j]={ops,max,traffic,split:t};
+      const left=plans[i][t],right=plans[t+1][j],k=d[t+1];
+      if(!left||!right)continue;
+      for(const a of left)for(const b of right){
+        if(++combinations>65536)throw new RangeError("chain planning budget");
+        const max=a.max*b.max*k,ops=a.ops+b.ops+m*k*n;
+        const moved=m*k+k*n+m*n;
+        if(max>4294967295||ops>67108864||moved>1048576||
+           (mode==="gpu"&&(a.max>65535||b.max>65535)))continue;
+        const traffic=a.traffic+b.traffic+moved;
+        let backend=mode,cost=ops;
+        if(mixed){
+          const cpu=rates[0]+rates[1]*m*k*n+rates[2]*moved;
+          const gpu=rates[3]+rates[4]*m*k*n+rates[5]*moved;
+          const tile=m>=64&&n>=64?16:8;
+          const allowed=a.max<=65535&&b.max<=65535&&Math.ceil(m/tile)*Math.ceil(n/tile)<=65535;
+          backend=allowed&&gpu<cpu?"gpu":"cpu";
+          cost=a.cost+b.cost+(backend==="gpu"?gpu:cpu);
+        }
+        // A cheaper subtree can consume more of the global work budget.
+        // Keep the nondominated frontier instead of discarding feasible plans.
+        const group=plans[i][j]||(plans[i][j]=[]);
+        const dominates=(p,q)=>p.ops<=q.ops&&(p.cost<q.cost||
+            (p.cost===q.cost&&(p.ops<q.ops||p.traffic<=q.traffic)));
+        const next={ops,max,traffic,split:t,cost,backend,a,b};
+        if(group.some(p=>dominates(p,next)))continue;
+        for(let l=group.length-1;l>=0;l--)if(dominates(next,group[l]))group.splice(l,1);
+        if(group.length>=256)throw new RangeError("chain planning budget");
+        group.push(next);
+      }
     }
   }
-  const root=plans[0][count-1];
+  const root=plans[0][count-1]?.sort((a,b)=>a.cost-b.cost||a.ops-b.ops||a.traffic-b.traffic)[0];
   if(!root)throw new RangeError("no certified chain within budget");
   const steps=[];
-  async function execute(i,j){
+  async function execute(i,j,plan){
     if(i===j)return data[i];
-    const t=plans[i][j].split;
-    const a=await execute(i,t),b=await execute(t+1,j);
-    const r=await multiplyOwned(a.values,b.values,d[i],d[t+1],d[j+1],mode,a.stats,b.stats);
+    const t=plan.split;
+    const a=await execute(i,t,plan.a),b=await execute(t+1,j,plan.b);
+    const r=await multiplyOwned(a.values,b.values,d[i],d[t+1],d[j+1],plan.backend,a.stats,b.stats);
     steps.push({i,j,split:t,backend:r.backend});
     return {values:r.values,stats:i===0&&j===count-1?null:scanTensor(r.values)};
   }
-  const {values}=await execute(0,count-1);
-  return {values,shape:[d[0],d[count]],steps,operations:root.ops,max:root.max};
+  const {values}=await execute(0,count-1,root);
+  return {values,shape:[d[0],d[count]],steps,operations:root.ops,max:root.max,
+          ...(mixed?{estimatedCost:root.cost}:{})};
 }
 
 // Own the snapshot before awaiting device initialization. Caller mutations

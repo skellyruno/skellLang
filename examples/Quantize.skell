@@ -1,0 +1,15 @@
+skelly rune 2
+
+skell recipe quantize with x as number, steps as number yields number
+    skell let bins = rune_max(1, floor(steps))
+    skell let unit = rune_clamp(x, 0, 1)
+    skell return floor(unit*bins+0.5)/bins
+skell end
+
+skell recipe pages with samples as number, capacity as number yields number
+    skell return ceil(samples/capacity)
+skell end
+
+reveal quantize
+reveal pages
+awaken

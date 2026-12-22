@@ -89,6 +89,13 @@ int main(){
     rejected=false;bad=a;bad.values[1]=-.5;
     try{(void)conjugate_gradient(bad,rhs);}catch(const std::domain_error&){rejected=true;}
     if(!rejected)return 5;
+    const CSR tiny{1,{0,1},{0},{2.}};
+    const auto rounded=conjugate_gradient(tiny,{std::numeric_limits<double>::denorm_min()});
+    if(rounded.converged||rounded.x[0]!=0.||rounded.relative_residual!=1.)return 6;
+    const CSR asymmetric{2,{0,1,3},{0,0,1},{2.,-1.,2.}};
+    rejected=false;
+    try{asymmetric.validate();}catch(const std::domain_error&){rejected=true;}
+    if(!rejected)return 7;
     std::printf("Challenge Poisson 64x64: %zu unknowns, %zu nonzeros, %zu iterations, residual %.12g, max error %.12g, %.3f ms\n",n,a.values.size(),result.iterations,independent,error,ms);
     std::puts("PASS: sparse Poisson solve, independent residual, invalid CSR and nonconvergence");
     return large_challenge();

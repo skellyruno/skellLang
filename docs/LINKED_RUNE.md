@@ -1,5 +1,17 @@
 # Linked Rune 2 programs
 
+## Standard numeric recipes
+
+    skell compile examples/Quantize.skell quantize.wasm --module stdlib/numeric.skell
+
+The standalone compiler supports `abs(x)`, `root(x)`, `floor(x)` and
+`ceil(x)`. Earlier user recipes named floor or ceil keep precedence.
+The optional numeric module supplies `rune_min(x,y)`, `rune_max(x,y)`,
+`rune_clamp(x,lo,hi)` and `rune_lerp(a,b,t)`. Min and max choose the
+second operand on ties. Clamp traps on reversed bounds. Lerp evaluates
+`a + (b - a) * t` in order and allows extrapolation. Checked operations
+trap on nonfinite intermediate values.
+
 Run these commands from the repository root with the standalone compiler.
 
 ```

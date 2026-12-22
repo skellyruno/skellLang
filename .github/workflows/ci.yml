@@ -507,6 +507,8 @@ jobs:
           node tests/native/check_vault_web.mjs codex-vault.mjs
           python -m skelllang.codex examples/CodexLibrary.skell codex-library.mjs --target web
           node tests/native/check_library_web.mjs codex-library.mjs
+          python tests/native/check_numeric_library.py
+          python tests/native/check_rune_library.py build-frontend/skell
           python -m skelllang.app web examples/CodexApp.skell codex-app-web
           node tests/native/check_app_web.mjs codex-app-web
           python -m skelllang.rune examples/RuneBatch.skell batch-raw.wasm --no-opt

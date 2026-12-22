@@ -3,15 +3,24 @@
 #include <cstring>
 #include <limits>
 #include <random>
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
 extern "C" {
 double sk_hidden(double,double);
 double sk_masked(double);
 double sk_smooth(double,double,double);
 double sk_distance(double,double,double);
 double sk_scratch(double,double,double);
+double sk_overwritten(double,double);
+double sk_inverse(double);
 double sk_filtertap(double,double,double);
 }
 int main(int argc,char** argv){
+#ifdef _WIN32
+    SetErrorMode(SEM_NOGPFAULTERRORBOX);
+#endif
     constexpr double inf=std::numeric_limits<double>::infinity();
     if(argc==2){
         switch(std::atoi(argv[1])){
@@ -23,6 +32,10 @@ int main(int argc,char** argv){
             case 5: sk_smooth(0.,1.,0.5);break;
             case 6: sk_distance(1e308,-1e308,0.);break;
             case 7: sk_filtertap(inf,0.,1.);break;
+            case 8: sk_scratch(0.,inf,0.);break;
+            case 9: sk_scratch(1.,1e308,2.);break;
+            case 10: sk_overwritten(1e308,1.);break;
+            case 11: sk_inverse(1e308);break;
         }
         return 1;
     }

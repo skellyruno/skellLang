@@ -9,9 +9,65 @@ ARITH={ast.Add:"add",ast.Sub:"sub",ast.Mult:"mul",ast.Div:"div"}
 COMPARE={ast.Eq:"eq",ast.NotEq:"ne",ast.Lt:"lt",ast.LtE:"le",ast.Gt:"gt",ast.GtE:"ge"}
 LIBRARY={"abs":1,"root":1,"min":2,"max":2,"clamp":3,"floor":1,"ceil":1,"lerp":3}
 
+def _choices(source, c):
+    """Lower Rune choices to private AST calls, preserving quoted literals."""
+    import io
+    import tokenize
+    marker = "__sk_choose"
+    while marker in source:
+        marker += "_"
+    # At each delimiter depth a choice has a condition, yes and no arm.
+    # A completed inner choice stops at its parent's next separator.
+    stack = []
+    depth = cursor = 0
+    out = []
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            word = token.string
+            if token.type not in (tokenize.NAME, tokenize.OP, tokenize.ENDMARKER):
+                continue
+            if word == "when":
+                out.extend((source[cursor:token.start[1]], marker+"("))
+                cursor = token.end[1]
+                stack.append([depth, 0])
+                continue
+            if word in ("then", "otherwise", ",", ")", "]", ""):
+                end = token.start[1] if word else len(source)
+                while stack and stack[-1] == [depth, 2]:
+                    out.extend((source[cursor:end], ")"))
+                    cursor = end
+                    stack.pop()
+                if word in ("then", "otherwise"):
+                    stage = 0 if word == "then" else 1
+                    if not stack or stack[-1] != [depth, stage]:
+                        c.fail("expected when CONDITION then VALUE otherwise VALUE")
+                    stack[-1][1] += 1
+                    out.extend((source[cursor:end], ","))
+                    cursor = token.end[1]
+                elif stack and stack[-1][0] == depth:
+                    c.fail("incomplete when expression")
+            if word in ("(", "["):
+                depth += 1
+            elif word in (")", "]"):
+                depth -= 1
+    except (tokenize.TokenError, IndentationError):
+        c.fail("invalid when expression")
+    if stack or depth:
+        c.fail("incomplete when expression")
+    out.append(source[cursor:])
+    return "".join(out), marker
+
 def parse(source,c,scope,calls=True):
     if len(source)>512:c.fail("expression too long; split it with skell let")
-    try: tree=ast.parse(source,mode="eval").body
+    marker=None
+    try:
+        try:
+            tree=ast.parse(source,mode="eval").body
+        except SyntaxError:
+            # Existing legal programs may use when or then as identifiers.
+            if "when" not in source:raise
+            source,marker=_choices(source,c)
+            tree=ast.parse(source,mode="eval").body
     except (SyntaxError,ValueError,RecursionError): c.fail("invalid expression")
     if sum(1 for _ in ast.walk(tree))>64:c.fail("expression too complex")
     def visit(n):
@@ -54,6 +110,12 @@ def parse(source,c,scope,calls=True):
             if all(x.kind=="truth" for x in args):return Expr("and" if isinstance(n.op,ast.And) else "or","truth",args)
         if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and not n.keywords:
             key=n.func.id
+            if key==marker:
+                if len(n.args)!=3:c.fail("when needs three expressions")
+                test,yes,no=map(visit,n.args)
+                if test.kind!="truth" or yes.kind!=no.kind or yes.kind not in TYPES:
+                    c.fail("when needs truth and matching branch types")
+                return Expr("choose",yes.kind,(test,yes,no))
             if key in c.functions:
                 if not calls:c.fail("function calls are not allowed in this context")
                 args=tuple(visit(x) for x in n.args)
@@ -81,6 +143,7 @@ def emit(e,c,scope):
     if e.op=="local":return symbol(e.value)
     if e.op=="field":return c.member(*e.value.split(".",1))
     args=[emit(a,c,scope) for a in e.args]
+    if e.op=="choose":return f"({args[0]} ? {args[1]} : {args[2]})"
     if e.op=="index":return c.indexed(e.value,args[0],scope)[0]
     if e.op=="call":return symbol(e.value)+"("+", ".join(args)+")"
     prefix="rt." if c.web else "rt::"

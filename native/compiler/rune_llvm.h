@@ -28,6 +28,52 @@ struct LLVMFunction {
     bool proven=false,guarded=false,interval_body=false;
     bool defer_update=false;
     const std::vector<unsigned char>* fold_proof=nullptr;
+    // Trace constant-index scratch reads back to their last writers.
+    // Every eager computation must contribute to the returned number.
+    // Reject even one dead store, dynamic index, alias or masking operator.
+    bool scratch_result_check() const{
+        if(!optimize||ranges.stack_cells.empty()||function.result!=Kind::number)return false;
+        for(const auto& input:function.inputs)if(input.type!=Kind::number)return false;
+        std::vector<bool> used(function.inputs.size()+function.locals.size(),false);
+        using Cell=std::pair<std::string,double>;
+        std::set<Cell> needed;
+        const auto trace=[&](const Expression& e){
+            // Visit the store before any reads in its right hand side.
+            for(auto it=e.nodes.rbegin();it!=e.nodes.rend();++it){
+                const auto& n=*it;
+                switch(n.op){
+                case ExprOp::literal:case ExprOp::positive:case ExprOp::neg:
+                case ExprOp::add:case ExprOp::sub:case ExprOp::mul:break;
+                case ExprOp::name:used.at(local_index(function,token(e,n)))=true;break;
+                case ExprOp::heap_alloc:
+                    if(&n!=&e.nodes.back()||!ranges.stack_cells.count(&n)||
+                       e.nodes.at(n.args[0]).op!=ExprOp::literal)return false;
+                    break;
+                case ExprOp::heap_store:case ExprOp::lookup:{
+                    const auto& index=e.nodes.at(n.args[0]);
+                    if(index.op!=ExprOp::literal||!ranges.bounds.count(&n))return false;
+                    const Cell cell{std::string(token(e,n)),decimal(token(e,index))};
+                    if(n.op==ExprOp::lookup)needed.insert(cell);
+                    else if(&n!=&e.nodes.back()||!needed.erase(cell))return false;
+                    break;
+                }
+                default:return false;
+                }
+            }
+            return true;
+        };
+        if(!trace(function.returns))return false;
+        for(std::size_t k=function.locals.size();k>0;--k){
+            const auto& l=function.locals[k-1];
+            if(l.flow!=Flow::value)return false;
+            const auto op=l.expr.nodes.back().op;
+            if(op!=ExprOp::heap_alloc&&op!=ExprOp::heap_store&&!used[function.inputs.size()+k-1])return false;
+            if(!trace(l.expr))return false;
+        }
+        if(!needed.empty())return false;
+        for(std::size_t i=0;i<function.inputs.size();++i)if(!used[i])return false;
+        return true;
+    }
     // A terminal pure loop returning its only updated state can check once
     // on exit. Every iteration must consume the old state through operations
     // that cannot turn an infinity or NaN into a finite value.
@@ -79,7 +125,8 @@ struct LLVMFunction {
         enter(bad);line("call void @llvm.trap()");line("unreachable");
         enter(good);
     }
-    std::string checked_integer(const std::string& value,const std::string& limit,bool inclusive){
+    std::string checked_integer(const std::string& value,const std::string& limit,bool inclusive,
+                                bool fits_signed=false){
         const auto lower=instruction("fcmp oge double "+value+", "+llvm_number(0.));
         const auto upper=instruction(std::string(inclusive?"fcmp ole double ":"fcmp olt double ")+value+", "+limit);
         const auto trunc=instruction("call double @llvm.trunc.f64(double "+value+")");
@@ -87,7 +134,9 @@ struct LLVMFunction {
         const auto range=instruction("and i1 "+lower+", "+upper);
         require(instruction("and i1 "+range+", "+integral));
         // Conversion is dominated by a proven nonnegative integral range.
-        return instruction("fptoui double "+value+" to i64");
+        // Bounded trip counts fit signed i64. Avoid the extra high-bit
+        // conversion sequence on targets lacking unsigned conversion.
+        return instruction(std::string(fits_signed?"fptosi double ":"fptoui double ")+value+" to i64");
     }
     // Keep an integer shadow only for side-effect-free, exact recurrences.
     // Scalar reads still see the original double (including signed zero).
@@ -186,6 +235,8 @@ struct LLVMFunction {
             return locals.at(slot);
         }
         if(n.op==ExprOp::positive)return arg(0);
+        if(n.op==ExprOp::rounding)
+            return instruction("call double @llvm."+std::string(token(e,n))+".f64(double "+arg(0)+")");
         if(is_alloc_op(n.op)){
             const auto count=arg(0),name=std::string(token(e,n));
             const auto fixed=ranges.stack_cells.find(&n);
@@ -551,11 +602,12 @@ struct LLVMFunction {
             line("ret double "+result);
             enter("fallback");
         }
-        if(!guarded&&!proven&&(!optimize||exported))for(std::size_t i=0;i<function.inputs.size();++i){
+        defer_update=scratch_result_check();
+        if(!defer_update&&!guarded&&!proven&&(!optimize||exported))for(std::size_t i=0;i<function.inputs.size();++i){
             if(function.inputs[i].type==Kind::number)(void)finite(locals[i]);
             else if(function.inputs[i].type==Kind::truth)line("call void @skell_checked_truth(i32 "+locals[i]+")");
         }
-        bool second=false,check_exit=false;
+        bool second=false,check_exit=defer_update;
         for(std::size_t pc=0;pc<function.locals.size();++pc){
             const auto& l=function.locals[pc];
             if(is_move_op(l.expr.nodes.back().op)||is_borrow_op(l.expr.nodes.back().op))active_owner=l.symbol.name.substr(0,l.symbol.name.size()-8);
@@ -587,7 +639,8 @@ struct LLVMFunction {
             }
             case Flow::repeat:{
                 const auto count=evaluate();
-                const auto trips=checked_integer(count,llvm_number(static_cast<double>(l.operand)),true);
+                const auto trips=checked_integer(count,llvm_number(static_cast<double>(l.operand)),true,
+                                                 optimize&&l.operand<=4294967295ULL);
                 if(optimize){
                     const auto series=polynomial_sum(function,pc);
                     if(series){
@@ -1100,6 +1153,8 @@ inline std::string emit_llvm(const Module& m,bool optimize=true,unsigned jobs=0,
     std::string result=R"IR(; SkellLang checked native binary64 IR
 declare double @llvm.fabs.f64(double)
 declare double @llvm.sqrt.f64(double)
+declare double @llvm.floor.f64(double)
+declare double @llvm.ceil.f64(double)
 declare i32 @llvm.fshl.i32(i32, i32, i32)
 declare i64 @llvm.fshl.i64(i64, i64, i64)
 declare double @llvm.trunc.f64(double)

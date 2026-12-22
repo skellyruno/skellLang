@@ -63,6 +63,7 @@ bool type_expression(const ArithmeticParser& p,TypedArena& ir,Resolver resolve) 
         }
 #endif
         switch(n.op){
+        case ExprOp::rounding:return false; // resolved only after checking declared recipes
         case ExprOp::heap_text_alloc:case ExprOp::heap_text_move:case ExprOp::heap_borrow:case ExprOp::heap_text_borrow:case ExprOp::heap_endborrow:case ExprOp::heap_borrow_mut:case ExprOp::heap_text_borrow_mut:
         case ExprOp::heap_length:case ExprOp::heap_resize:case ExprOp::heap_move:case ExprOp::heap_release:
         case ExprOp::foreign:case ExprOp::word:case ExprOp::dimension:case ExprOp::heap_scan:case ExprOp::fold:case ExprOp::heap_alloc:case ExprOp::heap_store:case ExprOp::checked_count:case ExprOp::lookup:return false; // standalone module constructs and verifies lookup nodes

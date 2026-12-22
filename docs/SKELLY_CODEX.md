@@ -1,5 +1,30 @@
 # Skelly Codex — the language beneath Skelly Talk
 
+Run a plaintext program from the repository root with Python and Node.js
+on PATH. This uses the existing web backend and runs the module from memory.
+
+```sh
+python -m skelllang.codex examples/CodexChoices.skell --run
+```
+
+Use `--check` instead to validate without executing. The existing output
+path form still emits C++ by default.
+
+## Conditional expressions
+
+Codex 1 and 2 support Rune-style choices inside expressions.
+
+```text
+skell let average = when count > 0 then total / count otherwise 0
+skell print when count == 0 then "empty" otherwise "ready"
+```
+
+The condition must be truth. Both arms must be the same scalar type
+(number, truth or text). The compiler checks both arms, but only the
+chosen arm runs. Parenthesize the choice when using it inside arithmetic.
+See [CodexChoices.skell](../examples/CodexChoices.skell) for nested choices
+and a guarded division that runs on native C++ and web targets.
+
 **Public syntax. Private source protection. Native execution.**
 
 Codex 1 is an experimental statically checked general-purpose foundation. Its familiar arithmetic and own vocabulary deliberately avoid glyph puzzles that make code hard to maintain.

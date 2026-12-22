@@ -401,7 +401,11 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
             return resolved;
         }
         const auto i=m.find(name);
-        if(i==m.functions.size())return word_builtin(name,n.argc,args);
+        if(i==m.functions.size()){
+            if((name=="floor"||name=="ceil")&&n.argc==1&&args[0]==Kind::number)
+                return Kind::number;
+            return word_builtin(name,n.argc,args);
+        }
         const auto& target=m.functions[i];
         if(target.inputs.size()!=static_cast<std::size_t>(n.argc))return Kind::invalid;
         for(int j=0;j<n.argc;++j)if(target.inputs[static_cast<std::size_t>(j)].type!=args[j])return Kind::invalid;
@@ -412,7 +416,8 @@ inline Expression parse_expression(View source,const Module& m,const Function& f
     for(auto& node:e.nodes)if(node.op==ExprOp::call&&m.find(token(e,node))==m.functions.size()){
         Kind args[8]{};
         for(int j=0;j<node.argc;++j)args[j]=e.types.kinds[node.args[j]];
-        if(word_builtin(token(e,node),node.argc,args)!=Kind::invalid)node.op=ExprOp::word;
+        if(token(e,node)=="floor"||token(e,node)=="ceil")node.op=ExprOp::rounding;
+        else if(word_builtin(token(e,node),node.argc,args)!=Kind::invalid)node.op=ExprOp::word;
     }
     std::uint64_t cost=0;
     for(const auto& n:e.nodes){

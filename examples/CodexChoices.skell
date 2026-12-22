@@ -1,0 +1,10 @@
+skelly codex 2
+soul choices permits console
+    skell let count = 0
+    skell let total = 42
+    skell let average = when count > 0 then total / count otherwise 0
+    skell print average
+    skell print when count == 0 then "empty" otherwise "ready"
+    skell print rune.max(when average > 0 then average otherwise 3, 2)
+    skell print when false then rune.root(-1) otherwise when true then 7 otherwise 9
+awaken

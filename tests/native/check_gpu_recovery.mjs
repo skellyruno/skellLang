@@ -43,7 +43,7 @@ Object.defineProperty(globalThis,"navigator",{configurable:true,value:{gpu:{asyn
   ++requests;return {async requestDevice(){return device();}};
 }}}});
 try {
-  const {mapNumbers,multiplyTensors}=await import(pathToFileURL(process.argv[2]).href+"?device-test");
+  const {mapNumbers,multiplyTensors,multiplyExactChain}=await import(pathToFileURL(process.argv[2]).href+"?device-test");
   const values=new Float64Array([2,3,65535]);
   const expected=new Float64Array([4,9,65535**2]);
   const first=await mapNumbers("square",values,"gpu");
@@ -112,6 +112,29 @@ try {
       assert(result.values.every(x=>x===17*k*7));
     }
   }finally{Object.defineProperty(globalThis,"performance",descriptor);}
+  // Independently enumerate every split and placement, including ties.
+  for(const d of [[2,7,4,3],[5,6,1,4,8],[8,2,7,5,3,4,6]]){
+    const matrices=d.slice(1).map((n,i)=>new Float64Array(n*d[i]).fill(1));
+    for(const rates of [[0,3,0,50,1,0],[5,6,1,2,2,4],[0,0,0,0,0,0],[1,2,0,2,0,1]]){
+      function enumerate(i,j){
+        if(i===j)return [0];
+        const costs=[];
+        for(let t=i;t<j;t++){
+          const m=d[i],k=d[t+1],n=d[j+1];
+          for(const a of enumerate(i,t))for(const b of enumerate(t+1,j))for(const base of [0,3])
+            costs.push(a+b+rates[base]+rates[base+1]*m*k*n+rates[base+2]*(m*k+k*n+m*n));
+        }
+        return costs;
+      }
+      const expected=Math.min(...enumerate(0,matrices.length-1));
+      const actual=await multiplyExactChain(matrices,d,"mixed",rates);
+      assert.equal(actual.estimatedCost,expected);
+      assert(actual.values.every(x=>x===d.slice(1,-1).reduce((x,y)=>x*y,1)));
+    }
+    for(const invalid of [null,[],[0,1,1,1,1,-1],[1,0,0,1,0,NaN],[0,1,0,0,0,10000001]])
+      await assert.rejects(multiplyExactChain(matrices,d,"mixed",invalid),RangeError);
+  }
+  console.log("PASS: mixed chain cost matched exhaustive CPU/GPU placement and tree search");
   console.log("PASS: simulated WebGPU loss, stale-plan invalidation and pipeline retry");
 }finally{
   if(oldNavigator)Object.defineProperty(globalThis,"navigator",oldNavigator);else delete globalThis.navigator;

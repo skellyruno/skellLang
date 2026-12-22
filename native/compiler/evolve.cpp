@@ -311,15 +311,19 @@ std::vector<Genome> mutations(Genome g,unsigned generation,const State& state){
         std::printf("Proposal policy: neural %s, held-out MSE %.9g vs constant %.9g\n",
             policy.enabled?"enabled":"fallback",policy.learned_error,policy.baseline_error);
         const auto strategy=meta_strategy(state);
-        const auto priority=[&](const Genome& candidate){
-            return strategy.rank(proposal(state,candidate,policy));
-        };
-        std::stable_sort(proposals.begin(),proposals.end(),[&](const Genome& left,const Genome& right){
-            return priority(left)>priority(right);
+        // History and policy are immutable during ranking. Scan the archive
+        // once per expression, keeping the original stable tie order.
+        std::vector<std::pair<double,std::size_t>> ranked;
+        ranked.reserve(proposals.size());
+        for(std::size_t i=0;i<proposals.size();++i)
+            ranked.emplace_back(strategy.rank(proposal(state,proposals[i],policy)),i);
+        std::stable_sort(ranked.begin(),ranked.end(),[](const auto& left,const auto& right){
+            return left.first>right.first;
         });
-        for(const auto& proposal:proposals){if(out.size()>=8)break;add(proposal);}
-        candidate=proposals.front();candidate.decay=4+generation%4;add(candidate);
-        if(out.size()>1){candidate=out[1];candidate.rule=0;candidate.expression=proposals.front().expression;add(candidate);}
+        for(const auto& entry:ranked){if(out.size()>=8)break;add(proposals[entry.second]);}
+        const auto& best=proposals[ranked.front().second];
+        candidate=best;candidate.decay=4+generation%4;add(candidate);
+        if(out.size()>1){candidate=out[1];candidate.rule=0;candidate.expression=best.expression;add(candidate);}
     }
     return out;
 }
@@ -700,6 +704,32 @@ int schedule_test(){
 }
 int main(int argc,char** argv){
     try{
+        if(argc==2&&std::string(argv[1])=="--failure-replay"){
+            // Inject failed evaluations, then round-trip the actual archive
+            // format. A previously tied alternative must now outrank them.
+            Record r;r.generation=1;r.trials=2;r.explored=5;
+            r.reference=r.reference2=r.qualified=r.qualified2={20,32,count_parameters(r.parent),.5};
+            r.evidence.push_back({r.parent,r.reference,100,false});
+            for(unsigned i=1;i<5;++i){
+                Genome g;g.decay=i;
+                r.evidence.push_back({g,{},100,true});
+            }
+            State fixture;fixture.history.push_back(r);
+            std::ostringstream bytes;write(bytes,fixture);
+            std::istringstream input(bytes.str());const auto restored=read(input);
+            const auto policy=history_policy(restored);
+            const auto strategy=meta_strategy(restored);
+            Genome unseen;unseen.decay=5;
+            for(std::size_t i=1;i<r.evidence.size();++i){
+                const auto& failed=r.evidence[i].genome;
+                if(experience(restored,failed).failures!=1||
+                   strategy.rank(proposal({},failed,policy))!=strategy.rank(proposal({},unseen,policy))||
+                   !(strategy.rank(proposal(restored,failed,policy))<strategy.rank(proposal(restored,unseen,policy))))return 17;
+            }
+            if(mutations(r.parent,2,fixture)!=mutations(r.parent,2,restored))return 18;
+            std::puts("PASS: archived failures lower proposal ranks and preserve generation replay");
+            return 0;
+        }
         if(argc==3&&std::string(argv[1])=="--schedule-audit"){
             schedule_audit(argv[2]);return 0;
         }

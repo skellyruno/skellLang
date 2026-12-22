@@ -21,12 +21,13 @@ struct CSR {
             if(!diagonal)throw std::invalid_argument("CG needs diagonal");
         }
         // Exact structural/numerical symmetry, not a full SPD proof.
+        // Transposed entries arrive in sorted row order. Consume one
+        // matching slot per entry in O(n + nnz), with one cursor per row.
+        auto cursor=rows;
         for(std::size_t i=0;i<n;++i)for(std::size_t k=rows[i];k<rows[i+1];++k){
             const auto col=columns[k];
-            const auto first=columns.begin()+static_cast<std::ptrdiff_t>(rows[col]);
-            const auto last=columns.begin()+static_cast<std::ptrdiff_t>(rows[col+1]);
-            const auto it=std::lower_bound(first,last,i);
-            if(it==last||*it!=i||values[static_cast<std::size_t>(it-columns.begin())]!=values[k])
+            const auto slot=cursor[col]++;
+            if(slot>=rows[col+1]||columns[slot]!=i||values[slot]!=values[k])
                 throw std::domain_error("CG needs symmetric matrix");
         }
     }
@@ -95,6 +96,11 @@ inline CGResult conjugate_gradient(const CSR& a,const Numbers& rhs,double tolera
         rz=next;
     }
     for(auto& v:x)v=finite(v*scale);
+    // Include rounding from rescaling in the reported residual.
+    for(std::size_t i=0;i<a.n;++i)p[i]=x[i]/scale;
+    multiply(p,q);
+    for(std::size_t i=0;i<a.n;++i)r[i]=finite(b[i]-q[i]);
+    relative=std::sqrt(dot(r,r))/bnorm;
     return {std::move(x),iterations,relative,relative<=tolerance};
 }
 

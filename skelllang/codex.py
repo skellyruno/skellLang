@@ -291,13 +291,17 @@ def main():
     p.add_argument("source",type=Path)
     p.add_argument("output",type=Path,nargs="?")
     p.add_argument("--check",action="store_true")
-    p.add_argument("--target",choices=("cpp","web"),default="cpp")
+    p.add_argument("--target",choices=("cpp","web"),help="Output backend (default cpp, web for --run)")
     p.add_argument("--relic-root",type=Path,help="Explicit trusted directory containing pinned Crypt source")
     mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--run",action="store_true",help="Run the compiled web module with Node.js without writing a file")
     mode.add_argument("--manifest",action="store_true",help="Emit Codex 2 typed contract manifest instead of code")
     mode.add_argument("--typed-ir",action="store_true",help="Emit sensitive typed expression IR for developer inspection")
     mode.add_argument("--ownership-ir",action="store_true",help="Emit verified lifetime operations and types")
     a=p.parse_args()
+    if a.run and (a.output is not None or a.check or a.target=="cpp"):
+        p.error("--run requires the web backend and no output path or --check")
+    a.target=a.target or ("web" if a.run else "cpp")
     try:
         from .relic import directory_resolver
         resolver = directory_resolver(a.relic_root) if a.relic_root is not None else None
@@ -316,6 +320,18 @@ def main():
             result=json.dumps(manifest_soul(rows,a.target,resolver),indent=2,sort_keys=True)+"\n"
         else:
             result=compile_codex(source,a.target,resolver)
+        if a.run:
+            import shutil
+            import subprocess
+            node=shutil.which("node")
+            if node is None:
+                p.exit(1,"Skelly Codex: --run requires Node.js on PATH\n")
+            # Source stays off the command line and out of temporary files.
+            # Catch runtime errors without echoing generated source lines.
+            entry="\ntry { await awaken(); } catch (e) { console.error(String(e)); process.exitCode = 1; }\n"
+            status=subprocess.run([node,"--input-type=module","-"],
+                                  input=(result+entry).encode("utf-8")).returncode
+            p.exit(status)
         if not a.check:
             if a.output is None: raise SkellLangError("output required unless --check")
             with a.output.open("x",encoding="utf-8",newline="\n") as f: f.write(result)

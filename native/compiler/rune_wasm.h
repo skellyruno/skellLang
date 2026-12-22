@@ -36,6 +36,8 @@ inline Constant constant(const Expression& e,int i){
     const auto a=constant(e,n.args[0]);
     if(a.kind==Kind::invalid)return {};
     if(n.op==ExprOp::positive)return a;
+    if(n.op==ExprOp::rounding)
+        return {Kind::number,token(e,n)=="floor"?std::floor(a.number):std::ceil(a.number),false};
     if(n.op==ExprOp::neg)return {Kind::number,-a.number,false};
     if(n.op==ExprOp::logical_not)return {Kind::truth,0,!a.truth};
     if(n.op==ExprOp::choose)return constant(e,n.args[a.truth?1:2]);
@@ -245,6 +247,7 @@ inline void emit_expr(Bytes& b,const RangeProof& proof,const WasmFrame& frame,co
     case ExprOp::truth:byte(b,0x41);byte(b,token(e,n)=="true"?1:0);return;
     case ExprOp::name:get(b,local_index(f,token(e,n)));return;
     case ExprOp::positive:arg(0);return;
+    case ExprOp::rounding:arg(0);byte(b,token(e,n)=="floor"?0x9c:0x9b);return;
     case ExprOp::heap_alloc:{
         const auto scratch=f.inputs.size()+f.locals.size();
         arg(0);byte(b,0x21);uleb(b,scratch);
